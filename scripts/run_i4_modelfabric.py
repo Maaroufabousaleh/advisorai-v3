@@ -17,7 +17,7 @@ import json
 import os
 from pathlib import Path
 
-from advisorai.research.modelfabric import run_lightgbm_evidence
+from advisorai.research.modelfabric import run_chronos_evidence, run_lightgbm_evidence
 
 
 def _default_hf_cache() -> Path | None:
@@ -38,10 +38,33 @@ def main() -> int:
     parser.add_argument("--symbols", default="SPY")
     parser.add_argument("--out", type=Path, default=None, help="evidence output directory")
     parser.add_argument("--runtime-root", type=Path, default=Path("model_runtimes"))
+    parser.add_argument(
+        "--chronos-only",
+        action="store_true",
+        help="run only the Chronos-2-small evidence pass (local HF cache, CPU)",
+    )
+    parser.add_argument("--chronos-device", default="cpu")
     args = parser.parse_args()
 
     out = args.out or Path("artifacts/native-delivery/I4/manual")
     out.mkdir(parents=True, exist_ok=True)
+    if args.chronos_only:
+        chronos = run_chronos_evidence(
+            snapshot_root=args.snapshot,
+            symbol=args.symbols.split(",")[0].strip(),
+            hf_cache_root=_default_hf_cache(),
+            device=args.chronos_device,
+        )
+        (out / "manifest.json").write_text(
+            json.dumps(chronos, indent=2, sort_keys=True) + "\n", encoding="utf-8"
+        )
+        print(
+            f"I4 Chronos weights_sha256={chronos['weights_sha256']} "
+            f"mae_bps={chronos['mae_bps']:.2f} naive_mae_bps={chronos['naive_mae_bps']:.2f} "
+            f"latency_s={chronos['latency_seconds']} evidence_hash={chronos['evidence_hash']}"
+        )
+        print(f"manifest: {out / 'manifest.json'}")
+        return 0
     evidence = run_lightgbm_evidence(
         snapshot_root=args.snapshot,
         registry_path=out / "registry.sqlite3",

@@ -83,6 +83,50 @@ def _package_present(import_name: str) -> bool:
         return False
 
 
+def derive_data_provenance(snapshot_root: Path) -> tuple[str, str]:
+    """Label snapshot data from its own manifest, never by assumption.
+
+    A snapshot declaring synthetic generation is ``SYNTHETIC_FROZEN_FIXTURE``;
+    a manifest with a declared source/data_class passes that declaration
+    through (a real qualified snapshot is never mislabeled synthetic);
+    anything without usable provenance is ``UNKNOWN_PROVENANCE``.
+    """
+    manifest_path = snapshot_root / "manifest.json"
+    declared_source = ""
+    declared_class = ""
+    generator = ""
+    if manifest_path.is_file():
+        try:
+            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            manifest = {}
+        if isinstance(manifest, dict):
+            declared_source = str(manifest.get("source", ""))
+            declared_class = str(manifest.get("data_class", manifest.get("provenance", "")))
+            generator = str(manifest.get("generator", ""))
+    blob = f"{declared_source} {declared_class} {generator}".lower()
+    if "synthetic" in blob or snapshot_root.name == "synthetic-daily-2015-2025-v1":
+        label = generator or declared_source or snapshot_root.name
+        return (
+            "SYNTHETIC_FROZEN_FIXTURE",
+            f"manifest-declared synthetic fixture: {label}; not market evidence",
+        )
+    if declared_class.strip():
+        return (
+            "MANIFEST_DECLARED",
+            f"manifest data_class={declared_class.strip()} source={declared_source or 'undeclared'}",
+        )
+    if declared_source.strip():
+        return (
+            "MANIFEST_DECLARED",
+            f"manifest source={declared_source.strip()}; provenance as declared by snapshot",
+        )
+    return (
+        "UNKNOWN_PROVENANCE",
+        "no usable manifest provenance in snapshot; data origin unverified",
+    )
+
+
 def verify_weight_availability(
     *,
     runtime_root: Path,
@@ -235,14 +279,12 @@ def run_lightgbm_evidence(
         runtime_root=runtime_root or Path("model_runtimes"),
         hf_cache_root=hf_cache_root,
     )
+    data_class, data_label = derive_data_provenance(snapshot_root)
     evidence: dict[str, Any] = {
         "schema_version": MODEL_FABRIC_VERSION,
         "phase": "I4",
-        "data_class": "SYNTHETIC_FROZEN_FIXTURE",
-        "data_label": (
-            "synthetic-daily-2015-2025-v1 generated fixture bars; "
-            "not market data and not a profitability claim"
-        ),
+        "data_class": data_class,
+        "data_label": data_label,
         "snapshot_root": str(snapshot_root),
         "snapshot_hash": snapshot_hash,
         "snapshot_hash_matches_across_runs": (
@@ -275,6 +317,209 @@ def run_lightgbm_evidence(
     return evidence
 
 
+CHRONOS_REPOSITORY_ID = "autogluon/chronos-2-small"
+CHRONOS_REVISION = "ddec01313e50b6bc58ebaa92ede81bc24a3d9f9a"
+CHRONOS_HF_CACHE_DIR = "models--autogluon--chronos-2-small"
+
+
+def _default_hf_cache_root() -> Path:
+    import os
+
+    hf_home = os.environ.get("HF_HOME")
+    if hf_home:
+        return Path(hf_home) / "hub"
+    return Path.home() / ".cache" / "huggingface" / "hub"
+
+
+def chronos_snapshot_dir(hf_cache_root: Path | None = None) -> Path | None:
+    """Local snapshot dir for the pinned Chronos revision, if cached."""
+    root = (hf_cache_root or _default_hf_cache_root()) / CHRONOS_HF_CACHE_DIR / "snapshots"
+    candidate = root / CHRONOS_REVISION
+    return candidate if (candidate / "model.safetensors").is_file() else None
+
+
+def _chronos_pipeline_class() -> tuple[str, Any] | None:
+    """(origin, class) for Chronos2: transformers first, chronos package second."""
+    try:
+        import transformers
+
+        cls = getattr(transformers, "Chronos2Pipeline", None)
+        if cls is not None:
+            return (f"transformers=={transformers.__version__}", cls)
+    except Exception:
+        pass
+    try:
+        import chronos
+
+        cls = getattr(chronos, "Chronos2Pipeline", None)
+        if cls is not None:
+            version = getattr(chronos, "__version__", "unknown")
+            return (f"chronos-forecasting=={version}", cls)
+    except Exception:
+        return None
+    return None
+
+
+def chronos_available(hf_cache_root: Path | None = None) -> bool:
+    """True only with torch, a Chronos pipeline class, and cached weights."""
+    if chronos_snapshot_dir(hf_cache_root) is None or not _package_present("torch"):
+        return False
+    return _chronos_pipeline_class() is not None
+
+
+def _sha256_file(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as handle:
+        for chunk in iter(lambda: handle.read(1 << 20), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def run_chronos_evidence(
+    *,
+    snapshot_root: Path,
+    symbol: str = "SPY",
+    hf_cache_root: Path | None = None,
+    context_bars: int = 512,
+    horizon: int = 21,
+    device: str = "cpu",
+) -> dict[str, Any]:
+    """One real Chronos-2-small forward pass on frozen bars vs naive baseline.
+
+    Past-only: context ends at the cutoff bar; the realized next ``horizon``
+    closes are read only for scoring. Median path comes from the model's
+    quantile forecast when available. Loads weights ``local_files_only``
+    from the shared HF cache; raises ``ModelUnavailable`` (quarantine)
+    when the checkpoint, torch, or pipeline class is absent.
+    """
+    snapshot_dir = chronos_snapshot_dir(hf_cache_root)
+    if snapshot_dir is None:
+        raise ModelUnavailable(
+            f"chronos-2-small weights for {CHRONOS_REVISION} absent from HF cache"
+        )
+    if not _package_present("torch"):
+        raise ModelUnavailable("torch dependency unavailable for Chronos inference")
+    import torch
+
+    resolved = _chronos_pipeline_class()
+    if resolved is None:
+        raise ModelUnavailable("no Chronos2Pipeline in transformers or chronos-forecasting")
+    pipeline_origin, pipeline_cls = resolved
+
+    bars, snapshot_hash = load_snapshot_bars(snapshot_root)
+    if symbol not in bars:
+        raise ModelUnavailable(f"snapshot lacks symbol {symbol}")
+    closes = [float(bar["adj_close"]) for bar in bars[symbol]]
+    if len(closes) < context_bars + horizon + 1:
+        raise ModelUnavailable("frozen bars too short for Chronos context+horizon")
+    cutoff = len(closes) - horizon - 1
+    context = closes[cutoff - context_bars + 1 : cutoff + 1]
+    realized = closes[cutoff + 1 : cutoff + 1 + horizon]
+    cutoff_close = closes[cutoff]
+
+    weights_path = snapshot_dir / "model.safetensors"
+    started = time.perf_counter()
+    # Avoid device_map on CPU: transformers then requires accelerate even
+    # for "cpu". Load plainly and move explicitly when needed.
+    pipeline = None
+    load_errors: list[str] = []
+    for extra in (
+        {"dtype": torch.float32},
+        {"torch_dtype": torch.float32},
+        {},
+    ):
+        try:
+            pipeline = pipeline_cls.from_pretrained(
+                str(snapshot_dir), local_files_only=True, **extra
+            )
+            break
+        except TypeError as exc:
+            load_errors.append(str(exc))
+    if pipeline is None:
+        raise ModelUnavailable(f"Chronos pipeline failed to load from local cache: {load_errors}")
+    if device != "cpu" and hasattr(pipeline, "to"):
+        pipeline = pipeline.to(device)  # type: ignore[attr-defined]
+    torch.manual_seed(20261114)
+    # chronos-forecasting Chronos2 wants (n_series, n_variates, history);
+    # transformers variants accept 2-D. Shape follows the resolved origin.
+    if pipeline_origin.startswith("chronos-forecasting"):
+        context_tensor = torch.tensor([context], dtype=torch.float32).unsqueeze(1)
+    else:
+        context_tensor = torch.tensor([context], dtype=torch.float32)
+    if hasattr(pipeline, "predict_quantiles"):
+        try:
+            quantiles_out = pipeline.predict_quantiles(
+                context_tensor, prediction_length=horizon, quantile_levels=[0.5]
+            )
+        except TypeError:
+            quantiles_out = pipeline.predict_quantiles(context_tensor, prediction_length=horizon)
+        # chronos-forecasting returns (quantiles, mean) as per-series lists;
+        # each quantile tensor is [n_variates, horizon, n_quantiles]. With
+        # quantile_levels=[0.5] requested, index 0 along the last axis is the
+        # median. A bare tensor is assumed [batch, horizon, quantiles] in
+        # config order (0.5 at index 6).
+        if isinstance(quantiles_out, tuple):
+            first = quantiles_out[0][0]
+            median_t = first[0, :, 0] if first.ndim == 3 else first[:, 0]
+        else:
+            median_t = quantiles_out[0, :, 6]
+        median = [float(v) for v in median_t.tolist()]
+        method = "predict_quantiles-median"
+    else:
+        samples = pipeline.predict(context_tensor, prediction_length=horizon)
+        sample_t = samples[0] if isinstance(samples, (list, tuple)) else samples
+        median = sample_t.median(dim=0).values.tolist()
+        method = "predict-median-of-samples"
+    latency_s = round(time.perf_counter() - started, 3)
+    del pipeline
+
+    def mae_bps(pred: Sequence[float]) -> float:
+        return (
+            sum(abs(p - r) for p, r in zip(pred, realized, strict=True))
+            / len(realized)
+            / cutoff_close
+            * 10_000
+        )
+
+    naive = [cutoff_close] * horizon
+    data_class, data_label = derive_data_provenance(snapshot_root)
+    evidence: dict[str, Any] = {
+        "schema_version": "advisorai.research.i4-chronos.v1",
+        "phase": "I4",
+        "candidate": "chronos-2-small",
+        "repository_id": CHRONOS_REPOSITORY_ID,
+        "revision": CHRONOS_REVISION,
+        "data_class": data_class,
+        "data_label": data_label,
+        "snapshot_hash": snapshot_hash,
+        "pipeline": f"{pipeline_origin}:{pipeline_cls.__name__}",
+        "pipeline_method": method,
+        "torch_version": torch.__version__,
+        "device": device,
+        "weights_path": str(weights_path),
+        "weights_bytes": weights_path.stat().st_size,
+        "weights_sha256": _sha256_file(weights_path),
+        "symbol": symbol,
+        "cutoff_index": cutoff,
+        "context_bars": context_bars,
+        "horizon": horizon,
+        "cutoff_close": cutoff_close,
+        "chronos_median": [round(float(v), 6) for v in median],
+        "realized": realized,
+        "mae_bps": mae_bps(median),
+        "naive_mae_bps": mae_bps(naive),
+        "chronos_horizon_return_bps": (median[-1] / cutoff_close - 1.0) * 10_000,
+        "realized_horizon_return_bps": (realized[-1] / cutoff_close - 1.0) * 10_000,
+        "latency_seconds": latency_s,
+        "peak_rss_mib": resource.getrusage(resource.RUSAGE_SELF).ru_maxrss // 1024,
+        "peak_vram_mib": 0 if device == "cpu" else None,
+        "promotion": "NONE — shadow evidence only; no promotion or silent replacement",
+    }
+    canonical = json.dumps(evidence, sort_keys=True, separators=(",", ":"), allow_nan=False)
+    evidence["evidence_hash"] = hashlib.sha256(canonical.encode()).hexdigest()
+    return evidence
+
+
 def quarantined_when_dependency_missing() -> bool:
     """An adapter with no pinned checkpoint/runner refuses, never falls back."""
     adapter = LightGBMForecastAdapter()
@@ -286,10 +531,16 @@ def quarantined_when_dependency_missing() -> bool:
 
 
 __all__ = [
+    "CHRONOS_REPOSITORY_ID",
+    "CHRONOS_REVISION",
     "MODEL_FABRIC_VERSION",
     "REGISTRY_METADATA_DATE",
     "WEIGHT_CANDIDATES",
+    "chronos_available",
+    "chronos_snapshot_dir",
+    "derive_data_provenance",
     "quarantined_when_dependency_missing",
+    "run_chronos_evidence",
     "run_lightgbm_evidence",
     "verify_weight_availability",
 ]

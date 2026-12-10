@@ -25,7 +25,10 @@ from pathlib import Path
 import pytest
 
 from advisorai.research.modelfabric import (
+    chronos_available,
+    derive_data_provenance,
     quarantined_when_dependency_missing,
+    run_chronos_evidence,
     run_lightgbm_evidence,
     verify_weight_availability,
 )
@@ -135,3 +138,50 @@ def test_weights_present_branch_needs_no_download(tmp_path: Path) -> None:
     assert ttm["status"] == "WEIGHTS_PRESENT"
     assert ttm["missing_artifacts"] == []
     assert ttm["weight_paths_found"]
+
+
+def test_provenance_label_derived_from_manifest(tmp_path: Path) -> None:
+    import json
+
+    declared = tmp_path / "qualified-feed-snapshot"
+    declared.mkdir()
+    (declared / "manifest.json").write_text(
+        json.dumps({"source": "example-exchange-qualified-feed", "data_class": "qualified_market"}),
+        encoding="utf-8",
+    )
+    data_class, label = derive_data_provenance(declared)
+    assert data_class == "MANIFEST_DECLARED"
+    assert "example-exchange-qualified-feed" in label
+    assert "SYNTHETIC" not in data_class
+
+    bare = tmp_path / "bare-snapshot"
+    bare.mkdir()
+    data_class, _ = derive_data_provenance(bare)
+    assert data_class == "UNKNOWN_PROVENANCE"
+
+    synth = tmp_path / SNAPSHOT_NAME
+    synth.mkdir()
+    (synth / "manifest.json").write_text(
+        json.dumps({"source": "synthetic-deterministic-v1", "generator": "NOT market data"}),
+        encoding="utf-8",
+    )
+    data_class, _ = derive_data_provenance(synth)
+    assert data_class == "SYNTHETIC_FROZEN_FIXTURE"
+
+
+@pytest.mark.skipif(
+    not chronos_available(),
+    reason="Chronos weights/torch/pipeline absent (CI: no HF cache download)",
+)
+def test_chronos_real_inference_on_frozen_bars(frozen_snapshot: Path) -> None:
+    result = run_chronos_evidence(snapshot_root=frozen_snapshot, symbol="SPY")
+    assert result["candidate"] == "chronos-2-small"
+    assert result["revision"] == "ddec01313e50b6bc58ebaa92ede81bc24a3d9f9a"
+    assert result["weights_bytes"] == 111_749_048
+    assert len(result["weights_sha256"]) == 64
+    assert len(result["chronos_median"]) == result["horizon"] == 21
+    assert len(result["realized"]) == 21
+    assert all(v > 0 for v in result["chronos_median"])
+    assert result["cutoff_index"] + result["horizon"] < 2869
+    assert result["mae_bps"] > 0 and result["naive_mae_bps"] > 0
+    assert len(result["evidence_hash"]) == 64
