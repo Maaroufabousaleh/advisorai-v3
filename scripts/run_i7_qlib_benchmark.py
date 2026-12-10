@@ -200,6 +200,7 @@ def main() -> None:
     import sys
 
     import lightgbm
+    import mlflow
     import numpy
     import pandas
     import qlib
@@ -208,6 +209,7 @@ def main() -> None:
         "versions": {
             "python": sys.version.split()[0],
             "qlib": qlib.__version__,
+            "mlflow": mlflow.__version__,
             "lightgbm": lightgbm.__version__,
             "pandas": pandas.__version__,
             "numpy": numpy.__version__,

@@ -211,9 +211,15 @@ rights are unavailable.
 ```bash
 sha256sum ~/private-advisorai-data/etf-daily-2015-2025-v1/bars.json
 # 86183246194fb712… (matches manifest bars_sha256; SPY/TLT 2766 bars each, raw receipts verified)
-PYTHONPATH=/mnt/c/projects/advisorai-v3/.venv/lib/python3.12/site-packages \
-  /tmp/i7-venv/bin/python scripts/run_i7_qlib_benchmark.py \
-  --snapshot ~/private-advisorai-data/etf-daily-2015-2025-v1 --workdir /tmp/i7-qlib-work
+uv venv --python 3.12 /tmp/i7-clean
+uv pip install --python /tmp/i7-clean/bin/python --no-deps pyqlib==0.9.7
+uv pip install --python /tmp/i7-clean/bin/python lightgbm==4.7.0 pandas==3.0.5 \
+  numpy==2.5.1 scikit-learn==1.10.0 scipy==1.18.0 joblib==1.6.0 filelock==4.4.2 \
+  ruamel.yaml==0.19.1 fire==0.7.1 python-redis-lock==4.0.1 redis==8.1.0 \
+  loguru==0.8.0 dill==0.4.1 pydantic-settings==2.14.2 mlflow==3.18.1
+MLFLOW_DISABLE_AGENT_HINT=1 /tmp/i7-clean/bin/python \
+  scripts/run_i7_qlib_benchmark.py \
+  --snapshot ~/private-advisorai-data/etf-daily-2015-2025-v1 --workdir /tmp/i7-final-work
 ```
 
 Setup: Alpha158 features (upstream handler) + `qlib.contrib.model.gbdt.LGBModel`
@@ -224,9 +230,10 @@ close t earns t→t+1); universe SPY+TLT only (2-asset rank IC is degenerate:
 test 2023-01-01–2025-12-30 sample dates — train/valid end one trading day early
 so every label is observed before the next split starts. `close`/`vwap` use
 `adj_close`; raw open/high/low as stored (spike-grade, disclosed in the script).
-Versions: python 3.12.3, pyqlib 0.9.7, lightgbm 4.7.0, pandas 3.0.5, numpy 2.5.1.
-Two identical runs (single-thread + pinned seed; multithreaded LightGBM was
-observed nondeterministic and is not used): metrics bit-identical, ~45s each.
+Versions: python 3.12.3, pyqlib 0.9.7, mlflow 3.18.1 (full), lightgbm 4.7.0, pandas 3.0.5, numpy 2.5.1.
+Repeated runs in the clean pinned venv above (single-thread + pinned seed;
+multithreaded LightGBM was observed nondeterministic and is not used):
+metrics bit-identical to the first spike run, ~45s each; live test 5 passed in that venv.
 
 **Acceptance (test window 2023-01-03–2025-12-30, 750 obs, costs SPY 4 / TLT 5 bps):**
 
@@ -240,17 +247,22 @@ observed nondeterministic and is not used): metrics bit-identical, ~45s each.
 | AdvisorAI replay baseline, holdout 2023–2025 ([research-replay-v1.md](research-replay-v1.md)) | SPY net 5531.91 / baseline 5539.44 (35 monthly obs, 1 trade); TLT −814.96 / −1607.66 (7 trades) | Not like-for-like: monthly TSMOM-252 vs daily top-1; same window/costs/exposures only |
 | Model actually learns | Early stopping at iteration 1 (valid L2 0.500 vs train 0.394) | FAIL — no usable fit on this universe/label |
 
-**Install sizing / shared-venv decision:** pyqlib 0.9.7 wheel is 1.4 MiB, but full
-upstream deps dry-run to **95 packages** (jupyter/notebook/ipykernel, full mlflow,
-gym, pymongo, …; 1 certifi swap) — disproportionate to force into the shared
-research venv while other agents use it concurrently, so the shared venv was
-**not** mutated. The spike ran in an isolated venv (`/tmp/i7-venv`, 120 MB):
-`uv pip install --no-deps pyqlib==0.9.7` plus `ruamel.yaml fire python-redis-lock
-redis loguru dill pydantic-settings mlflow-skinny` (skinny suffices for
-Qlib's `R` workflow with a sqlite backend; full mlflow untested), reusing the
-shared venv's site-packages read-only via `PYTHONPATH`. Smallest next step:
-run that same minimal install into the shared venv when it is quiescent
-(`uv pip install --python /mnt/c/projects/advisorai-v3/.venv/bin/python --no-deps pyqlib==0.9.7`, then the named deps), then re-run the script with the shared python.
+**Install sizing / shared-venv decision (corrected 2026-12-10 after review):**
+pyqlib 0.9.7 wheel is 1.4 MiB, but full upstream deps dry-run to **95 packages**
+(jupyter/notebook/ipykernel, gym, pymongo, …; 1 certifi swap) — disproportionate
+to force into the shared research venv while other agents use it concurrently,
+so the shared venv was **not** mutated. Correction: the first spike used
+unpinned `mlflow-skinny` with the shared venv's site-packages on `PYTHONPATH`,
+which masked missing deps and cannot prove Qlib's `R` sqlite backend in a
+clean env. Re-proven in a fresh venv with **no** shared site-packages
+(`/tmp/i7-clean`, 677 MB incl. pandas/numpy/scipy/sklearn/lightgbm): the exact
+pinned set in “Now works” above, with full **`mlflow==3.18.1`** (not skinny).
+Benchmark metrics are bit-identical to the first run (net +2063.63 bps, IC 0.040,
+750 obs) and `test_i7_qlib.py` passes 5/5 in that venv. (Skinny 3.18.1 alone
+also passed the clean sqlite probe/run during the fix, but the pinned,
+verified set is full mlflow==3.18.1.) Smallest next step: install that same
+pinned set into the shared venv when it is quiescent
+(`uv pip install --python /mnt/c/projects/advisorai-v3/.venv/bin/python --no-deps pyqlib==0.9.7`, then the named pinned deps), then re-run the script with the shared python.
 
 **Still missing:** NautilusTrader independent replay of any Qlib finalist (none promoted);
 RD-Agent bounded search (next deliverable, after this reproducible baseline);
