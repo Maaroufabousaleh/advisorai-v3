@@ -90,8 +90,7 @@ def _next_attempt(counter_path: Path) -> int:
     return count
 
 
-@task(retries=2, retry_delay_seconds=0)
-def run_research_job(
+def _research_job_body(
     *,
     job_id: str,
     bar_rows: tuple[tuple[str, float, str], ...],
@@ -99,10 +98,12 @@ def run_research_job(
     output_dir: str,
     fail_first_attempts: int = 0,
 ) -> dict[str, object]:
-    """Bounded research job: Hamilton features -> one immutable artifact.
+    """Bounded research job body: Hamilton features -> one immutable artifact.
 
     Attempts ``<= fail_first_attempts`` write the idempotent checkpoint and
-    then fail, so Prefect's bounded retry policy is what recovers the job.
+    then fail; recovery is by the caller's retry/resume policy (Prefect task
+    retries in :func:`run_research_job`, or an external resume run after a
+    server restart via :func:`run_research_job_once`).
     """
     out = Path(output_dir)
     ctx = get_run_context()
@@ -128,17 +129,31 @@ def run_research_job(
         raise RuntimeError(
             f"deliberate failure on attempt {attempt} (checkpoint written)"
         )
-
+    flow_run = getattr(ctx, "flow_run", None)
+    task_run = getattr(ctx, "task_run", None)
     return {
         "job_id": job_id,
         "attempt": attempt,
-        "prefect_run_count": ctx.task_run.run_count if ctx.task_run else None,
-        "task_run_id": str(ctx.task_run.id) if ctx.task_run else None,
+        "flow_run_id": str(flow_run.id) if flow_run else None,
+        "prefect_run_count": task_run.run_count if task_run else None,
+        "task_run_id": str(task_run.id) if task_run else None,
         "artifact": str(artifact),
         "artifact_sha256": digest,
         "wrote_artifact": wrote,
         "features": features,
     }
+
+
+@task(retries=2, retry_delay_seconds=0)
+def run_research_job(**kwargs: object) -> dict[str, object]:
+    """Research job with Prefect's bounded in-process retry policy."""
+    return _research_job_body(**kwargs)  # type: ignore[arg-type]
+
+
+@task(retries=0)
+def run_research_job_once(**kwargs: object) -> dict[str, object]:
+    """Single-attempt research job, for externally resumed runs."""
+    return _research_job_body(**kwargs)  # type: ignore[arg-type]
 
 
 @flow(log_prints=True)
@@ -162,6 +177,39 @@ def research_flow(
     return {
         **result,
         "flow_run_id": str(ctx.flow_run.id) if ctx.flow_run else None,
+        "prefect_version": importlib.metadata.version("prefect"),
+        "hamilton_version": importlib.metadata.version("sf-hamilton"),
+    }
+
+
+@flow(log_prints=True)
+def research_flow_once(
+    *,
+    job_id: str,
+    bar_rows: tuple[tuple[str, float, str], ...],
+    as_of_iso: str,
+    output_dir: str,
+    fail_first_attempts: int = 0,
+    flow_id_file: str = "",
+) -> dict[str, object]:
+    """Single-attempt flow for externally resumed runs (e.g. after a
+    Prefect server restart).  ``flow_id_file``, if given, receives the flow
+    run id as soon as the run starts, so a failed first attempt's persisted
+    run can be inspected on the restarted server."""
+    ctx = get_run_context()
+    flow_run_id = str(ctx.flow_run.id) if ctx.flow_run else None
+    if flow_id_file and flow_run_id:
+        Path(flow_id_file).write_text(flow_run_id)
+    result = run_research_job_once(
+        job_id=job_id,
+        bar_rows=bar_rows,
+        as_of_iso=as_of_iso,
+        output_dir=output_dir,
+        fail_first_attempts=fail_first_attempts,
+    )
+    return {
+        **result,
+        "flow_run_id": flow_run_id,
         "prefect_version": importlib.metadata.version("prefect"),
         "hamilton_version": importlib.metadata.version("sf-hamilton"),
     }
