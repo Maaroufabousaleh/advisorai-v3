@@ -20,6 +20,7 @@ GPU/Kronos/FinBERT/OpenAI gateway routes remain out of scope for this slice.
 from __future__ import annotations
 
 import importlib.util
+import os
 from pathlib import Path
 
 import pytest
@@ -27,8 +28,12 @@ import pytest
 from advisorai.research.modelfabric import (
     chronos_available,
     derive_data_provenance,
+    finbert_available,
+    kronos_available,
     quarantined_when_dependency_missing,
     run_chronos_evidence,
+    run_finbert_evidence,
+    run_kronos_evidence,
     run_lightgbm_evidence,
     run_ttm_evidence,
     ttm_available,
@@ -208,4 +213,52 @@ def test_ttm_real_inference_on_frozen_bars(frozen_snapshot: Path) -> None:
     assert result["native_prediction_length"] == 96
     assert all(v > 0 for v in result["ttm_forecast"])
     assert result["mae_bps"] > 0 and result["naive_mae_bps"] > 0
+    assert len(result["evidence_hash"]) == 64
+
+
+KRONOS_SRC = Path(os.environ.get("KRONOS_SRC", "/tmp/kronos-src"))
+_KRONOS_SRC_ARG = KRONOS_SRC if KRONOS_SRC.is_dir() else None
+
+
+@pytest.mark.skipif(
+    not kronos_available(kronos_src=_KRONOS_SRC_ARG),
+    reason="Kronos weights/torch/upstream code absent (CI: no downloads)",
+)
+def test_kronos_real_inference_on_frozen_bars(frozen_snapshot: Path) -> None:
+    result = run_kronos_evidence(
+        snapshot_root=frozen_snapshot, symbol="SPY", kronos_src=_KRONOS_SRC_ARG
+    )
+    assert result["candidate"] == "kronos-small"
+    assert result["license"] == "mit"
+    assert result["weights_bytes"] == 98_980_656
+    assert result["weights_sha256"] == (
+        "b082dfcbd8e8c142a725c8bbb99781802f38fec81210e13479effb32b3c3e020"
+    )
+    assert result["tokenizer_weights_bytes"] == 15_842_368
+    assert result["cutoff_index"] == 2847
+    assert len(result["kronos_forecast_close"]) == result["horizon"] == 21
+    assert all(v > 0 for v in result["kronos_forecast_close"])
+    assert result["mae_bps"] > 0 and result["naive_mae_bps"] > 0
+    assert len(result["evidence_hash"]) == 64
+
+
+@pytest.mark.skipif(
+    not finbert_available(),
+    reason="FinBERT weights/torch absent (CI: no HF cache download)",
+)
+def test_finbert_real_sentiment_on_synthetic_headlines() -> None:
+    result = run_finbert_evidence()
+    assert result["candidate"] == "finbert-minilm"
+    assert result["license"] == "mit"
+    assert result["data_class"] == "SYNTHETIC_TEXT_FIXTURE"
+    assert result["weights_bytes"] == 133_467_916
+    assert result["weights_sha256"] == (
+        "6472624b108950532b978d2c4b6dab200cbeba6f54736c1e22a4b82d1e36857e"
+    )
+    assert result["agreement_count"] == 3
+    for headline in result["headlines"]:
+        assert headline["text"].startswith("Synthetic fixture headline:")
+        assert headline["predicted_label"] == headline["expected_label"]
+        total = sum(headline["probabilities"].values())
+        assert abs(total - 1.0) < 1e-4
     assert len(result["evidence_hash"]) == 64

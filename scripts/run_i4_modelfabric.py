@@ -19,6 +19,8 @@ from pathlib import Path
 
 from advisorai.research.modelfabric import (
     run_chronos_evidence,
+    run_finbert_evidence,
+    run_kronos_evidence,
     run_lightgbm_evidence,
     run_ttm_evidence,
 )
@@ -52,6 +54,22 @@ def main() -> int:
         "--ttm-only",
         action="store_true",
         help="run only the TTM-R2 evidence pass (local HF cache, CPU)",
+    )
+    parser.add_argument(
+        "--kronos-only",
+        action="store_true",
+        help="run only the Kronos-small evidence pass (local HF cache, CPU)",
+    )
+    parser.add_argument(
+        "--kronos-src",
+        type=Path,
+        default=None,
+        help="local clone of github.com/shiyu-coder/Kronos (model package)",
+    )
+    parser.add_argument(
+        "--finbert-only",
+        action="store_true",
+        help="run only the FinBERT sentiment evidence pass (synthetic headlines)",
     )
     args = parser.parse_args()
 
@@ -88,6 +106,38 @@ def main() -> int:
             f"I4 TTM weights_sha256={ttm['weights_sha256']} "
             f"mae_bps={ttm['mae_bps']:.2f} naive_mae_bps={ttm['naive_mae_bps']:.2f} "
             f"latency_s={ttm['latency_seconds']} evidence_hash={ttm['evidence_hash']}"
+        )
+        print(f"manifest: {out / 'manifest.json'}")
+        return 0
+    if args.kronos_only:
+        kronos = run_kronos_evidence(
+            snapshot_root=args.snapshot,
+            symbol=args.symbols.split(",")[0].strip(),
+            hf_cache_root=_default_hf_cache(),
+            kronos_src=args.kronos_src,
+            device=args.chronos_device,
+        )
+        (out / "manifest.json").write_text(
+            json.dumps(kronos, indent=2, sort_keys=True) + "\n", encoding="utf-8"
+        )
+        print(
+            f"I4 Kronos weights_sha256={kronos['weights_sha256']} "
+            f"mae_bps={kronos['mae_bps']:.2f} naive_mae_bps={kronos['naive_mae_bps']:.2f} "
+            f"latency_s={kronos['latency_seconds']} evidence_hash={kronos['evidence_hash']}"
+        )
+        print(f"manifest: {out / 'manifest.json'}")
+        return 0
+    if args.finbert_only:
+        finbert = run_finbert_evidence(
+            hf_cache_root=_default_hf_cache(), device=args.chronos_device
+        )
+        (out / "manifest.json").write_text(
+            json.dumps(finbert, indent=2, sort_keys=True) + "\n", encoding="utf-8"
+        )
+        print(
+            f"I4 FinBERT weights_sha256={finbert['weights_sha256']} "
+            f"agreement={finbert['agreement_count']}/3 "
+            f"latency_s={finbert['latency_seconds']} evidence_hash={finbert['evidence_hash']}"
         )
         print(f"manifest: {out / 'manifest.json'}")
         return 0

@@ -665,6 +665,313 @@ def run_ttm_evidence(
     return evidence
 
 
+KRONOS_SMALL_REPOSITORY_ID = "NeoQuasar/Kronos-small"
+KRONOS_SMALL_REVISION = "901c26c1332695a2a8f243eb2f37243a37bea320"
+KRONOS_MINI_REPOSITORY_ID = "NeoQuasar/Kronos-mini"
+KRONOS_MINI_REVISION = "f4e68697d9d5aed55cef5c96aabc3376bcad9f81"
+KRONOS_TOKENIZER_REPOSITORY_ID = "NeoQuasar/Kronos-Tokenizer-base"
+KRONOS_TOKENIZER_REVISION = "0e0117387f39004a9016484a186a908917e22426"
+# Upstream code (shiyu-coder/Kronos) is not pip-installable (requirements.txt
+# only); evidence runs add a local clone at this commit to sys.path.
+KRONOS_CODE_REPOSITORY = "github.com/shiyu-coder/Kronos"
+KRONOS_CODE_COMMIT = "67b630e67f6a18c9e9be918d9b4337c960db1e9a"
+FINBERT_REPOSITORY_ID = "9mark9/finbert-minilm-sentiment"
+FINBERT_REVISION = "fdbfec0cd09610bd5af26da8998507fe7838e838"
+# Registry metadata (2026-12-10, blobs=true): these clear-license checkpoints
+# exceed this slice's 600 MB download budget and were NOT downloaded.
+SIZE_BLOCKED_CANDIDATES: tuple[dict[str, Any], ...] = (
+    {
+        "candidate": "finsentiment-deberta-v3",
+        "repository_id": "anabdd/finsentiment-deberta-v3-base",
+        "revision": "f2312de96d6cfe6251da37afb0e99b8e29885bdd",
+        "license": "apache-2.0",
+        "safetensors_bytes": 737_722_356,
+        "status": "BLOCKED_SIZE_BUDGET",
+    },
+    {
+        "candidate": "modern-finbert",
+        "repository_id": "tabularisai/ModernFinBERT",
+        "revision": "6c6de8332ea7f6824c0f8917358dce1e669c1710",
+        "license": "apache-2.0",
+        "safetensors_bytes": 598_442_860,
+        "status": "BLOCKED_SIZE_BUDGET",
+    },
+)
+SYNTHETIC_HEADLINES: tuple[tuple[str, str], ...] = (
+    (
+        "positive",
+        "Synthetic fixture headline: Acme Corp reports record quarterly profit and raises guidance.",
+    ),
+    (
+        "negative",
+        "Synthetic fixture headline: Acme Corp plunges after warning of severe losses and liquidity crisis.",
+    ),
+    (
+        "neutral",
+        "Synthetic fixture headline: Acme Corp holds its annual meeting next Tuesday, company says.",
+    ),
+)
+
+
+def _cached_snapshot(
+    cache_dir_name: str, revision: str, hf_cache_root: Path | None = None
+) -> Path | None:
+    root = (hf_cache_root or _default_hf_cache_root()) / cache_dir_name / "snapshots"
+    candidate = root / revision
+    return candidate if (candidate / "model.safetensors").is_file() else None
+
+
+def kronos_available(hf_cache_root: Path | None = None, kronos_src: Path | None = None) -> bool:
+    """True only with cached Kronos-small+tokenizer weights, torch, code."""
+    if (
+        _cached_snapshot("models--NeoQuasar--Kronos-small", KRONOS_SMALL_REVISION, hf_cache_root)
+        is None
+        or _cached_snapshot(
+            "models--NeoQuasar--Kronos-Tokenizer-base", KRONOS_TOKENIZER_REVISION, hf_cache_root
+        )
+        is None
+        or not _package_present("torch")
+    ):
+        return False
+    try:
+        if kronos_src is not None and str(kronos_src) not in __import__("sys").path:
+            __import__("sys").path.insert(0, str(kronos_src))
+        import model as _kronos_model  # upstream shiyu-coder/Kronos layout
+
+        return hasattr(_kronos_model, "KronosPredictor")
+    except Exception:
+        return False
+
+
+def run_kronos_evidence(
+    *,
+    snapshot_root: Path,
+    symbol: str = "SPY",
+    hf_cache_root: Path | None = None,
+    kronos_src: Path | None = None,
+    context_bars: int = 512,
+    horizon: int = 21,
+    device: str = "cpu",
+    seed: int = 20261114,
+) -> dict[str, Any]:
+    """One real Kronos-small autoregressive pass vs the naive baseline.
+
+    Past-only, same window as Chronos/TTM evidence (cutoff = last bar with a
+    full realized horizon after it). Kronos generation is stochastic; the
+    torch seed and sampling parameters are recorded in the evidence.
+    """
+    import sys
+
+    small_dir = _cached_snapshot(
+        "models--NeoQuasar--Kronos-small", KRONOS_SMALL_REVISION, hf_cache_root
+    )
+    tok_dir = _cached_snapshot(
+        "models--NeoQuasar--Kronos-Tokenizer-base", KRONOS_TOKENIZER_REVISION, hf_cache_root
+    )
+    if small_dir is None or tok_dir is None:
+        raise ModelUnavailable("Kronos-small/tokenizer weights absent from HF cache")
+    if not _package_present("torch"):
+        raise ModelUnavailable("torch dependency unavailable for Kronos inference")
+    if kronos_src is not None and str(kronos_src) not in sys.path:
+        sys.path.insert(0, str(kronos_src))
+    try:
+        from model import Kronos, KronosPredictor, KronosTokenizer
+    except Exception as exc:
+        raise ModelUnavailable(
+            "upstream Kronos code (shiyu-coder/Kronos `model` package) not importable; "
+            "clone it and pass kronos_src"
+        ) from exc
+    import pandas as pd
+    import torch
+
+    bars, snapshot_hash = load_snapshot_bars(snapshot_root)
+    if symbol not in bars:
+        raise ModelUnavailable(f"snapshot lacks symbol {symbol}")
+    rows = bars[symbol]
+    if len(rows) < context_bars + horizon + 1:
+        raise ModelUnavailable("frozen bars too short for Kronos context+horizon")
+    cutoff = len(rows) - horizon - 1
+    context_rows = rows[cutoff - context_bars + 1 : cutoff + 1]
+    realized_rows = rows[cutoff + 1 : cutoff + 1 + horizon]
+    frame = pd.DataFrame(
+        {
+            "open": [float(r["open"]) for r in context_rows],
+            "high": [float(r["high"]) for r in context_rows],
+            "low": [float(r["low"]) for r in context_rows],
+            "close": [float(r["adj_close"]) for r in context_rows],
+            "volume": [float(r["volume"]) for r in context_rows],
+        }
+    )
+    # Upstream calc_time_stamps uses the Series .dt accessor.
+    x_ts = pd.Series(pd.to_datetime([r["date"] for r in context_rows]))
+    y_ts = pd.Series(pd.to_datetime([r["date"] for r in realized_rows]))
+    realized = [float(r["adj_close"]) for r in realized_rows]
+    cutoff_close = float(context_rows[-1]["adj_close"])
+
+    weights_path = small_dir / "model.safetensors"
+    started = time.perf_counter()
+    torch.manual_seed(seed)
+    tokenizer = KronosTokenizer.from_pretrained(str(tok_dir))
+    model = Kronos.from_pretrained(str(small_dir))
+    predictor = KronosPredictor(model, tokenizer, device=device, max_context=context_bars)
+    pred_frame = predictor.predict(
+        frame,
+        x_ts,
+        y_ts,
+        pred_len=horizon,
+        T=1.0,
+        top_k=0,
+        top_p=0.9,
+        sample_count=1,
+        verbose=False,
+    )
+    latency_s = round(time.perf_counter() - started, 3)
+    forecast = [float(v) for v in pred_frame["close"].tolist()]
+    del predictor, model, tokenizer
+
+    def mae_bps(pred: Sequence[float]) -> float:
+        return (
+            sum(abs(p - r) for p, r in zip(pred, realized, strict=True))
+            / len(realized)
+            / cutoff_close
+            * 10_000
+        )
+
+    naive = [cutoff_close] * horizon
+    data_class, data_label = derive_data_provenance(snapshot_root)
+    evidence: dict[str, Any] = {
+        "schema_version": "advisorai.research.i4-kronos.v1",
+        "phase": "I4",
+        "candidate": "kronos-small",
+        "repository_id": KRONOS_SMALL_REPOSITORY_ID,
+        "revision": KRONOS_SMALL_REVISION,
+        "license": "mit",
+        "tokenizer_repository_id": KRONOS_TOKENIZER_REPOSITORY_ID,
+        "tokenizer_revision": KRONOS_TOKENIZER_REVISION,
+        "code_repository": KRONOS_CODE_REPOSITORY,
+        "code_commit": KRONOS_CODE_COMMIT,
+        "data_class": data_class,
+        "data_label": data_label,
+        "snapshot_hash": snapshot_hash,
+        "device": device,
+        "seed": seed,
+        "sampling": {"T": 1.0, "top_k": 0, "top_p": 0.9, "sample_count": 1},
+        "weights_path": str(weights_path),
+        "weights_bytes": weights_path.stat().st_size,
+        "weights_sha256": _sha256_file(weights_path),
+        "tokenizer_weights_bytes": (tok_dir / "model.safetensors").stat().st_size,
+        "tokenizer_weights_sha256": _sha256_file(tok_dir / "model.safetensors"),
+        "symbol": symbol,
+        "cutoff_index": cutoff,
+        "context_bars": context_bars,
+        "horizon": horizon,
+        "cutoff_close": cutoff_close,
+        "kronos_forecast_close": [round(float(v), 6) for v in forecast],
+        "realized": realized,
+        "mae_bps": mae_bps(forecast),
+        "naive_mae_bps": mae_bps(naive),
+        "kronos_horizon_return_bps": (forecast[-1] / cutoff_close - 1.0) * 10_000,
+        "realized_horizon_return_bps": (realized[-1] / cutoff_close - 1.0) * 10_000,
+        "latency_seconds": latency_s,
+        "peak_rss_mib": resource.getrusage(resource.RUSAGE_SELF).ru_maxrss // 1024,
+        "peak_vram_mib": 0 if device == "cpu" else None,
+        "promotion": "NONE — shadow evidence only; no promotion or silent replacement",
+    }
+    canonical = json.dumps(evidence, sort_keys=True, separators=(",", ":"), allow_nan=False)
+    evidence["evidence_hash"] = hashlib.sha256(canonical.encode()).hexdigest()
+    return evidence
+
+
+def finbert_snapshot_dir(hf_cache_root: Path | None = None) -> Path | None:
+    return _cached_snapshot(
+        "models--9mark9--finbert-minilm-sentiment", FINBERT_REVISION, hf_cache_root
+    )
+
+
+def finbert_available(hf_cache_root: Path | None = None) -> bool:
+    return finbert_snapshot_dir(hf_cache_root) is not None and _package_present("torch")
+
+
+def run_finbert_evidence(
+    *,
+    hf_cache_root: Path | None = None,
+    headlines: Sequence[tuple[str, str]] = SYNTHETIC_HEADLINES,
+    device: str = "cpu",
+) -> dict[str, Any]:
+    """Real FinBERT-family sentiment scoring on labeled SYNTHETIC headlines.
+
+    The headline texts are an in-code synthetic fixture (each begins
+    "Synthetic fixture headline:"); expected labels are recorded alongside
+    model labels/scores — agreement is reported, never tuned-for.
+    """
+    snapshot_dir = finbert_snapshot_dir(hf_cache_root)
+    if snapshot_dir is None:
+        raise ModelUnavailable(f"finbert-minilm weights for {FINBERT_REVISION} absent")
+    if not _package_present("torch"):
+        raise ModelUnavailable("torch dependency unavailable for FinBERT inference")
+    import torch
+    import transformers
+
+    weights_path = snapshot_dir / "model.safetensors"
+    started = time.perf_counter()
+    tokenizer = transformers.AutoTokenizer.from_pretrained(str(snapshot_dir), local_files_only=True)
+    model = transformers.AutoModelForSequenceClassification.from_pretrained(
+        str(snapshot_dir), local_files_only=True
+    )
+    model.eval()
+    if device != "cpu":
+        model = model.to(device)
+    id2label = {int(k): v for k, v in model.config.id2label.items()}
+    results: list[dict[str, Any]] = []
+    with torch.no_grad():
+        for expected, text in headlines:
+            inputs = tokenizer([text], return_tensors="pt", truncation=True)
+            if device != "cpu":
+                inputs = {k: v.to(device) for k, v in inputs.items()}
+            logits = model(**inputs).logits[0].tolist()
+            probs = torch.softmax(torch.tensor(logits), dim=-1).tolist()
+            best = max(range(len(probs)), key=lambda i: probs[i])
+            results.append(
+                {
+                    "text": text,
+                    "expected_label": expected,
+                    "predicted_label": id2label[best],
+                    "agreement": id2label[best] == expected,
+                    "probabilities": {
+                        id2label[i]: round(float(probs[i]), 6) for i in range(len(probs))
+                    },
+                }
+            )
+    latency_s = round(time.perf_counter() - started, 3)
+    del model
+    evidence: dict[str, Any] = {
+        "schema_version": "advisorai.research.i4-finbert.v1",
+        "phase": "I4",
+        "candidate": "finbert-minilm",
+        "repository_id": FINBERT_REPOSITORY_ID,
+        "revision": FINBERT_REVISION,
+        "license": "mit",
+        "data_class": "SYNTHETIC_TEXT_FIXTURE",
+        "pipeline": "transformers.AutoModelForSequenceClassification",
+        "transformers_version": transformers.__version__,
+        "torch_version": torch.__version__,
+        "device": device,
+        "weights_path": str(weights_path),
+        "weights_bytes": weights_path.stat().st_size,
+        "weights_sha256": _sha256_file(weights_path),
+        "headlines": results,
+        "agreement_count": sum(1 for r in results if r["agreement"]),
+        "latency_seconds": latency_s,
+        "peak_rss_mib": resource.getrusage(resource.RUSAGE_SELF).ru_maxrss // 1024,
+        "peak_vram_mib": 0 if device == "cpu" else None,
+        "size_blocked_candidates": list(SIZE_BLOCKED_CANDIDATES),
+        "promotion": "NONE — shadow evidence only; no promotion or silent replacement",
+    }
+    canonical = json.dumps(evidence, sort_keys=True, separators=(",", ":"), allow_nan=False)
+    evidence["evidence_hash"] = hashlib.sha256(canonical.encode()).hexdigest()
+    return evidence
+
+
 def quarantined_when_dependency_missing() -> bool:
     """An adapter with no pinned checkpoint/runner refuses, never falls back."""
     adapter = LightGBMForecastAdapter()
@@ -678,16 +985,32 @@ def quarantined_when_dependency_missing() -> bool:
 __all__ = [
     "CHRONOS_REPOSITORY_ID",
     "CHRONOS_REVISION",
+    "FINBERT_REPOSITORY_ID",
+    "FINBERT_REVISION",
+    "KRONOS_CODE_COMMIT",
+    "KRONOS_MINI_REPOSITORY_ID",
+    "KRONOS_MINI_REVISION",
+    "KRONOS_SMALL_REPOSITORY_ID",
+    "KRONOS_SMALL_REVISION",
+    "KRONOS_TOKENIZER_REPOSITORY_ID",
+    "KRONOS_TOKENIZER_REVISION",
     "MODEL_FABRIC_VERSION",
     "REGISTRY_METADATA_DATE",
+    "SIZE_BLOCKED_CANDIDATES",
+    "SYNTHETIC_HEADLINES",
     "TTM_REPOSITORY_ID",
     "TTM_REVISION",
     "WEIGHT_CANDIDATES",
     "chronos_available",
     "chronos_snapshot_dir",
     "derive_data_provenance",
+    "finbert_available",
+    "finbert_snapshot_dir",
+    "kronos_available",
     "quarantined_when_dependency_missing",
     "run_chronos_evidence",
+    "run_finbert_evidence",
+    "run_kronos_evidence",
     "run_lightgbm_evidence",
     "run_ttm_evidence",
     "ttm_available",
