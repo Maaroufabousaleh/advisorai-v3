@@ -54,6 +54,10 @@ describes bounded, PIT-safe OSS solver/framework comparisons behind the existing
 deterministic Portfolio Constructor. It is research-only and is not a PAPER-V1
 or V3-Core requirement.
 
+The [future Amplify Gen 3 web deployment plan](future-amplify-web-deployment.md)
+records a deferred, free-first, read-only cloud monitoring option after
+PAPER-V1. It adds no delivery or operational admission prerequisite.
+
 Cross-cutting technology and data-source decisions are recorded in the
 [technology and integration decision register](../reference/technology-decision-register.md).
 It is the single planning inventory for external candidates, source tiers,
