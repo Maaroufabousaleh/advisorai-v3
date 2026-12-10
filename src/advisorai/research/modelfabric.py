@@ -110,13 +110,16 @@ def verify_weight_availability(
             for path in hf_dir.rglob("model.safetensors"):
                 weight_paths.append(str(path))
             hf_files = sorted(
-                {p.name for p in hf_dir.rglob("*") if p.is_file() and p.name not in {"model.safetensors"}}
+                {
+                    p.name
+                    for p in hf_dir.rglob("*")
+                    if p.is_file() and p.name not in {"model.safetensors"}
+                }
             )
         # A runtime dir holding real weights (not just requirements.in) counts.
         for name in runtime_files:
             if name == "model.safetensors":
                 weight_paths.append(str(runtime_dir / name))
-        weight_files = [name for name, _ in spec["registry_files"]]
         candidates.append(
             {
                 "candidate": spec["candidate"],
@@ -224,7 +227,9 @@ def run_lightgbm_evidence(
     # Determinism probe: a second adapter build must pin the same checkpoint.
     first_closes = tuple(bar["adj_close"] for bar in bars[symbols[0]])
     _, identity2 = build_lightgbm_adapter(first_closes)
-    checkpoint_stable = identity2["checkpoint_hash"] == lgbm_report.model_identity["checkpoint_hash"]
+    checkpoint_stable = (
+        identity2["checkpoint_hash"] == lgbm_report.model_identity["checkpoint_hash"]
+    )
 
     weights = verify_weight_availability(
         runtime_root=runtime_root or Path("model_runtimes"),
