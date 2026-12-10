@@ -35,6 +35,16 @@ without losing the current workspace.
 | [AG Grid Community](https://www.ag-grid.com/eula/community/) | First direct grid integration candidate for dense positions, fills, news and option chains. Use Community features for sorting/filtering and measured rendering; use typed server pagination for views beyond the client budget. |
 | [FinceptTerminal](https://github.com/Fincept-Corporation/FinceptTerminal) and [Ghostfolio](https://github.com/ghostfolio/ghostfolio) | Evaluate one concrete Fincept market or research workflow and use Ghostfolio as an allocation/returns reference. Review the exact AGPL-licensed component, deployment terms, data rights and incremental value before deciding on code reuse. Keep AdvisorAI's own visual design and existing account projections. |
 
+### Future hosted monitoring (deferred)
+
+[AWS Amplify Gen 3](future-amplify-web-deployment.md) is an optional post-PAPER-V1
+free-first deployment candidate for the existing React console, initially
+static hosting and read-only remote monitoring. The private local/LAN console
+remains authoritative for guarded controls and emergency halt. No cloud
+hosting, database synchronization, or external authentication is a current
+release dependency. See the linked plan for quota, security, data-rights and
+outage qualification.
+
 ### Delivery and acceptance
 
 1. **Portfolio and execution first.** On a permitted paper session, compare
