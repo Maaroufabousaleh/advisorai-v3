@@ -62,3 +62,181 @@ def test_prep_script_route_mode_routes_and_closes_cleanly(tmp_path):
     assert report["route_cycles"][0]["reconciled"] is True
     assert report["end_outcome"] == "clean"
     assert report["leases_released"] is True
+
+
+DESCRIPTOR = json.dumps(
+    {
+        "adapter_name": "btc-tsmom-63d-longflat-v1",
+        "model_id": "btc-tsmom-63d-longflat-v1",
+        "score_window": "forward",
+        "formation_bars": 63,
+    }
+)
+
+
+def _run_expect_failure(state_dir: Path, *args: str) -> str:
+    environment = os.environ.copy()
+    environment["PYTHONPATH"] = os.pathsep.join(
+        item for item in (str(ROOT / "src"), environment.get("PYTHONPATH", "")) if item
+    )
+    environment["PYTEST_DISABLE_PLUGIN_AUTOLOAD"] = "1"
+    completed = subprocess.run(
+        [sys.executable, str(ROOT / "scripts" / "run_p08_prep_session.py"), *args],
+        cwd=ROOT,
+        env=environment,
+        capture_output=True,
+        text=True,
+        timeout=120,
+        check=False,
+    )
+    assert completed.returncode != 0, completed.stdout + completed.stderr
+    return completed.stdout + completed.stderr
+
+
+def test_prep_script_descriptor_stamped_non_approved(tmp_path):
+    report = _run(
+        tmp_path / "descriptor",
+        "--state-dir",
+        str(tmp_path / "descriptor"),
+        "--cycles",
+        "1",
+        "--route-cycles",
+        "1",
+        "--strategy-descriptor",
+        DESCRIPTOR,
+    )
+    assert report["strategy_descriptor"]["adapter_name"] == "btc-tsmom-63d-longflat-v1"
+    assert report["strategy_descriptor"]["approval_status"].startswith("NON-APPROVED")
+    assert report["route_phase_approval"].startswith("btc-tsmom-63d-longflat-v1")
+    assert report["route_stage_counts"] == {"orders_routed": 1}
+    assert report["end_outcome"] == "clean"
+
+
+def test_prep_script_descriptor_claiming_approval_refused(tmp_path):
+    output = _run_expect_failure(
+        tmp_path / "bad-descriptor",
+        "--state-dir",
+        str(tmp_path / "bad-descriptor"),
+        "--cycles",
+        "1",
+        "--strategy-descriptor",
+        json.dumps({"adapter_name": "x", "model_id": "y", "approval_status": "APPROVED"}),
+    )
+    assert "P06 is open" in output
+
+
+def test_prep_script_fault_without_route_cycles_refused(tmp_path):
+    output = _run_expect_failure(
+        tmp_path / "bad-fault",
+        "--state-dir",
+        str(tmp_path / "bad-fault"),
+        "--cycles",
+        "1",
+        "--fault",
+        "estop",
+    )
+    assert "--fault requires --route-cycles" in output
+
+
+def test_prep_script_risk_reject_leg_rejects_explicitly(tmp_path):
+    report = _run(
+        tmp_path / "reject",
+        "--state-dir",
+        str(tmp_path / "reject"),
+        "--cycles",
+        "1",
+        "--route-cycles",
+        "1",
+        "--risk-reject-cycles",
+        "1",
+    )
+    assert report["reject_stage_counts"] == {"risk_rejected": 1}
+    assert len(report["reject_cycles"]) == 1
+    assert report["reject_cycles"][0]["reconciled"] is True
+    assert report["reject_cycles"][0]["risk_decision_id"] is not None
+    assert report["end_outcome"] == "clean"
+    assert report["leases_released"] is True
+
+
+def test_prep_script_unapproved_attempts_abstain_fail_closed(tmp_path):
+    report = _run(
+        tmp_path / "blocked",
+        "--state-dir",
+        str(tmp_path / "blocked"),
+        "--cycles",
+        "1",
+        "--unapproved-attempts",
+        "2",
+    )
+    assert len(report["blocked_attempts"]) == 2
+    for attempt in report["blocked_attempts"]:
+        assert attempt["stage"] == "abstained"
+        assert any(reason.startswith("unapproved_strategy:") for reason in attempt["reasons"])
+        assert attempt["order_ids"] == []
+        assert attempt["reconciled"] is True
+    assert report["end_outcome"] == "clean"
+
+
+def test_prep_script_estop_fault_recovers_cleanly(tmp_path):
+    report = _run(
+        tmp_path / "estop",
+        "--state-dir",
+        str(tmp_path / "estop"),
+        "--cycles",
+        "1",
+        "--route-cycles",
+        "1",
+        "--fault",
+        "estop",
+    )
+    assert len(report["faults"]) == 1
+    fault = report["faults"][0]
+    assert fault["name"] == "estop"
+    assert fault["detected"]["stage"] == "abstained"
+    assert fault["recovery"]["stage"] == "orders_routed"
+    assert fault["recovery"]["resumed_by"] == "owner"
+    assert fault["reconciled"] is True
+    assert report["end_outcome"] == "clean"
+
+
+def test_prep_script_mismatch_fault_trips_and_resumes(tmp_path):
+    report = _run(
+        tmp_path / "mismatch",
+        "--state-dir",
+        str(tmp_path / "mismatch"),
+        "--cycles",
+        "1",
+        "--route-cycles",
+        "1",
+        "--fault",
+        "mismatch",
+    )
+    assert len(report["faults"]) == 1
+    fault = report["faults"][0]
+    assert fault["name"] == "mismatch"
+    assert fault["detected"]["reconciled"] is False
+    assert fault["detected"]["kill_switch_tripped"] is True
+    assert fault["recovery"]["resumed_by"] == "owner"
+    assert fault["reconciled"] is True
+    assert report["end_outcome"] == "clean"
+
+
+def test_prep_script_stale_fault_abstains_then_routes(tmp_path):
+    report = _run(
+        tmp_path / "stale",
+        "--state-dir",
+        str(tmp_path / "stale"),
+        "--cycles",
+        "1",
+        "--route-cycles",
+        "1",
+        "--fault",
+        "stale",
+    )
+    assert len(report["faults"]) == 1
+    fault = report["faults"][0]
+    assert fault["name"] == "stale"
+    assert fault["detected"]["reasons"] == ["missing_closed_observation_data"]
+    assert fault["recovery"]["stage"] == "orders_routed"
+    assert fault["reconciled"] is True
+    assert report["end_outcome"] == "clean"
