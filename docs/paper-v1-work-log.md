@@ -517,3 +517,11 @@ Credentials and raw private data never enter this log.
 - Blockers unchanged: forward data accumulation (P06), owner strategy
   approval, picomatch upstream fix. No venue writes, no secrets loaded,
   no orders submitted by this session.
+- Independent AI review (fresh reviewer session, comments on each PR):
+  all four CHANGES REQUESTED — #230 P2 recheck failures ignored;
+  #231 P1 scorer horizon rejected final-day T+2 fill; #232 P2 alternate
+  approval claims preserved; #233 P2 fabricated solver status. Fixes
+  pushed same session: #230 `09028ac`, #231 `db2f922`, #232 `e780716`,
+  #233 `b212d17`, each with regression tests; re-review + CI rerun are
+  the remaining step before any owner merge decision. No approvals
+  given by agents; merges remain owner-ordered.
