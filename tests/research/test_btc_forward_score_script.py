@@ -48,10 +48,10 @@ def _price(day: date) -> float:
     return round(100.0 * 1.002**n, 2)
 
 
-def _bars(first: date, last: date) -> list[dict]:
+def _bars(first: date, last: date, price_fn=_price) -> list[dict]:
     rows, prev, day = [], 100.0, first
     while day <= last:
-        close = _price(day)
+        close = price_fn(day)
         rows.append({"date": day.isoformat(), "open": prev,
                      "high": round(max(prev, close) * 1.001, 2),
                      "low": round(min(prev, close) * 0.999, 2),
@@ -60,8 +60,8 @@ def _bars(first: date, last: date) -> list[dict]:
     return rows
 
 
-def _fixture(tmp_path: Path, forward_end: date, with_final_fill: bool
-             ) -> tuple[Path, Path, Path]:
+def _fixture(tmp_path: Path, forward_end: date, with_final_fill: bool,
+             signal_fn=_signal, price_fn=_price) -> tuple[Path, Path, Path]:
     snap = tmp_path / "snapshot"
     fwd = tmp_path / "forward"
     state = tmp_path / "state"
@@ -69,8 +69,8 @@ def _fixture(tmp_path: Path, forward_end: date, with_final_fill: bool
     fwd.mkdir()
     state.mkdir()
     (snap / "bars.json").write_text(json.dumps(
-        {"BTCUSDT": _bars(date(2026, 10, 1), date(2026, 11, 30))}))
-    rows = _bars(date(2026, 12, 1), forward_end)
+        {"BTCUSDT": _bars(date(2026, 10, 1), date(2026, 11, 30), price_fn)}))
+    rows = _bars(date(2026, 12, 1), forward_end, price_fn)
     (fwd / "bars.json").write_text(json.dumps({"BTCUSDT": rows}))
     opens = {row["date"]: row["open"] for row in rows}
     (snap / "manifest.json").write_text(json.dumps({"bars_sha256": "fixture-snap"}))
@@ -79,7 +79,7 @@ def _fixture(tmp_path: Path, forward_end: date, with_final_fill: bool
     decisions, fills = [], []
     day = WINDOW_START
     while day <= WINDOW_END:
-        signal = _signal(day)
+        signal = signal_fn(day)
         recorded = bar_close_ms(day.isoformat()) + 90 * 60 * 1000
         decisions.append({"date": day.isoformat(), "signal": signal,
                           "position": signal, "bars_hash": "fixture",
@@ -88,8 +88,14 @@ def _fixture(tmp_path: Path, forward_end: date, with_final_fill: bool
                           "costs_bps": "20", "abstained": False,
                           "reason": "", "missed": False})
         day += timedelta(days=1)
-    # Trades flip at window days 0, 58, 82, 180; fills print T+2.
-    for trade in ("2026-12-04", "2027-01-31", "2027-02-24", "2027-06-02"):
+    # Trades follow the signal flips; fills print T+2.
+    position = 0
+    for entry in decisions:
+        target = int(entry["signal"])
+        if target == position:
+            continue
+        position = target
+        trade = entry["date"]
         if trade == "2027-06-02" and not with_final_fill:
             continue
         fill_day = (date.fromisoformat(trade) + timedelta(days=2)).isoformat()
@@ -135,3 +141,20 @@ def test_final_day_trade_scores_once_fill_observable(tmp_path, monkeypatch):
     assert report["turnover"] == 4
     assert report["strategy_bps"] > report["benchmark_bps"] > 0
     assert report["verdict"] == "ACCEPT"
+
+
+def test_horizon_drop_included_in_drawdown(tmp_path, monkeypatch):
+    module = _load()
+    state, snap, fwd = _fixture(
+        tmp_path, date(2027, 6, 6), with_final_fill=True,
+        signal_fn=lambda day: 1 if day == WINDOW_END else 0,
+        price_fn=lambda day: 50.0 if day >= date(2027, 6, 4) else 100.0,
+    )
+    rc, report = _run(module, monkeypatch, tmp_path, state, snap, fwd)
+    assert rc == 0
+    assert report["mark_date"] == "2027-06-04"
+    assert report["turnover"] == 1
+    # Entered at the 06-04 open (100), marked at the 06-04 close (50):
+    # the horizon drop must appear in drawdown, not report 0.0.
+    assert report["max_drawdown_bps"] < -4000.0
+    assert report["verdict"] == "REJECT"

@@ -223,7 +223,10 @@ def main() -> int:
     strategy_bps = _bps(scored.strategy_value)
     benchmark_bps = _bps(scored.benchmark_value)
     turnover = len(scored.executions)
+
     marks = [str(e["date"]) for e in window_decisions if str(e["date"]) <= horizon]
+    if marks[-1] != horizon:
+        marks.append(horizon)
     max_dd_bps, skipped_marks = _drawdown(view, window_decisions, fills, marks,
                                           PINNED_COSTS_BPS)
 
