@@ -564,3 +564,17 @@ Credentials and raw private data never enter this log.
   models 402/429, resets ~4h). Fix re-reviews for #240/#242/#243 pending
   reset; coordinator spot-checked #242/#243 fixes (sound). CI green on
   all wave heads observed. No merges/approvals by agents.
+- Wave 5: I1.5 lifecycle (#246 @12923f4, stacked on #238): kill-switch/
+  stale variants zero-submission; restart recovers via canonical ledger
+  (engine re-instantiated, honest); ETH fixture slice cash-exact.
+  I5 company-facts (#245 @c8ae2c2): real AAPL us-gaap/Assets PIT snapshot
+  (acceptance-joined, 16 facts). Both CI green; coordinator spot-checked.
+- Wave 6: I6 Research Brain (#247 @e245efb): bounded Scout→hypothesis→
+  DSL→replay→registry cycle, idempotent restart, accepted+rejected
+  retrievable, no trading authority; Hermes still OPEN honestly. CI green.
+- I4 follow-up (#240 @24dcb22): Chronos-2-small + TTM-R2 pinned weights
+  (110 MB total) in shared HF cache; real Chronos2 inference MAE 107.43
+  vs naive 107.83 bps (CPU); provenance P2 fixed. TTM forward pass pending.
+- Pending: Prefect persistent-server recovery (I3 follow-up running);
+  independent re-reviews #240/#242/#243/#245/#246/#247 blocked on
+  provider 5h usage limit (resets ~2026-12-11T02:00Z approx).
