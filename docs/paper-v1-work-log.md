@@ -578,3 +578,11 @@ Credentials and raw private data never enter this log.
 - Pending: Prefect persistent-server recovery (I3 follow-up running);
   independent re-reviews #240/#242/#243/#245/#246/#247 blocked on
   provider 5h usage limit (resets ~2026-12-11T02:00Z approx).
+- Wave 7: I3 persistent-server recovery (#248 @e9b85a5, stacked on #237):
+  real Prefect server stop/restart, exactly-one artifact, RSS recorded.
+  I3↔I5 qualified flow (#249 @7d2978c, stacked on #248): Hamilton features
+  over real SEC PIT facts, hash fail-closed, leakage invariance;
+  **I3 → PASS (INTEGRATION)** (not paper-admitted). CI green both.
+- I4 TTM-R2 (#240 @7aafc0b): real forward pass MAE 153.16 vs naive
+  107.83 bps — worse on the synthetic window, recorded honestly.
+  CI green. Kronos/FinBERT slice in progress on same branch.
