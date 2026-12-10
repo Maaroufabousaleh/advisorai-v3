@@ -5,6 +5,7 @@ from .events import MarketEvent, NativeMarketMessageParser, RawEventSpool, Repla
 from .native import NativeVenueAdapter, NativeVenueProjectionError
 from .nautilus import NautilusRuntimeError, NautilusTraderPipeline
 from .oms import OrderManager, OrderStateError
+from .nautilus_backtest import NativeFill, PlannedNativeOrder, run_nautilus_backtest
 from .paper import (
     AmbiguousAcknowledgement,
     PaperVenueAdapter,

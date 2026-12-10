@@ -51,7 +51,7 @@ Suggested direct acceptance test namespace to create as the implementation progr
 
 | Phase | Owner/capability | Demo you must be able to run | Status on 2026-11-23 |
 | --- | --- | --- | --- |
-| **I1 — NautilusTrader** | Actual native replay and paper execution, joined to RiskKernel/OMS | One real upstream engine backtest on a frozen BTC/ETH snapshot; one bounded, authorized paper-venue lifecycle through the selected native route | **OPEN** — native wrapper/test double exists; real integrated engine not demonstrated |
+| **I1 — NautilusTrader** | Actual native replay and paper execution, joined to RiskKernel/OMS | One real upstream engine backtest on a frozen BTC/ETH snapshot; one bounded, authorized paper-venue lifecycle through the selected native route | **IN PROGRESS** — real NautilusTrader 1.231.0 `BacktestEngine` replay slice demonstrated and reconciled to OMS/ledger (2026-12-10, see I1 evidence below); authorized paper-venue lifecycle (I1.5) still open |
 | **I2 — PydanticAI** | Real PydanticAI/Graph evidence council | Real model-backed specialist runs and a typed, auditable proposal with disagreement and abstention | **OPEN** — callable council exists; upstream agent execution not demonstrated |
 | **I3 — Prefect + Hamilton** | Native durable research flows and feature DAG | Native Prefect run recovers a failed research task; native Hamilton graph computes PIT features | **OPEN** — wrappers/local flow and graph exist |
 | **I4 — Model fabric + gateway** | Actual inference from frozen reference models | Real inference from selected Chronos, TTM-R2, Kronos, LightGBM, FinBERT-family models; measured routing and fallbacks into evidence | **OPEN** — isolated/runtime evidence exists; joined model fabric not demonstrated |
@@ -101,6 +101,13 @@ orders or unauthorized writes. The manifest must identify the native
 engine and the actual venue execution route. A replay-only result can
 close I1.1–I1.4, with I1.5 still open until an authorized venue run passes.
 Operational approval is recorded per profile in its admission record.
+
+**I1 evidence — 2026-12-10 (replay slice I1.1–I1.4; I1.5 remains open):**
+
+- **Now works:** `PYTHONPATH=src .venv/bin/python scripts/run_i1_nautilus_backtest.py --snapshot-dir <qualified-snapshot> --work-dir <evidence-dir>` runs the pinned upstream `nautilus_trader.backtest.engine.BacktestEngine` (SimulatedExchange BINANCE, NETTING/CASH, BestPriceFillModel, 0.1% taker fee) over the last 60 bars (2026-08-02..2026-09-30) of the qualified BTCUSDT snapshot (`bars_sha256=1ee07b5b…10e53dce`, 3332 bars), twice, and joins the fills to `OrderManager` + `AccountLedger`. Tests: `tests/native_delivery/test_i1_nautilus.py` (3 tests).
+- **Acceptance (observed):** version 1.231.0; 60 bars processed; buy 0.01 BTC @ 63479.99 (fee 0.63479990 USDT, trade `T-4835bff4ed2404d6-045`) and sell 0.01 @ 77225.70 (fee 0.77225700, trade `T-19da177726dd4d38-166`); engine cash = independent expectation = ledger cash = 100136.05004310 USDT from 100000; final BTC 0; fees 1.40705690 USDT; second run fills/cash identical; re-presented fill (`venue_fill_id=nautilus:<trade_id>`) leaves cash unchanged; OMS orders `reconciled`. Negative test (`max_order_notional=1`): both planned orders risk-rejected, zero engine submissions, zero fills, cash unchanged, OMS `rejected`. First cold run ≈35.5 s wall, peak RSS ≈505 MB on this host (warm test suite ≈21 s).
+- **Still missing:** I1.5 authorized fake-funds paper-venue lifecycle through a native execution client (no credentials used here; the simulated exchange is replay evidence only, not a venue route); ETHUSDT slice; kill-switch/stale-bar zero-submission variants beyond the notional-limit rejection; venue restart/resubmission proof. Owner: I1.
+- **Next deliverable:** one bounded authorized paper-venue lifecycle (Binance Spot Testnet or qualified alternate) through the native route with cancel/reject handling and restart reconciliation, joined to the same OMS/ledger semantics.
 
 Primary code requiring repair: [nautilus wrapper](../../src/advisorai/execution/nautilus.py), [native event replay](../../src/advisorai/execution/events.py), [paper runtime](../../src/advisorai/runtime/paper.py), [replay test](../../tests/execution/test_cross_engine_replay.py).
 
