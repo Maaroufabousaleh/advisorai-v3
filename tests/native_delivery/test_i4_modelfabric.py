@@ -1,0 +1,137 @@
+"""I4 model fabric: real LightGBM inference on frozen bars + weights gap.
+
+Proves (with the real ``lightgbm`` package when installed):
+- the existing runtime adapter trains/infers on frozen fixture bars and
+  emits typed shadow evidence vs the deterministic baseline on identical
+  month-end windows and costs (buy-and-hold net recorded alongside);
+- per-run identity is a pinned SHA-256 checkpoint hash, stable across a
+  rebuild, with dependency version recorded;
+- early cutoffs that cannot train are recorded abstentions, and a missing
+  checkpoint/runner quarantines instead of silently substituting;
+- Chronos-2-small / TTM-R2 weight availability is verified locally with no
+  download: absent weights are recorded as BLOCKED_MISSING_WEIGHTS with
+  exact missing artifacts and registry sizes.
+
+The frozen bars here are the generated SYNTHETIC fixture
+(``synthetic-daily-2015-2025-v1``) -- labelled as such, never market evidence.
+GPU/Kronos/FinBERT/OpenAI gateway routes remain out of scope for this slice.
+"""
+
+from __future__ import annotations
+
+import importlib.util
+from pathlib import Path
+
+import pytest
+
+from advisorai.research.modelfabric import (
+    quarantined_when_dependency_missing,
+    run_lightgbm_evidence,
+    verify_weight_availability,
+)
+from advisorai.research.synthetic import materialize as materialize_synthetic
+
+HAS_LIGHTGBM = importlib.util.find_spec("lightgbm") is not None
+needs_lightgbm = pytest.mark.skipif(not HAS_LIGHTGBM, reason="lightgbm not installed")
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+SNAPSHOT_NAME = "synthetic-daily-2015-2025-v1"
+
+
+@pytest.fixture(scope="module")
+def frozen_snapshot(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    root = tmp_path_factory.mktemp("i4") / SNAPSHOT_NAME
+    materialize_synthetic(root)
+    return root
+
+
+@pytest.fixture(scope="module")
+def evidence(frozen_snapshot: Path, tmp_path_factory: pytest.TempPathFactory) -> dict:
+    return run_lightgbm_evidence(
+        snapshot_root=frozen_snapshot,
+        registry_path=tmp_path_factory.mktemp("i4reg") / "registry.sqlite3",
+        symbols=("SPY",),
+        runtime_root=REPO_ROOT / "model_runtimes",
+        hf_cache_root=None,
+    )
+
+
+@needs_lightgbm
+def test_lightgbm_real_inference_typed_evidence_vs_baseline(evidence: dict) -> None:
+    assert evidence["data_class"] == "SYNTHETIC_FROZEN_FIXTURE"
+    assert evidence["promotion"].startswith("NONE")
+    assert len(evidence["evidence_hash"]) == 64
+    assert evidence["snapshot_hash_matches_across_runs"] is True
+
+    lgbm_identity = evidence["lightgbm"]["identity"]
+    assert lgbm_identity["candidate"] == "lightgbm"
+    assert lgbm_identity["revision"] == evidence["lightgbm"]["dependency"].split("==")[1]
+    assert len(lgbm_identity["checkpoint_hash"]) == 64
+    assert evidence["lightgbm"]["checkpoint_stable_across_rebuild"] is True
+
+    (lgbm,) = evidence["lightgbm"]["exposures"]
+    (naive,) = evidence["deterministic_baseline"]["exposures"]
+    assert lgbm["quarantined"] is False
+    assert lgbm["observations"] == naive["observations"] == 120
+    # Same windows/costs: both paths record the identical buy-and-hold baseline.
+    assert lgbm["baseline_net_bps"] == naive["baseline_net_bps"]
+    # Early cutoffs lack training rows: recorded abstentions, never silent skips.
+    assert lgbm["abstentions"] >= 1
+    assert naive["abstentions"] == 0
+    # Model actually ran: its MAE differs from the naive repeat-last-value path.
+    assert lgbm["mae_bps"] != naive["mae_bps"]
+    assert lgbm["experiment_id"] and naive["experiment_id"]
+
+
+@needs_lightgbm
+def test_missing_checkpoint_quarantines_without_fallback() -> None:
+    assert quarantined_when_dependency_missing() is True
+
+
+def test_weights_gap_is_blocked_missing_without_download(tmp_path: Path) -> None:
+    # Empty HF cache + the repo runtime dirs (requirements.in only).
+    report = verify_weight_availability(
+        runtime_root=REPO_ROOT / "model_runtimes",
+        hf_cache_root=tmp_path / "empty-hf-cache",
+        package_probe=lambda name: False,
+    )
+    assert report["download_performed"] is False
+    by_candidate = {c["candidate"]: c for c in report["candidates"]}
+    assert set(by_candidate) == {"chronos-2-small", "ttm-r2"}
+
+    chronos = by_candidate["chronos-2-small"]
+    assert chronos["status"] == "BLOCKED_MISSING_WEIGHTS"
+    assert chronos["repository_id"] == "autogluon/chronos-2-small"
+    assert chronos["revision"] == "ddec01313e50b6bc58ebaa92ede81bc24a3d9f9a"
+    assert chronos["runtime_dir_files"] == ["requirements.in"]
+    missing = {m["file"]: m["registry_bytes"] for m in chronos["missing_artifacts"]}
+    assert missing["model.safetensors"] == 111_749_048
+    assert chronos["registry_weight_bytes"] == 111_749_048
+    assert chronos["packages"] == {"chronos": False, "torch": False, "transformers": False}
+
+    ttm = by_candidate["ttm-r2"]
+    assert ttm["status"] == "BLOCKED_MISSING_WEIGHTS"
+    assert ttm["repository_id"] == "ibm-granite/granite-timeseries-ttm-r2"
+    assert ttm["revision"] == "d6a79570cac0f33d526601cd3a0fc7c80a8f9a2f"
+    assert ttm["runtime_dir_files"] == ["requirements.in"]
+    ttm_missing = {m["file"]: m["registry_bytes"] for m in ttm["missing_artifacts"]}
+    assert ttm_missing["model.safetensors"] == 3_240_592
+    assert ttm["registry_weight_bytes"] == 3_240_592
+
+
+def test_weights_present_branch_needs_no_download(tmp_path: Path) -> None:
+    # If a real checkpoint ever lands in the runtime dir, status flips and
+    # nothing is reported missing -- without claiming a load happened.
+    runtime = tmp_path / "model_runtimes"
+    (runtime / "ttm-r2").mkdir(parents=True)
+    (runtime / "ttm-r2" / "requirements.in").write_text("# stub\n", encoding="utf-8")
+    (runtime / "ttm-r2" / "model.safetensors").write_bytes(b"stub-not-loaded")
+    report = verify_weight_availability(
+        runtime_root=runtime,
+        hf_cache_root=tmp_path / "empty-hf-cache",
+        package_probe=lambda name: False,
+    )
+    ttm = {c["candidate"]: c for c in report["candidates"]}["ttm-r2"]
+    assert ttm["status"] == "WEIGHTS_PRESENT"
+    assert ttm["missing_artifacts"] == []
+    assert ttm["weight_paths_found"]

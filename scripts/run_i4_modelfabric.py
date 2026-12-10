@@ -1,0 +1,78 @@
+#!/usr/bin/env python3
+"""Run I4 model-fabric evidence: LightGBM shadow vs deterministic baseline.
+
+Usage:
+    PYTHONPATH=src .venv/bin/python scripts/run_i4_modelfabric.py \
+        --snapshot data/research-replay/snapshots/synthetic-daily-2015-2025-v1 \
+        [--out artifacts/native-delivery/I4/<run-id>]
+
+Writes manifest.json (immutable evidence) plus registry sqlite under --out.
+Synthetic frozen fixture by default; this is research evidence, not promotion.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+from pathlib import Path
+
+from advisorai.research.modelfabric import run_lightgbm_evidence
+
+
+def _default_hf_cache() -> Path | None:
+    hf_home = os.environ.get("HF_HOME")
+    if hf_home:
+        return Path(hf_home) / "hub"
+    default = Path.home() / ".cache" / "huggingface" / "hub"
+    return default if default.exists() else None
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--snapshot",
+        type=Path,
+        default=Path("data/research-replay/snapshots/synthetic-daily-2015-2025-v1"),
+    )
+    parser.add_argument("--symbols", default="SPY")
+    parser.add_argument("--out", type=Path, default=None, help="evidence output directory")
+    parser.add_argument("--runtime-root", type=Path, default=Path("model_runtimes"))
+    args = parser.parse_args()
+
+    out = args.out or Path("artifacts/native-delivery/I4/manual")
+    out.mkdir(parents=True, exist_ok=True)
+    evidence = run_lightgbm_evidence(
+        snapshot_root=args.snapshot,
+        registry_path=out / "registry.sqlite3",
+        symbols=tuple(s.strip() for s in args.symbols.split(",") if s.strip()),
+        runtime_root=args.runtime_root,
+        hf_cache_root=_default_hf_cache(),
+    )
+    (out / "manifest.json").write_text(
+        json.dumps(evidence, indent=2, sort_keys=True) + "\n", encoding="utf-8"
+    )
+    lgbm = evidence["lightgbm"]["exposures"][0]
+    naive = evidence["deterministic_baseline"]["exposures"][0]
+    print(
+        f"I4 LightGBM checkpoint={evidence['lightgbm']['identity']['checkpoint_hash'][:16]}… "
+        f"obs={lgbm['observations']} abstentions={lgbm['abstentions']} "
+        f"mae_bps={lgbm['mae_bps']} net={lgbm['net_utility_bps']} "
+        f"baseline_net={lgbm['baseline_net_bps']} quarantined={lgbm['quarantined']}"
+    )
+    print(
+        f"I4 naive baseline net={naive['net_utility_bps']} mae_bps={naive['mae_bps']} "
+        f"evidence_hash={evidence['evidence_hash']}"
+    )
+    for cand in evidence["weights"]["candidates"]:
+        print(
+            f"I4 weights {cand['candidate']}: {cand['status']} "
+            f"missing={len(cand['missing_artifacts'])} "
+            f"registry_weight_bytes={cand['registry_weight_bytes']}"
+        )
+    print(f"manifest: {out / 'manifest.json'}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
