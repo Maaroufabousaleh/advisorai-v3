@@ -492,11 +492,13 @@ Credentials and raw private data never enter this log.
   window 6/181 decisions, unscoreable; `SHADOW_LIVE_ARMED` unset and NOT
   armed by agents. New one-command offline scorer
   (`scripts/score_btc_forward.py`) fixture-proven; live view exits
-  INCOMPLETE naming `record 2026-12-04`. Owner action (exact, in PR #231):
+  INCOMPLETE naming `record 2026-12-04`. Owner action (exact, in PR #231,
+  as corrected by audit PR #236):
   after merge to `main`, `gh variable set SHADOW_LIVE_ARMED --body "true"`,
-  then one-off live dispatch `dates=2026-12-04…2026-12-10`; earliest
-  verdict ~2027-06-04. Dry-run schedule green daily; live record schedule
-  fails daily at the arm gate (expected).
+  then one-off live dispatch `dates=2026-12-04…2026-12-08` (Dec 9
+  quarantine / Dec 10 schedule nuances per audit PR #236); earliest
+  guaranteed verdict 2027-06-05. Dry-run schedule green daily; live
+  record schedule fails daily at the arm gate (expected).
 - P08/P09 integration prep (draft PR #232, commits `e4abe49` + lint fix
   `de4517b`): prep harness extended with `--strategy-descriptor`
   (NON-APPROVED-stamped), `--risk-reject-cycles`,
