@@ -32,6 +32,7 @@ from advisorai.portfolio.optimizer import (
     compare_bakeoff,
     cvxpy_version,
     problem_hash,
+    recheck_candidate,
     solve_mean_variance,
 )
 
@@ -79,7 +80,12 @@ def main() -> int:
             second = solve_mean_variance(problem, enabled=True)
             if first.weights != second.weights:
                 raise OptimizerInfeasible(f"{solver} repeat run diverged: not deterministic")
-            results[solver.lower()] = candidate_manifest(first, problem)
+            manifest = candidate_manifest(first, problem)
+            if manifest["recheck"]:
+                raise OptimizerInfeasible(
+                    f"{solver} failed independent recheck: {manifest['recheck']}"
+                )
+            results[solver.lower()] = manifest
         clarabel = results["clarabel"]["weights"]
         osqp = results["osqp"]["weights"]
         results["backend_agreement"] = {
@@ -87,6 +93,11 @@ def main() -> int:
         }
         problem = build_problem("CLARABEL")
         candidate = solve_mean_variance(problem, enabled=True)
+        benchmark_recheck = recheck_candidate(candidate, problem)
+        if benchmark_recheck:
+            raise OptimizerInfeasible(
+                f"benchmark candidate failed independent recheck: {list(benchmark_recheck)}"
+            )
         results["benchmarks"] = [
             {
                 "name": item.name,

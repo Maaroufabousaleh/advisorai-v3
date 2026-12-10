@@ -22,6 +22,7 @@ from advisorai.capabilities import CapabilityPermissionError
 from advisorai.portfolio import PortfolioComparator
 from advisorai.portfolio.optimizer import (
     CVXPY_PIN,
+    OptimizationCandidate,
     OptimizerInfeasible,
     OptimizerInput,
     baseline_weights,
@@ -184,3 +185,25 @@ def test_committed_manifest_matches_fresh_solve():
     for symbol, weight in manifest["clarabel"]["weights"].items():
         index = problem.symbols.index(symbol)
         assert candidate.weights[index] == pytest.approx(weight, abs=1e-6)
+
+
+@needs_cvxpy
+def test_bakeoff_fails_closed_on_recheck_failure(monkeypatch, capsys):
+    import sys
+
+    import scripts.run_optimizer_bakeoff as bakeoff
+
+    real_solve = bakeoff.solve_mean_variance
+
+    def tampered(problem, *, enabled):
+        candidate = real_solve(problem, enabled=enabled)
+        return OptimizationCandidate(
+            **{**candidate.model_dump(), "weights": (0.95, 0.05), "max_concentration": 0.95}
+        )
+
+    monkeypatch.setattr(bakeoff, "solve_mean_variance", tampered)
+    monkeypatch.setattr(sys, "argv", ["run_optimizer_bakeoff.py", "--enable-optimizer"])
+    assert bakeoff.main() == 1
+    out = capsys.readouterr().out
+    assert "rechecked clean" not in out
+    assert "independent recheck" in out
