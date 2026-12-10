@@ -520,6 +520,151 @@ def run_chronos_evidence(
     return evidence
 
 
+TTM_REPOSITORY_ID = "ibm-granite/granite-timeseries-ttm-r2"
+TTM_REVISION = "d6a79570cac0f33d526601cd3a0fc7c80a8f9a2f"
+TTM_HF_CACHE_DIR = "models--ibm-granite--granite-timeseries-ttm-r2"
+
+
+def ttm_snapshot_dir(hf_cache_root: Path | None = None) -> Path | None:
+    """Local snapshot dir for the pinned TTM-R2 revision, if cached."""
+    root = (hf_cache_root or _default_hf_cache_root()) / TTM_HF_CACHE_DIR / "snapshots"
+    candidate = root / TTM_REVISION
+    return candidate if (candidate / "model.safetensors").is_file() else None
+
+
+def _ttm_model_class() -> Any | None:
+    """TinyTimeMixerForPrediction from tsfm_public, or None when unavailable."""
+    try:
+        from tsfm_public.models.tinytimemixer.modeling_tinytimemixer import (
+            TinyTimeMixerForPrediction,
+        )
+
+        return TinyTimeMixerForPrediction
+    except Exception:
+        return None
+
+
+def ttm_available(hf_cache_root: Path | None = None) -> bool:
+    """True only with torch, tsfm_public TTM class, and cached weights."""
+    if ttm_snapshot_dir(hf_cache_root) is None or not _package_present("torch"):
+        return False
+    return _ttm_model_class() is not None
+
+
+def run_ttm_evidence(
+    *,
+    snapshot_root: Path,
+    symbol: str = "SPY",
+    hf_cache_root: Path | None = None,
+    context_bars: int = 512,
+    horizon: int = 21,
+    device: str = "cpu",
+) -> dict[str, Any]:
+    """One real TTM-R2 forward pass on frozen bars vs the naive baseline.
+
+    Past-only, same window convention as the Chronos evidence: context ends
+    at the cutoff bar, realized next ``horizon`` closes are scoring-only.
+    TTM-R2's native prediction length is 96; the first ``horizon`` steps
+    are scored. Loads weights ``local_files_only`` from the shared HF cache;
+    raises ``ModelUnavailable`` when checkpoint/torch/tsfm_public is absent.
+    """
+    snapshot_dir = ttm_snapshot_dir(hf_cache_root)
+    if snapshot_dir is None:
+        raise ModelUnavailable(f"ttm-r2 weights for {TTM_REVISION} absent from HF cache")
+    if not _package_present("torch"):
+        raise ModelUnavailable("torch dependency unavailable for TTM inference")
+    model_cls = _ttm_model_class()
+    if model_cls is None:
+        raise ModelUnavailable("tsfm_public TinyTimeMixerForPrediction unavailable")
+    import importlib.metadata
+
+    import torch
+    from tsfm_public.models.tinytimemixer.configuration_tinytimemixer import (
+        TinyTimeMixerConfig,
+    )
+
+    bars, snapshot_hash = load_snapshot_bars(snapshot_root)
+    if symbol not in bars:
+        raise ModelUnavailable(f"snapshot lacks symbol {symbol}")
+    closes = [float(bar["adj_close"]) for bar in bars[symbol]]
+    if len(closes) < context_bars + horizon + 1:
+        raise ModelUnavailable("frozen bars too short for TTM context+horizon")
+    cutoff = len(closes) - horizon - 1
+    context = closes[cutoff - context_bars + 1 : cutoff + 1]
+    realized = closes[cutoff + 1 : cutoff + 1 + horizon]
+    cutoff_close = closes[cutoff]
+
+    weights_path = snapshot_dir / "model.safetensors"
+    started = time.perf_counter()
+    config = TinyTimeMixerConfig.from_pretrained(str(snapshot_dir), local_files_only=True)
+    model = model_cls.from_pretrained(str(snapshot_dir), config=config, local_files_only=True)
+    model.eval()
+    if device != "cpu" and hasattr(model, "to"):
+        model = model.to(device)
+    with torch.no_grad():
+        past = torch.tensor(context, dtype=torch.float32).reshape(1, context_bars, 1)
+        if device != "cpu":
+            past = past.to(device)
+        output = model(past_values=past, return_loss=False)
+    latency_s = round(time.perf_counter() - started, 3)
+    native_horizon = int(config.prediction_length)
+    preds = output.prediction_outputs
+    if preds is None:
+        preds = output.loc
+    if preds is None:
+        raise ModelUnavailable("TTM forward pass returned no point forecast")
+    flat = preds.detach().cpu().reshape(-1).tolist()
+    forecast = [float(v) for v in flat[:horizon]]
+    del model
+
+    def mae_bps(pred: Sequence[float]) -> float:
+        return (
+            sum(abs(p - r) for p, r in zip(pred, realized, strict=True))
+            / len(realized)
+            / cutoff_close
+            * 10_000
+        )
+
+    naive = [cutoff_close] * horizon
+    data_class, data_label = derive_data_provenance(snapshot_root)
+    evidence: dict[str, Any] = {
+        "schema_version": "advisorai.research.i4-ttm.v1",
+        "phase": "I4",
+        "candidate": "ttm-r2",
+        "repository_id": TTM_REPOSITORY_ID,
+        "revision": TTM_REVISION,
+        "data_class": data_class,
+        "data_label": data_label,
+        "snapshot_hash": snapshot_hash,
+        "pipeline": "tsfm_public.TinyTimeMixerForPrediction",
+        "granite_tsfm_version": importlib.metadata.version("granite-tsfm"),
+        "torch_version": torch.__version__,
+        "device": device,
+        "weights_path": str(weights_path),
+        "weights_bytes": weights_path.stat().st_size,
+        "weights_sha256": _sha256_file(weights_path),
+        "symbol": symbol,
+        "cutoff_index": cutoff,
+        "context_bars": context_bars,
+        "horizon": horizon,
+        "native_prediction_length": native_horizon,
+        "cutoff_close": cutoff_close,
+        "ttm_forecast": [round(float(v), 6) for v in forecast],
+        "realized": realized,
+        "mae_bps": mae_bps(forecast),
+        "naive_mae_bps": mae_bps(naive),
+        "ttm_horizon_return_bps": (forecast[-1] / cutoff_close - 1.0) * 10_000,
+        "realized_horizon_return_bps": (realized[-1] / cutoff_close - 1.0) * 10_000,
+        "latency_seconds": latency_s,
+        "peak_rss_mib": resource.getrusage(resource.RUSAGE_SELF).ru_maxrss // 1024,
+        "peak_vram_mib": 0 if device == "cpu" else None,
+        "promotion": "NONE — shadow evidence only; no promotion or silent replacement",
+    }
+    canonical = json.dumps(evidence, sort_keys=True, separators=(",", ":"), allow_nan=False)
+    evidence["evidence_hash"] = hashlib.sha256(canonical.encode()).hexdigest()
+    return evidence
+
+
 def quarantined_when_dependency_missing() -> bool:
     """An adapter with no pinned checkpoint/runner refuses, never falls back."""
     adapter = LightGBMForecastAdapter()
@@ -535,6 +680,8 @@ __all__ = [
     "CHRONOS_REVISION",
     "MODEL_FABRIC_VERSION",
     "REGISTRY_METADATA_DATE",
+    "TTM_REPOSITORY_ID",
+    "TTM_REVISION",
     "WEIGHT_CANDIDATES",
     "chronos_available",
     "chronos_snapshot_dir",
@@ -542,5 +689,8 @@ __all__ = [
     "quarantined_when_dependency_missing",
     "run_chronos_evidence",
     "run_lightgbm_evidence",
+    "run_ttm_evidence",
+    "ttm_available",
+    "ttm_snapshot_dir",
     "verify_weight_availability",
 ]

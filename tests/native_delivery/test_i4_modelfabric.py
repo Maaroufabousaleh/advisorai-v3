@@ -30,6 +30,8 @@ from advisorai.research.modelfabric import (
     quarantined_when_dependency_missing,
     run_chronos_evidence,
     run_lightgbm_evidence,
+    run_ttm_evidence,
+    ttm_available,
     verify_weight_availability,
 )
 from advisorai.research.synthetic import materialize as materialize_synthetic
@@ -183,5 +185,27 @@ def test_chronos_real_inference_on_frozen_bars(frozen_snapshot: Path) -> None:
     assert len(result["realized"]) == 21
     assert all(v > 0 for v in result["chronos_median"])
     assert result["cutoff_index"] + result["horizon"] < 2869
+    assert result["mae_bps"] > 0 and result["naive_mae_bps"] > 0
+    assert len(result["evidence_hash"]) == 64
+
+
+@pytest.mark.skipif(
+    not ttm_available(),
+    reason="TTM weights/torch/tsfm_public absent (CI: no HF cache download)",
+)
+def test_ttm_real_inference_on_frozen_bars(frozen_snapshot: Path) -> None:
+    result = run_ttm_evidence(snapshot_root=frozen_snapshot, symbol="SPY")
+    assert result["candidate"] == "ttm-r2"
+    assert result["revision"] == "d6a79570cac0f33d526601cd3a0fc7c80a8f9a2f"
+    assert result["weights_bytes"] == 3_240_592
+    assert result["weights_sha256"] == (
+        "a706726a7eb01bbcb42994b7dcb3c06ea9557898dbae8d480eb04fe8ccb89710"
+    )
+    # Same past-only window as the Chronos evidence (cutoff 2847, 512 bars).
+    assert result["cutoff_index"] == 2847
+    assert result["context_bars"] == 512
+    assert len(result["ttm_forecast"]) == result["horizon"] == 21
+    assert result["native_prediction_length"] == 96
+    assert all(v > 0 for v in result["ttm_forecast"])
     assert result["mae_bps"] > 0 and result["naive_mae_bps"] > 0
     assert len(result["evidence_hash"]) == 64

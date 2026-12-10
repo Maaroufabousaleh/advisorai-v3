@@ -17,7 +17,11 @@ import json
 import os
 from pathlib import Path
 
-from advisorai.research.modelfabric import run_chronos_evidence, run_lightgbm_evidence
+from advisorai.research.modelfabric import (
+    run_chronos_evidence,
+    run_lightgbm_evidence,
+    run_ttm_evidence,
+)
 
 
 def _default_hf_cache() -> Path | None:
@@ -44,6 +48,11 @@ def main() -> int:
         help="run only the Chronos-2-small evidence pass (local HF cache, CPU)",
     )
     parser.add_argument("--chronos-device", default="cpu")
+    parser.add_argument(
+        "--ttm-only",
+        action="store_true",
+        help="run only the TTM-R2 evidence pass (local HF cache, CPU)",
+    )
     args = parser.parse_args()
 
     out = args.out or Path("artifacts/native-delivery/I4/manual")
@@ -62,6 +71,23 @@ def main() -> int:
             f"I4 Chronos weights_sha256={chronos['weights_sha256']} "
             f"mae_bps={chronos['mae_bps']:.2f} naive_mae_bps={chronos['naive_mae_bps']:.2f} "
             f"latency_s={chronos['latency_seconds']} evidence_hash={chronos['evidence_hash']}"
+        )
+        print(f"manifest: {out / 'manifest.json'}")
+        return 0
+    if args.ttm_only:
+        ttm = run_ttm_evidence(
+            snapshot_root=args.snapshot,
+            symbol=args.symbols.split(",")[0].strip(),
+            hf_cache_root=_default_hf_cache(),
+            device=args.chronos_device,
+        )
+        (out / "manifest.json").write_text(
+            json.dumps(ttm, indent=2, sort_keys=True) + "\n", encoding="utf-8"
+        )
+        print(
+            f"I4 TTM weights_sha256={ttm['weights_sha256']} "
+            f"mae_bps={ttm['mae_bps']:.2f} naive_mae_bps={ttm['naive_mae_bps']:.2f} "
+            f"latency_s={ttm['latency_seconds']} evidence_hash={ttm['evidence_hash']}"
         )
         print(f"manifest: {out / 'manifest.json'}")
         return 0
