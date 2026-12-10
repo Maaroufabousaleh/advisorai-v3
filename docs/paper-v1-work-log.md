@@ -525,3 +525,8 @@ Credentials and raw private data never enter this log.
   #233 `b212d17`, each with regression tests; re-review + CI rerun are
   the remaining step before any owner merge decision. No approvals
   given by agents; merges remain owner-ordered.
+- Re-review at fixed heads (CI reruns green on all four): #230, #232,
+  #233 APPROVE on first re-review; #231 needed one round-2 fix
+  (drawdown horizon, `27c560f`) and then APPROVE. All verdicts are
+  review comments only; no GitHub approvals or merges by agents.
+  Merges of #230–#233 (+ this log PR) remain owner-ordered.
