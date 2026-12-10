@@ -53,7 +53,7 @@ Suggested direct acceptance test namespace to create as the implementation progr
 | --- | --- | --- | --- |
 | **I1 — NautilusTrader** | Actual native replay and paper execution, joined to RiskKernel/OMS | One real upstream engine backtest on a frozen BTC/ETH snapshot; one bounded, authorized paper-venue lifecycle through the selected native route | **OPEN** — native wrapper/test double exists; real integrated engine not demonstrated |
 | **I2 — PydanticAI** | Real PydanticAI/Graph evidence council | Real model-backed specialist runs and a typed, auditable proposal with disagreement and abstention | **OPEN** — callable council exists; upstream agent execution not demonstrated |
-| **I3 — Prefect + Hamilton** | Native durable research flows and feature DAG | Native Prefect run recovers a failed research task; native Hamilton graph computes PIT features | **OPEN** — wrappers/local flow and graph exist |
+| **I3 — Prefect + Hamilton** | Native durable research flows and feature DAG | Native Prefect run recovers a failed research task; native Hamilton graph computes PIT features | **IN PROGRESS** — native Prefect retry recovery + Hamilton PIT graph demonstrated in `tests/native_delivery/test_i3_prefect_hamilton.py` (4 passed); persistent-server stop/restart and RSS measurement still missing |
 | **I4 — Model fabric + gateway** | Actual inference from frozen reference models | Real inference from selected Chronos, TTM-R2, Kronos, LightGBM, FinBERT-family models; measured routing and fallbacks into evidence | **OPEN** — isolated/runtime evidence exists; joined model fabric not demonstrated |
 | **I5 — Data and event intelligence** | Real qualified market, filings and macro data | BTC/ETH source lineage plus equity/ETF/filing/action/macro PIT snapshots with exact-source provenance | **OPEN** — data lake, collector contracts and partial real feeds exist |
 | **I6 — Hermes + Research Brain** | Real sandboxed builder/research worker and durable experiment memory | Paper → sourced hypothesis → code candidate → independent test → stored accepted/rejected result | **OPEN** — registry and bounded rehearsals exist; native Hermes pipeline not admitted |
@@ -137,6 +137,14 @@ agent path.
 5. Measure RSS, time, persisted state and cleanup in an owner-session stop.
 
 **PASS:** live native calls and their task/graph traces are captured; generic function wrappers cannot pass.
+
+**I3 evidence (2026-12-10, branch `omp/i3-prefect`):**
+
+- **Now works:** `PYTHONPATH=src .venv/bin/python -m pytest tests/native_delivery/test_i3_prefect_hamilton.py -q` → `4 passed in 147.81s`, exit 0 (real upstream Prefect 3.8.1 ephemeral server + Hamilton 1.90.0 driver; no synthetic scheduler/DAG added). Adjacent `tests/orchestration/` → `6 passed`, exit 0.
+- **Acceptance:** `test_hamilton_graph_resolves_pit_features_with_exact_values` PASS (7 features incl. rolling/lagged, exact `return_1`/`rolling_mean_3`/`momentum_3`/`rolling_volatility_3`); `test_hamilton_features_do_not_look_ahead` PASS (future-bar mutation and late-available bar leave the feature dict byte-identical at the cutoff; determinism PASS); `test_hamilton_insufficient_history_and_bad_graphs_fail` PASS (insufficient history raises `PointInTimeViolation`; missing feature and cyclic graph rejected by Hamilton); `test_prefect_flow_recovers_on_retry_without_duplicate_artifacts` PASS (native `flow_run_id`/`task_run_id`, Prefect `run_count` 1→2 recovery, exactly one artifact, whole-flow rerun `wrote_artifact=False` with unchanged SHA-256). All four are **real-upstream** tests (fixture bars are synthetic frozen inputs, labelled as such; the engines are not).
+- **Still missing:** persistent Prefect server stop/restart recovery (demonstrated only against the ephemeral test harness), RSS/runtime budget measurement, and a flow over a qualified real PIT snapshot from I5. Owner: I3.
+- **Next deliverable:** run `research_flow` against a persistent local Prefect server, stop/restart it mid-retry, and record RSS plus the recovered run history.
+- **Links:** `src/advisorai/orchestration/native.py`, `src/advisorai/features/hamilton_graph.py`, `tests/native_delivery/test_i3_prefect_hamilton.py`.
 
 ## I4 — Selected local models, OpenAI and inference gateway
 
