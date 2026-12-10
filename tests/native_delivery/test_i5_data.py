@@ -271,6 +271,16 @@ def test_fetch_fails_closed_without_user_agent_or_on_oversize() -> None:
             max_bytes=4,
             opener=_FakeOpener(b"12345"),
         )
+    # Gzip bomb: compressed size is under the cap, decompressed is not.
+    with pytest.raises(ValueError, match="decompressed EDGAR response exceeds"):
+        fetch_companyconcept(
+            "0000320193",
+            taxonomy="us-gaap",
+            concept="Assets",
+            user_agent="AdvisorAI-V3 research contact@example.com",
+            max_bytes=1000,
+            opener=_FakeOpener(gzip.compress(b"x" * 100_000)),
+        )
 
 
 def _seed_stored_snapshot(out: Path) -> bytes:
