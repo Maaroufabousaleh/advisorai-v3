@@ -36,7 +36,6 @@ import sys
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
-from uuid import UUID
 
 REPOSITORY_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPOSITORY_ROOT / "src"))
@@ -91,7 +90,7 @@ def _load_strategy_descriptor(raw: str | None) -> dict | None:
     try:
         descriptor = json.loads(text)
     except json.JSONDecodeError as exc:
-        raise SystemExit(f"error: --strategy-descriptor is not valid JSON: {exc}")
+        raise SystemExit(f"error: --strategy-descriptor is not valid JSON: {exc}") from exc
     if not isinstance(descriptor, dict):
         raise SystemExit("error: --strategy-descriptor must be a JSON object")
     missing = [key for key in DESCRIPTOR_REQUIRED_KEYS if not descriptor.get(key)]
@@ -207,7 +206,9 @@ def _route_runtime(
     """LONG-stance route-shaped runtime with the named adapter approved."""
     btc = InstrumentIdentity(canonical_id="BTC", asset_class=AssetClass.CRYPTO, venue="paper")
     cutoff = datetime(2026, 8, 5, 15, 0, tzinfo=UTC)
-    snapshot = snapshot if snapshot is not None else Snapshot(as_of=cutoff, purpose="p08-prep-fixture")
+    snapshot = (
+        snapshot if snapshot is not None else Snapshot(as_of=cutoff, purpose="p08-prep-fixture")
+    )
     account = AccountState(cash=Decimal("100000"), as_of=cutoff, marks={"BTC": Decimal("50000")})
     market = RiskMarketState(marks={"BTC": Decimal("50000")})
     artifact = DecisionModelArtifact(
@@ -267,7 +268,6 @@ def _route_runtime(
         ledgers=ledgers,
         **kwargs,
     )
-
 
 
 def main() -> None:
@@ -406,7 +406,6 @@ def main() -> None:
     # single fresh projection (abstain legs run first, order-free).
     live_orders = OrderManager(ledgers, PaperVenueAdapter())
 
-
     def _record(entry_list: list, leg, cycle, recon) -> None:
         order_ids.extend(str(item) for item in cycle.order_ids)
         entry_list.append(
@@ -416,15 +415,12 @@ def main() -> None:
                 "stage": cycle.stage.value,
                 "reasons": list(cycle.reasons),
                 "decision_id": str(cycle.decision_id) if cycle.decision_id else None,
-                "risk_decision_id": str(cycle.risk_decision_id)
-                if cycle.risk_decision_id
-                else None,
+                "risk_decision_id": str(cycle.risk_decision_id) if cycle.risk_decision_id else None,
                 "order_ids": [str(item) for item in cycle.order_ids],
                 "reconciliation_id": str(recon.artifact_id),
                 "reconciled": recon.reconciled,
             }
         )
-
 
     if args.route_cycles > 0:
         # Rehearsal-only route leg: the descriptor (or reference) adapter is
@@ -460,9 +456,7 @@ def main() -> None:
             code_hash,
             config_hash,
             adapter_name=route_adapter,
-            risk_limits=(
-                RiskLimit(name="max_order_notional", limit=Decimal("1"), unit="USD"),
-            ),
+            risk_limits=(RiskLimit(name="max_order_notional", limit=Decimal("1"), unit="USD"),),
             orders=live_orders,
         )
         for _i in range(args.risk_reject_cycles):
@@ -494,9 +488,9 @@ def main() -> None:
             )
             cycle = attempt_runtime.run_once(cutoff)
             assert cycle.stage.value == "abstained", cycle.stage.value
-            assert any(
-                reason.startswith("unapproved_strategy:") for reason in cycle.reasons
-            ), cycle.reasons
+            assert any(reason.startswith("unapproved_strategy:") for reason in cycle.reasons), (
+                cycle.reasons
+            )
             assert cycle.order_ids == ()
             recon = attempt_runtime.reconcile_once()
             assert recon.reconciled, recon.discrepancies
@@ -705,9 +699,9 @@ def main() -> None:
     for closable_runtime in closable:
         closing = closable_runtime.reconcile_once()
         assert closing.reconciled, closing.discrepancies
-    assert all(
-        order.state.value == "reconciled" for order in live_orders.orders.values()
-    ), [order.state.value for order in live_orders.orders.values()]
+    assert all(order.state.value == "reconciled" for order in live_orders.orders.values()), [
+        order.state.value for order in live_orders.orders.values()
+    ]
     assert len(set(order_ids)) == len(order_ids), "duplicate order ids"
     supervisor.checkpoint()
     # With live orders in the ledger, the default stop checks require an
@@ -717,7 +711,9 @@ def main() -> None:
     if closable:
         verifier_runtime = closable[0]
         stop_checks = SessionStopChecks(
-            current_order_account_verifier=lambda ledgers: verifier_runtime.reconcile_once().reconciled
+            current_order_account_verifier=lambda ledgers: (
+                verifier_runtime.reconcile_once().reconciled
+            )
         )
     final_end = supervisor.stop(stop_checks=stop_checks)
     assert final_end.leases_released is True
