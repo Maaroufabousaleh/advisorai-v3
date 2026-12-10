@@ -586,3 +586,13 @@ Credentials and raw private data never enter this log.
 - I4 TTM-R2 (#240 @7aafc0b): real forward pass MAE 153.16 vs naive
   107.83 bps — worse on the synthetic window, recorded honestly.
   CI green. Kronos/FinBERT slice in progress on same branch.
+- Re-review backlog complete (fresh-session reviewers; reviewer-model
+  route credit-blocked 402, task-route used — independence preserved):
+  APPROVE #240 @4f2657b (Kronos loader/Chronos quarantine/provenance
+  fixes), #242 @e4a71b9, #243 @d25629e (end-of-day fallback + bounded
+  gzip), #245 @37f1ff0, #246 @12923f4, #247 @e245efb, #248 @e9b85a5,
+  #249 @7972234 (combined persistent+SEC test; I3 PASS (INTEGRATION)).
+  All wave heads CI green. Every draft PR #230–#249 now has CI green +
+  independent APPROVE comment. Merges remain owner-ordered; suggested
+  order in RESUME state. PAPER-V1 still 6/10 NOT READY; P06 verdict
+  2027-06-05 pending owner arm.
