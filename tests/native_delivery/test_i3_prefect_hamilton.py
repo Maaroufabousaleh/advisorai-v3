@@ -68,9 +68,23 @@ def test_hamilton_features_do_not_look_ahead() -> None:
     future = FrozenBar(_T - timedelta(days=1), 9999.0, _T - timedelta(days=1))
     assert compute_pit_features(bars + (future,), _AS_OF) == baseline
 
-    # A bar closed before the cutoff but only available after it: excluded.
-    late = FrozenBar(_T - timedelta(days=4), 555.0, _T)
+    # A bar closed BEFORE the cutoff (_AS_OF = _T-5d) but only available
+    # AFTER it: excluded by the availability predicate (available <= T),
+    # even though close_time < T passes the close-time predicate.
+    late_close_time = _AS_OF - timedelta(hours=12)
+    late = FrozenBar(late_close_time, 555.0, _AS_OF + timedelta(hours=1))
+    assert late.close_time < _AS_OF < late.available_at
     assert compute_pit_features(bars + (late,), _AS_OF) == baseline
+
+    # Same bar, available at/before the cutoff: now eligible, and it must
+    # change the features (it is the newest eligible bar) -- proving the
+    # availability predicate, not the close-time predicate, excluded it above.
+    timely = FrozenBar(late_close_time, 555.0, _AS_OF - timedelta(hours=1))
+    with_timely = compute_pit_features(bars + (timely,), _AS_OF)
+    assert with_timely != baseline
+    assert with_timely["bar_count"] == baseline["bar_count"] + 1
+    assert with_timely["last_close"] == 555.0
+    assert with_timely["lagged_close"] == baseline["last_close"]
 
     # Mutating a future bar's price cannot leak into features at _AS_OF.
     mutated = FrozenBar(_T - timedelta(days=1), 1.0, _T - timedelta(days=1))
