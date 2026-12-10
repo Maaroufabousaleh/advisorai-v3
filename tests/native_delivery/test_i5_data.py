@@ -180,8 +180,17 @@ def test_acceptance_fallback_uses_filing_date_and_is_counted() -> None:
         }
     ).encode()
     normalized, meta = normalize_submissions(payload, ticker="AAPL", forms=FORMS, limit=5)
-    assert normalized["facts"][0]["published_at"] == "2025-02-03T00:00:00+00:00"
+    # Conservative end-of-filed-date, never start-of-day.
+    assert normalized["facts"][0]["published_at"] == "2025-02-04T00:00:00+00:00"
     assert normalized["facts"][0]["acceptance_filing_date_fallback"] is True
+    # Regression: the fallback fact must be invisible at an intraday cutoff
+    # on its filing date, and visible only from the next day.
+    observations = SecEdgarCollector().parse(
+        json.dumps(normalized).encode(), instrument=_aapl(), ingested_at=RETRIEVED_AT
+    )
+    intraday = datetime(2025, 2, 3, 15, 0, tzinfo=UTC)
+    assert available_at(observations, intraday) == ()
+    assert len(available_at(observations, datetime(2025, 2, 4, tzinfo=UTC))) == 1
     report = coverage_report(
         ticker="AAPL",
         cik="0000320193",
@@ -236,6 +245,14 @@ def test_fetch_fails_closed_without_user_agent_or_on_oversize() -> None:
             user_agent="AdvisorAI-V3 research contact@example.com",
             max_bytes=4,
             opener=_FakeOpener(b"12345"),
+        )
+    # Gzip bomb: compressed size is under the cap, decompressed is not.
+    with pytest.raises(ValueError, match="decompressed EDGAR response exceeds"):
+        fetch_submissions(
+            "0000320193",
+            user_agent="AdvisorAI-V3 research contact@example.com",
+            max_bytes=1000,
+            opener=_FakeOpener(gzip.compress(b"x" * 100_000)),
         )
 
 

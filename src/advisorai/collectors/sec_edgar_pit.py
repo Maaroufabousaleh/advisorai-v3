@@ -14,16 +14,30 @@ from __future__ import annotations
 
 import gzip
 import hashlib
+import io
 import json
 import urllib.request
 from collections import Counter
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from advisorai.contracts import PointInTimeObservation
 
 SECONDS_PER_DAY = 86_400
 MAX_RAW_BYTES = 5 * 1024 * 1024
+
+
+def _bounded_decompress(raw: bytes, max_bytes: int) -> bytes:
+    """Stream-decompress gzip under a hard cap; fail closed past it."""
+    chunks: list[bytes] = []
+    total = 0
+    with gzip.GzipFile(fileobj=io.BytesIO(raw)) as stream:
+        while chunk := stream.read(64 * 1024):
+            total += len(chunk)
+            if total > max_bytes:
+                raise ValueError(f"decompressed EDGAR response exceeds bounded size cap ({max_bytes} bytes)")
+            chunks.append(chunk)
+    return b"".join(chunks)
 
 
 def fetch_submissions(
@@ -55,7 +69,7 @@ def fetch_submissions(
     if len(raw) > max_bytes:
         raise ValueError(f"EDGAR response exceeds bounded size cap ({max_bytes} bytes)")
     if raw[:2] == b"\x1f\x8b":
-        raw = gzip.decompress(raw)
+        raw = _bounded_decompress(raw, max_bytes)
     return raw, url
 
 
@@ -107,7 +121,9 @@ def normalize_submissions(
             published = _aware(acceptance, "acceptanceDateTime")
             fallback = False
         elif filing_date:
-            published = _aware(f"{filing_date}T00:00:00+00:00", "filingDate")
+            # Conservative end-of-filed-date: an untimestamped filing is never
+            # known intraday on its filing date (same semantics as sec_facts_pit).
+            published = _aware(f"{filing_date}T00:00:00+00:00", "filingDate") + timedelta(days=1)
             fallback = True
         else:
             unusable += 1
