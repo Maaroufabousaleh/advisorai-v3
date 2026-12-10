@@ -154,14 +154,20 @@ def run_nautilus_backtest(
     from nautilus_trader.backtest.models import BestPriceFillModel
     from nautilus_trader.model.data import Bar, BarSpecification, BarType
     from nautilus_trader.model.enums import (
-        AggregationSource,
         AccountType,
+        AggregationSource,
         BarAggregation,
         OmsType,
         OrderSide,
         PriceType,
     )
-    from nautilus_trader.model.identifiers import ClientOrderId, InstrumentId, Symbol, TraderId, Venue
+    from nautilus_trader.model.identifiers import (
+        ClientOrderId,
+        InstrumentId,
+        Symbol,
+        TraderId,
+        Venue,
+    )
     from nautilus_trader.model.instruments import CurrencyPair
     from nautilus_trader.model.objects import Currency, Money, Price, Quantity
     from nautilus_trader.trading.strategy import Strategy
@@ -208,9 +214,7 @@ def run_nautilus_backtest(
     )
 
     closes = [Decimal(str(bar["adj_close"])).quantize(Decimal("0.01")) for bar in bars]
-    close_times = [
-        datetime.fromtimestamp(_bar_close_time_ns(bar) / 1e9, tz=UTC) for bar in bars
-    ]
+    close_times = [datetime.fromtimestamp(_bar_close_time_ns(bar) / 1e9, tz=UTC) for bar in bars]
     submitted: list[str] = []
     rejected: list[UUID] = []
     fills: list[NativeFill] = []

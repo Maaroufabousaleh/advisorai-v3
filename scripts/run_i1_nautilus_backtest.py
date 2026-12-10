@@ -17,8 +17,8 @@ from __future__ import annotations
 
 import argparse
 import json
-import sys
 import resource
+import sys
 import time
 import uuid
 from decimal import Decimal
@@ -28,6 +28,7 @@ from uuid import UUID
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from advisorai.contracts import (
+    AssetClass,
     ExecutionPlan,
     InstrumentIdentity,
     Order,
@@ -36,8 +37,6 @@ from advisorai.contracts import (
     RiskLimit,
     RiskOutcome,
     RiskPolicy,
-    Snapshot,
-    AssetClass,
 )
 from advisorai.execution.account import AccountLedger, AccountState
 from advisorai.execution.nautilus_backtest import (
@@ -90,7 +89,8 @@ def make_planned(window) -> tuple[list[PlannedNativeOrder], dict[UUID, Order], I
             target_portfolio_id=uuid.uuid5(_NS, "target"),
             policy_version="risk-v1",
             instructions=("market",),
-            expires_at=window[trigger - 1]["_close_dt"] + __import__('datetime').timedelta(minutes=5),
+            expires_at=window[trigger - 1]["_close_dt"]
+            + __import__("datetime").timedelta(minutes=5),
         )
         orders[oid] = Order(
             parent_intent_id=uuid.uuid5(_NS, "intent"),
@@ -109,7 +109,9 @@ def make_planned(window) -> tuple[list[PlannedNativeOrder], dict[UUID, Order], I
     return planned, orders, instrument
 
 
-def run_demo(snapshot_dir: Path, work_dir: Path, *, max_order_notional: Decimal = Decimal("100000")):
+def run_demo(
+    snapshot_dir: Path, work_dir: Path, *, max_order_notional: Decimal = Decimal("100000")
+):
     bars_by_symbol, snapshot_hash = load_snapshot_bars(snapshot_dir)
     bars = list(bars_by_symbol["BTCUSDT"])
     window = bars[-WINDOW_BARS:]
@@ -117,7 +119,11 @@ def run_demo(snapshot_dir: Path, work_dir: Path, *, max_order_notional: Decimal 
     from datetime import UTC, datetime, timedelta
 
     window = [
-        {**b, "_close_dt": datetime.fromisoformat(str(b["date"])).replace(tzinfo=UTC) + timedelta(days=1)}
+        {
+            **b,
+            "_close_dt": datetime.fromisoformat(str(b["date"])).replace(tzinfo=UTC)
+            + timedelta(days=1),
+        }
         for b in window
     ]
     planned, orders, instrument = make_planned(window)
@@ -129,9 +135,7 @@ def run_demo(snapshot_dir: Path, work_dir: Path, *, max_order_notional: Decimal 
     policy = RiskPolicy(
         policy_version="risk-v1",
         effective_at=window[0]["_close_dt"] - timedelta(days=1),
-        hard_limits=(
-            RiskLimit(name="max_order_notional", limit=max_order_notional, unit="USD"),
-        ),
+        hard_limits=(RiskLimit(name="max_order_notional", limit=max_order_notional, unit="USD"),),
         approved_by="i1-native-demonstration",
     )
 
@@ -161,7 +165,9 @@ def run_demo(snapshot_dir: Path, work_dir: Path, *, max_order_notional: Decimal 
     )
     elapsed = time.perf_counter() - started
     result2 = run_nautilus_backtest(
-        window, planned_orders=planned, risk_gate=lambda oid, p, t: gate_verdicts[oid],
+        window,
+        planned_orders=planned,
+        risk_gate=lambda oid, p, t: gate_verdicts[oid],
         starting_cash_usdt=STARTING_CASH,
     )
 
@@ -198,7 +204,9 @@ def run_demo(snapshot_dir: Path, work_dir: Path, *, max_order_notional: Decimal 
     manifest = {
         "snapshot_hash": snapshot_hash,
         "snapshot_is_qualified_pin": snapshot_hash == QUALIFIED_BARS_SHA256,
-        "snapshot_label": "QUALIFIED" if snapshot_hash == QUALIFIED_BARS_SHA256 else "FIXTURE-or-other",
+        "snapshot_label": "QUALIFIED"
+        if snapshot_hash == QUALIFIED_BARS_SHA256
+        else "FIXTURE-or-other",
         "window": {
             "bars": len(window),
             "first_date": str(window[0]["date"]),
@@ -233,7 +241,9 @@ def run_demo(snapshot_dir: Path, work_dir: Path, *, max_order_notional: Decimal 
         "expected_cash_usdt": str(expected_cash_after_fills(STARTING_CASH, result.fills)),
         "expected_position_btc": str(expected_position_after_fills(result.fills)),
         "ledger_cash_usdt": str(account_ledger.account.cash),
-        "ledger_position_btc": str(account_ledger.account.positions.get(instrument.canonical_id, Decimal(0))),
+        "ledger_position_btc": str(
+            account_ledger.account.positions.get(instrument.canonical_id, Decimal(0))
+        ),
         "ledger_fees_usdt": str(sum(f.fee for f in result.fills)),
         "ledger_state_hash": snapshot.state_hash,
         "duplicate_fill_cash_unchanged": duplicate_unchanged,
@@ -253,7 +263,8 @@ def main() -> None:
     parser.add_argument("--max-order-notional", default="100000")
     args = parser.parse_args()
     manifest = run_demo(
-        Path(args.snapshot_dir), Path(args.work_dir),
+        Path(args.snapshot_dir),
+        Path(args.work_dir),
         max_order_notional=Decimal(args.max_order_notional),
     )
     out = Path(args.work_dir) / "manifest.json"
