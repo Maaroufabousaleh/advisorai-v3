@@ -532,3 +532,35 @@ Credentials and raw private data never enter this log.
   (drawdown horizon, `27c560f`) and then APPROVE. All verdicts are
   review comments only; no GitHub approvals or merges by agents.
   Merges of #230–#233 (+ this log PR) remain owner-ordered.
+
+## 2026-12-10 — Waves 2–4 checkpoint (full roadmap, draft PRs #235–#244)
+
+- PAPER-V1 unchanged: 6/10, NOT READY. P06 audit (#236): 181 decisions
+  derived from preregistered Amendments 1–2; earliest guaranteed verdict
+  corrected to **2027-06-05**; Dec 4–8 dispatch valid-missed, Dec 9
+  quarantined, Dec 10 via schedule. PR #231 packet corrected accordingly.
+- Picomatch (#235): advisory GHSA-fc5q-39xc-vjpf **withdrawn 2026-11-18**;
+  latest release still 4.0.7, no patched version. Dashboard CI green via
+  withdrawal; gate untouched; watch criteria in memo.
+- I1 Nautilus (#238 @40f2a5c): real BacktestEngine 1.231.0 replay joined to
+  RiskKernel/OMS identity map; APPROVE. I3 Prefect+Hamilton (#237
+  @649007c): native retry recovery + PIT Hamilton graph; APPROVE.
+- Defects (#239 @51165f0): strategy-gate failures = editable-install src
+  shadowing (fixed via pytest pythonpath src-first); LightGBM test =
+  missing optional-extra guard (fixed). APPROVE.
+- I2 PydanticAI (#241 @883a64e): real agent-loop council, FunctionModel
+  honestly labeled (live call pending credentials); APPROVE.
+- I4 LightGBM fabric (#240): real inference vs baseline
+  (`adds_marginal_value=false` recorded); provenance-label P2 fix +
+  Chronos-2-small/TTM-R2 weights inference in progress on same branch.
+- I7 Qlib (#242 @e4a71b9): real benchmark on frozen private snapshot,
+  challenger **not promoted** (net +2063.63 vs buy-hold +8767.23 bps);
+  pinned mlflow==3.18.1 install set re-proven clean.
+- I5 SEC EDGAR (#243 @4ccfae0): real keyless PIT filing snapshot (AAPL,
+  acceptance-timestamp semantics); reuse-identity P1 fixed.
+- E-registry GitHub verification (#244 @cf05b09): digest-verified release
+  assets in Scout, live smoke passed; APPROVE.
+- Environment limit hit 2026-12-10: OpenCode Go 5h usage limit (reviewer
+  models 402/429, resets ~4h). Fix re-reviews for #240/#242/#243 pending
+  reset; coordinator spot-checked #242/#243 fixes (sound). CI green on
+  all wave heads observed. No merges/approvals by agents.
