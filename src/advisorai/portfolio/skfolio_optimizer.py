@@ -9,7 +9,7 @@ required benchmark set through the existing ``PortfolioComparator``.
 
 Method difference under test: the CVXPY leg optimizes the closed-form
 frozen moments directly, while this leg fits skfolio ``MeanRisk`` with
-``MAXIMIZE_UTILITY`` on a deterministically seeded SYNTHETIC return panel
+``MAXIMIZE_UTILITY`` on a deterministically seeded SYNTHETIC panel
 drawn from those same moments (past-only by construction: no market data, no
 network, no credentials, no future labels). Estimation noise is therefore
 part of what is measured, and the bakeoff asserts agreement/divergence with
@@ -28,6 +28,7 @@ import importlib.util
 import json
 import math
 import time
+import warnings
 from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
@@ -39,6 +40,11 @@ SKFOLIO_SCHEMA_VERSION = "advisorai.portfolio.skfolio-challenger.v1"
 # Pinned upstream trial revisions. Exact installed versions are recorded in
 # every manifest at runtime.
 SKFOLIO_PIN = "skfolio==1.15.10"
+# Only exact status value ever accepted or recorded. skfolio raises on hard
+# solver failure and warns "Solution may be inaccurate" otherwise; solve()
+# converts that warning into a typed rejection, so a recorded candidate means
+# the upstream reported no failure signal.
+SKFOLIO_OK_STATUS = "optimal"
 # CVXPY-leg reference values, read from the committed manifest of PR #230
 # (CLARABEL solve on the same frozen fixture). Copied here as plain numbers
 # so this leg has no dependency on that branch; the bakeoff script asserts
@@ -243,8 +249,16 @@ def solve_skfolio_utility(problem: SkfolioInput, *, enabled: bool) -> SkfolioCan
         previous_weights=np.array(problem.current_weights),
     )
     started = time.perf_counter()
+    # skfolio exposes no per-solve status string: hard solver failures raise
+    # (ConvexOptimizationError and friends), while a usable solution with a
+    # non-optimal cvxpy status surfaces only as a "Solution may be inaccurate"
+    # UserWarning. Capture warnings and treat that signal as a rejection, so
+    # the "optimal" recorded below is derived from the absence of any
+    # upstream failure signal — never a default, never a substring match.
     try:
-        model.fit(panel)
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            model.fit(panel)
     except Exception as exc:
         raise SkfolioInfeasible(f"skfolio fit failed: {exc}") from exc
     solve_ms = (time.perf_counter() - started) * 1000.0
@@ -263,9 +277,10 @@ def solve_skfolio_utility(problem: SkfolioInput, *, enabled: bool) -> SkfolioCan
     )
     expected_cost = (problem.cost_bps / 10_000.0) * turnover
     net = expected_return - problem.risk_aversion * variance - expected_cost
-    status = str(getattr(model, "status_", "optimal"))
-    if "ptimal" not in status:
-        raise SkfolioInfeasible(f"skfolio reported non-optimal status: {status}")
+    hits = [str(item.message) for item in caught if "may be inaccurate" in str(item.message)]
+    if hits:
+        raise SkfolioInfeasible(f"skfolio reported non-optimal status: {hits[0]}")
+    status = SKFOLIO_OK_STATUS
     return SkfolioCandidate(
         schema_version=SKFOLIO_SCHEMA_VERSION,
         symbols=problem.symbols,
@@ -293,7 +308,7 @@ def recheck_candidate(candidate: SkfolioCandidate, problem: SkfolioInput) -> tup
         return tuple(reasons)
     if candidate.input_hash != problem_hash(problem):
         reasons.append("input_hash_mismatch")
-    if "ptimal" not in candidate.solver_status:
+    if candidate.solver_status != SKFOLIO_OK_STATUS:
         reasons.append("non_optimal_status")
     if candidate.sum_to_one_residual > RESIDUAL_TOLERANCE:
         reasons.append("full_investment_residual")
@@ -442,6 +457,7 @@ __all__ = [
     "PANEL_SEED",
     "RESIDUAL_TOLERANCE",
     "SKFOLIO_PIN",
+    "SKFOLIO_OK_STATUS",
     "SKFOLIO_SCHEMA_VERSION",
     "SkfolioCandidate",
     "SkfolioInfeasible",

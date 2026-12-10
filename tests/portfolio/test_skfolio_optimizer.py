@@ -26,6 +26,7 @@ from advisorai.portfolio.skfolio_optimizer import (
     AGREEMENT_TOL_WEIGHT,
     CVXPY_REFERENCE,
     SKFOLIO_PIN,
+    SkfolioInfeasible,
     SkfolioInput,
     agreement_vs_cvxpy,
     baseline_weights,
@@ -127,6 +128,61 @@ def test_recheck_catches_tampered_weights():
     )
     reasons = recheck_candidate(tampered, problem)
     assert "concentration_violation" in reasons or "turnover_mismatch" in reasons
+
+
+@needs_skfolio
+def test_inaccuracy_warning_fails_closed_without_candidate(monkeypatch):
+    """A 'Solution may be inaccurate' warning is a typed rejection, not a candidate."""
+    import warnings
+
+    import skfolio.optimization as skfolio_optimization
+
+    real_fit = skfolio_optimization.MeanRisk.fit
+
+    def fit_with_inaccuracy_warning(self, X, y=None):
+        result = real_fit(self, X, y=y)
+        warnings.warn(
+            "Solution may be inaccurate. Try changing the solver params",
+            UserWarning,
+            stacklevel=2,
+        )
+        return result
+
+    monkeypatch.setattr(skfolio_optimization.MeanRisk, "fit", fit_with_inaccuracy_warning)
+    with pytest.raises(SkfolioInfeasible, match="non-optimal status"):
+        solve_skfolio_utility(_problem(), enabled=True)
+
+
+def test_recheck_accepts_only_exact_optimal_status():
+    """Substring lookalikes ('suboptimal', 'OPTIMAL', '') must be rejected."""
+    from advisorai.portfolio.skfolio_optimizer import SKFOLIO_OK_STATUS, SkfolioCandidate
+
+    problem = _problem()
+    base = {
+        "schema_version": "advisorai.portfolio.skfolio-challenger.v1",
+        "symbols": problem.symbols,
+        "weights": (0.5, 0.5),
+        "expected_return": 0.00065,
+        "expected_risk": 0.03,
+        "expected_cost": 0.0,
+        "expected_net_utility": 0.00065,
+        "turnover": 0.0,
+        "max_concentration": 0.5,
+        "solver": "skfolio-MeanRisk-MAXIMIZE_UTILITY[test]",
+        "sum_to_one_residual": 0.0,
+        "input_hash": problem_hash(problem),
+        "skfolio_version": "test",
+        "solve_ms": 1.0,
+    }
+    assert SKFOLIO_OK_STATUS == "optimal"
+    assert (
+        recheck_candidate(SkfolioCandidate(**{**base, "solver_status": "optimal"}), problem) == ()
+    )
+    for bad_status in ("suboptimal", "optimal_inaccurate", "OPTIMAL", "", "unknown"):
+        reasons = recheck_candidate(
+            SkfolioCandidate(**{**base, "solver_status": bad_status}), problem
+        )
+        assert "non_optimal_status" in reasons, bad_status
 
 
 def test_infeasible_panel_is_rejected_without_candidate():
