@@ -98,15 +98,54 @@ def _load_strategy_descriptor(raw: str | None) -> dict | None:
         raise SystemExit(
             f"error: --strategy-descriptor missing required keys: {', '.join(missing)}"
         )
-    claimed = str(descriptor.get("approval_status", "") or "").strip().lower()
-    if claimed and claimed not in {"non-approved", "proposed", "not-approved", "none"}:
-        raise SystemExit(
-            "error: --strategy-descriptor claims approval "
-            f"({descriptor.get('approval_status')!r}); P06 is open, refusing"
-        )
+    _refuse_approval_claims(descriptor)
     stamped = dict(descriptor)
     stamped["approval_status"] = "NON-APPROVED (P06 open; rehearsal only)"
     return stamped
+
+
+def _refuse_approval_claims(descriptor: dict) -> None:
+    """Refuse any approval-claiming key/value anywhere in the descriptor.
+
+    Fail-closed (P06 open): the harness is the sole authority that stamps
+    NON-APPROVED, so a descriptor smuggling approval in under any key
+    (``approved``, ``approval``, ``authorized``, ...) is refused outright
+    instead of being preserved alongside the stamp. Only explicitly
+    negative values (``NON-APPROVED``/``proposed``/``none``, ``false``,
+    null) pass; anything else approval-sounding refuses.
+    """
+    negative = {"non-approved", "not-approved", "proposed", "none", "pending", "no", "false", ""}
+
+    def _claiming(key: str) -> bool:
+        name = str(key).strip().lower()
+        return "approv" in name or "authoriz" in name
+
+    def _negative(value) -> bool:
+        if value is None or value is False:
+            return True
+        if isinstance(value, str) and value.strip().lower() in negative:
+            return True
+        return False
+
+    def _scan(node, path: str) -> None:
+        if isinstance(node, dict):
+            for key, value in node.items():
+                if _claiming(key):
+                    if not _negative(value):
+                        raise SystemExit(
+                            "error: --strategy-descriptor claims approval "
+                            f"({path}{key}={value!r}); P06 is open, refusing"
+                        )
+                    if isinstance(value, dict):
+                        _scan(value, f"{path}{key}.")
+                elif isinstance(value, (dict, list)):
+                    _scan(value, f"{path}{key}.")
+        elif isinstance(node, list):
+            for index, value in enumerate(node):
+                if isinstance(value, (dict, list)):
+                    _scan(value, f"{path}{index}.")
+
+    _scan(descriptor, "")
 
 
 def _ledgers_and_supervisor(state_dir: Path, label: str, code_hash: str, config_hash: str):

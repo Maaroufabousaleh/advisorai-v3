@@ -125,6 +125,52 @@ def test_prep_script_descriptor_claiming_approval_refused(tmp_path):
     assert "P06 is open" in output
 
 
+def test_prep_script_descriptor_alternate_approval_keys_refused(tmp_path):
+    smuggled = [
+        {"adapter_name": "x", "model_id": "y", "approved": True},
+        {"adapter_name": "x", "model_id": "y", "approval": "granted"},
+        {"adapter_name": "x", "model_id": "y", "authorized": "yes"},
+        {"adapter_name": "x", "model_id": "y", "owner_approval": {"by": "owner"}},
+        {
+            "adapter_name": "x",
+            "model_id": "y",
+            "review": {"approval_status": "APPROVED"},
+        },
+    ]
+    for index, descriptor in enumerate(smuggled):
+        output = _run_expect_failure(
+            tmp_path / f"bad-descriptor-{index}",
+            "--state-dir",
+            str(tmp_path / f"bad-descriptor-{index}"),
+            "--cycles",
+            "1",
+            "--strategy-descriptor",
+            json.dumps(descriptor),
+        )
+        assert "P06 is open" in output
+
+
+def test_prep_script_descriptor_negative_approval_values_pass(tmp_path):
+    report = _run(
+        tmp_path / "negative-descriptor",
+        "--state-dir",
+        str(tmp_path / "negative-descriptor"),
+        "--cycles",
+        "1",
+        "--strategy-descriptor",
+        json.dumps(
+            {
+                "adapter_name": "reference-v1",
+                "model_id": "reference",
+                "approval_status": "proposed",
+                "approved": False,
+            }
+        ),
+    )
+    assert report["strategy_descriptor"]["approval_status"].startswith("NON-APPROVED")
+    assert report["end_outcome"] == "clean"
+
+
 def test_prep_script_fault_without_route_cycles_refused(tmp_path):
     output = _run_expect_failure(
         tmp_path / "bad-fault",
