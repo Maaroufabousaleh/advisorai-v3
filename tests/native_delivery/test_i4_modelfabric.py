@@ -25,8 +25,11 @@ from pathlib import Path
 
 import pytest
 
+from advisorai.models.forecasting import ModelUnavailable
 from advisorai.research.modelfabric import (
+    _load_kronos_modules,
     chronos_available,
+    chronos_snapshot_dir,
     derive_data_provenance,
     finbert_available,
     kronos_available,
@@ -175,6 +178,13 @@ def test_provenance_label_derived_from_manifest(tmp_path: Path) -> None:
     data_class, _ = derive_data_provenance(synth)
     assert data_class == "SYNTHETIC_FROZEN_FIXTURE"
 
+    # Directory NAME alone never implies synthetic: same name, no manifest,
+    # must stay UNKNOWN_PROVENANCE (manifest-first, no path-name override).
+    named_only = tmp_path / "elsewhere" / SNAPSHOT_NAME
+    named_only.mkdir(parents=True)
+    data_class, _ = derive_data_provenance(named_only)
+    assert data_class == "UNKNOWN_PROVENANCE"
+
 
 @pytest.mark.skipif(
     not chronos_available(),
@@ -262,3 +272,61 @@ def test_finbert_real_sentiment_on_synthetic_headlines() -> None:
         total = sum(headline["probabilities"].values())
         assert abs(total - 1.0) < 1e-4
     assert len(result["evidence_hash"]) == 64
+
+
+def test_kronos_loader_is_file_path_no_syspath_mutation(tmp_path: Path) -> None:
+    import sys
+    import types
+
+    # A pre-existing unrelated top-level `model` module must neither satisfy
+    # availability nor be consulted: the loader resolves by file path only.
+    fake = types.ModuleType("model")
+    fake.KronosPredictor = object  # wrong-module trap
+    previous = sys.modules.get("model")
+    sys.modules["model"] = fake
+    path_before = list(sys.path)
+    try:
+        assert _load_kronos_modules(tmp_path / "no-such-src") is None
+        assert _load_kronos_modules(None) is None
+    finally:
+        if previous is None:
+            sys.modules.pop("model", None)
+        else:
+            sys.modules["model"] = previous
+    assert sys.path == path_before
+
+
+@pytest.mark.skipif(
+    _KRONOS_SRC_ARG is None,
+    reason="no local Kronos clone (KRONOS_SRC) for loader identity check",
+)
+def test_kronos_loader_uses_unique_module_names() -> None:
+    loaded = _load_kronos_modules(_KRONOS_SRC_ARG)
+    assert loaded is not None
+    _, _, predictor_cls = loaded
+    assert predictor_cls.__module__ == "advisorai_kronos_upstream"
+
+
+@pytest.mark.skipif(
+    not chronos_available(),
+    reason="Chronos pipeline absent; corrupt-weights quarantine n/a",
+)
+def test_chronos_corrupt_weights_quarantine_as_model_unavailable(
+    frozen_snapshot: Path, tmp_path: Path
+) -> None:
+    import shutil
+
+    real_dir = chronos_snapshot_dir()
+    assert real_dir is not None
+    cache_root = tmp_path / "hf-cache"
+    snapshot = (
+        cache_root
+        / "models--autogluon--chronos-2-small"
+        / "snapshots"
+        / "ddec01313e50b6bc58ebaa92ede81bc24a3d9f9a"
+    )
+    snapshot.mkdir(parents=True)
+    (snapshot / "model.safetensors").write_bytes(b"not-a-real-checkpoint")
+    shutil.copy(real_dir / "config.json", snapshot / "config.json")
+    with pytest.raises(ModelUnavailable):
+        run_chronos_evidence(snapshot_root=frozen_snapshot, hf_cache_root=cache_root)

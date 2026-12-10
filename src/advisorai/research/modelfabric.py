@@ -105,7 +105,7 @@ def derive_data_provenance(snapshot_root: Path) -> tuple[str, str]:
             declared_class = str(manifest.get("data_class", manifest.get("provenance", "")))
             generator = str(manifest.get("generator", ""))
     blob = f"{declared_source} {declared_class} {generator}".lower()
-    if "synthetic" in blob or snapshot_root.name == "synthetic-daily-2015-2025-v1":
+    if "synthetic" in blob:
         label = generator or declared_source or snapshot_root.name
         return (
             "SYNTHETIC_FROZEN_FIXTURE",
@@ -433,8 +433,8 @@ def run_chronos_evidence(
                 str(snapshot_dir), local_files_only=True, **extra
             )
             break
-        except TypeError as exc:
-            load_errors.append(str(exc))
+        except Exception as exc:  # fail-closed: bad/missing weights quarantine
+            load_errors.append(f"{type(exc).__name__}: {exc}")
     if pipeline is None:
         raise ModelUnavailable(f"Chronos pipeline failed to load from local cache: {load_errors}")
     if device != "cpu" and hasattr(pipeline, "to"):
@@ -672,7 +672,7 @@ KRONOS_MINI_REVISION = "f4e68697d9d5aed55cef5c96aabc3376bcad9f81"
 KRONOS_TOKENIZER_REPOSITORY_ID = "NeoQuasar/Kronos-Tokenizer-base"
 KRONOS_TOKENIZER_REVISION = "0e0117387f39004a9016484a186a908917e22426"
 # Upstream code (shiyu-coder/Kronos) is not pip-installable (requirements.txt
-# only); evidence runs add a local clone at this commit to sys.path.
+# only); evidence runs load a local clone at this commit by explicit file path.
 KRONOS_CODE_REPOSITORY = "github.com/shiyu-coder/Kronos"
 KRONOS_CODE_COMMIT = "67b630e67f6a18c9e9be918d9b4337c960db1e9a"
 FINBERT_REPOSITORY_ID = "9mark9/finbert-minilm-sentiment"
@@ -721,6 +721,53 @@ def _cached_snapshot(
     return candidate if (candidate / "model.safetensors").is_file() else None
 
 
+def _load_kronos_modules(kronos_src: Path | None) -> tuple[Any, Any, Any] | None:
+    """Load upstream Kronos classes by explicit file path under unique names.
+
+    No sys.path mutation and no bare ``import model`` (an unrelated top-level
+    ``model`` module must never satisfy availability). ``module.py`` and
+    ``kronos.py`` are loaded from ``kronos_src/model/`` as
+    ``advisorai_kronos_module`` / ``advisorai_kronos_upstream``. Upstream
+    ``kronos.py`` does an absolute ``from model.module import *``; that is
+    satisfied deterministically by registering the file-loaded module as
+    ``model.module`` plus a stub ``model`` package whose ``__path__`` is
+    exactly the directory loaded from (marked ``advisorai_kronos_src``).
+    Returns ``(Kronos, KronosTokenizer, KronosPredictor)`` or ``None``.
+    """
+    if kronos_src is None:
+        return None
+    import importlib.util
+    import sys
+    import types
+
+    pkg_dir = kronos_src / "model"
+    module_py = pkg_dir / "module.py"
+    kronos_py = pkg_dir / "kronos.py"
+    if not module_py.is_file() or not kronos_py.is_file():
+        return None
+
+    def _load(name: str, path: Path) -> types.ModuleType:
+        spec = importlib.util.spec_from_file_location(name, path)
+        if spec is None or spec.loader is None:
+            raise ImportError(f"cannot load {name} from {path}")
+        module = importlib.util.module_from_spec(spec)
+        sys.modules[name] = module
+        spec.loader.exec_module(module)
+        return module
+
+    try:
+        upstream_module = _load("advisorai_kronos_module", module_py)
+        stub = types.ModuleType("model")
+        stub.__path__ = [str(pkg_dir)]  # type: ignore[attr-defined]
+        stub.advisorai_kronos_src = str(pkg_dir)  # type: ignore[attr-defined]
+        sys.modules["model"] = stub
+        sys.modules["model.module"] = upstream_module
+        kronos_mod = _load("advisorai_kronos_upstream", kronos_py)
+        return (kronos_mod.Kronos, kronos_mod.KronosTokenizer, kronos_mod.KronosPredictor)
+    except Exception:
+        return None
+
+
 def kronos_available(hf_cache_root: Path | None = None, kronos_src: Path | None = None) -> bool:
     """True only with cached Kronos-small+tokenizer weights, torch, code."""
     if (
@@ -733,14 +780,7 @@ def kronos_available(hf_cache_root: Path | None = None, kronos_src: Path | None 
         or not _package_present("torch")
     ):
         return False
-    try:
-        if kronos_src is not None and str(kronos_src) not in __import__("sys").path:
-            __import__("sys").path.insert(0, str(kronos_src))
-        import model as _kronos_model  # upstream shiyu-coder/Kronos layout
-
-        return hasattr(_kronos_model, "KronosPredictor")
-    except Exception:
-        return False
+    return _load_kronos_modules(kronos_src) is not None
 
 
 def run_kronos_evidence(
@@ -760,8 +800,6 @@ def run_kronos_evidence(
     full realized horizon after it). Kronos generation is stochastic; the
     torch seed and sampling parameters are recorded in the evidence.
     """
-    import sys
-
     small_dir = _cached_snapshot(
         "models--NeoQuasar--Kronos-small", KRONOS_SMALL_REVISION, hf_cache_root
     )
@@ -772,15 +810,13 @@ def run_kronos_evidence(
         raise ModelUnavailable("Kronos-small/tokenizer weights absent from HF cache")
     if not _package_present("torch"):
         raise ModelUnavailable("torch dependency unavailable for Kronos inference")
-    if kronos_src is not None and str(kronos_src) not in sys.path:
-        sys.path.insert(0, str(kronos_src))
-    try:
-        from model import Kronos, KronosPredictor, KronosTokenizer
-    except Exception as exc:
+    loaded = _load_kronos_modules(kronos_src)
+    if loaded is None:
         raise ModelUnavailable(
-            "upstream Kronos code (shiyu-coder/Kronos `model` package) not importable; "
-            "clone it and pass kronos_src"
-        ) from exc
+            "upstream Kronos code not loadable from kronos_src/model/ by file path; "
+            "clone shiyu-coder/Kronos at the recorded commit and pass kronos_src"
+        )
+    Kronos, KronosTokenizer, KronosPredictor = loaded
     import pandas as pd
     import torch
 
