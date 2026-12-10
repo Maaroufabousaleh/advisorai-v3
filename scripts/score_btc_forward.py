@@ -19,9 +19,12 @@ allowed by Amendment 10/11. Prints a JSON verdict report:
 - PASS iff the window is complete and, at identical 20 bps costs,
   forward ``net_bps > 0`` AND ``net_bps > buy-and-hold net_bps`` with
   turnover within the pinned cap of 60 unit changes. Otherwise REJECT.
+  The decision window never moves, but the valuation mark extends through
+  the latest fill a window trade requires (T+2 under 01:30 recording),
+  or a final-day trade could never score; both sides mark there together.
 - INCOMPLETE (exit 2, never ACCEPT) while the window is still accruing or
-  any scored day fails closed: names the missing dates / pending fills and
-  the smallest next step. Fixture views are labeled fixture, never evidence.
+  any traded fill is unobservable: names the missing dates / pending fills
+  and the smallest next step. Fixture views are labeled fixture, never evidence.
 
 No network, no credentials, no venue contact. Never computes on bars it did
 not receive: the view loader proves a gapless handoff first (fail-closed).
@@ -39,7 +42,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from advisorai.research.btc_scoring import score_window  # noqa: E402
-from advisorai.research.btc_shadow_log import load_view  # noqa: E402
+from advisorai.research.btc_shadow_log import first_open_after, load_view  # noqa: E402
 
 WINDOW_START = "2026-12-04"
 WINDOW_END = "2027-06-02"
@@ -64,6 +67,40 @@ def _read_jsonl(path: Path) -> list[dict]:
 
 def _bps(value: Decimal) -> float:
     return float((value - Decimal(1)) * Decimal(10_000))
+
+
+def _horizon(dates: list[str], decisions: list[dict], fills: list[dict]
+            ) -> tuple[str, dict[str, str | None]]:
+    """Valuation horizon covering fill observability for every window trade.
+
+    The decision window never moves, but a traded day's fill can print
+    after the last decision (T+2 under 01:30 recording): the valuation
+    mark must extend through the latest fill, or the scorer fails closed
+    on the final trade forever. Returns the horizon date and pending
+    fills (day -> expected fill date, None while no later bar exists).
+    A traded day whose expected fill bar is already received but whose
+    fill is unrecorded stays pending: the recorder must be re-run, the
+    mark must not advance past the gap.
+    """
+    fills_by_date = {str(item["date"]): item for item in fills}
+    horizon = WINDOW_END
+    pending: dict[str, str | None] = {}
+    position = 0
+    for entry in sorted(decisions, key=lambda e: str(e["date"])):
+        day = str(entry["date"])
+        target = position if entry.get("abstained") else int(entry["signal"])
+        if target == position:
+            continue
+        position = target
+        fill = fills_by_date.get(day)
+        if fill is not None:
+            horizon = max(horizon, str(fill["fill_date"]))
+        else:
+            expected = first_open_after(dates, int(entry["recorded_at_ms"]))
+            pending[day] = expected
+            if expected is not None and expected in dates:
+                horizon = max(horizon, expected)
+    return horizon, pending
 
 
 def _drawdown(view: tuple[dict, ...], decisions: list[dict], fills: list[dict],
@@ -107,10 +144,16 @@ def main() -> int:
     dates = sorted(str(row["date"]) for row in view)
 
     window_dates = [d for d in dates if WINDOW_START <= d <= WINDOW_END]
-    recorded = {str(e["date"]) for e in decisions}
+    window_decisions = [e for e in decisions
+                        if WINDOW_START <= str(e["date"]) <= WINDOW_END]
+    recorded = {str(e["date"]) for e in window_decisions}
     missing = [d for d in window_dates if d not in recorded]
-    mark = dates[-1]
-    complete = mark >= WINDOW_END and not missing and len(window_dates) == WINDOW_DECISIONS
+    stray = sorted({str(e["date"]) for e in decisions} - set(recorded))
+    horizon, pending = _horizon(dates, window_decisions, fills)
+    received = dates[-1]
+    complete = (not stray and not missing and not pending
+                and len(window_dates) == WINDOW_DECISIONS
+                and received >= horizon)
 
     counts = {
         "recorded": len(decisions),
@@ -130,22 +173,35 @@ def main() -> int:
         "model_id": MODEL_ID,
         "window": {"start": WINDOW_START, "end": WINDOW_END,
                    "decisions": WINDOW_DECISIONS, "turnover_cap": TURNOVER_CAP},
-        "mark_date": mark,
+        "mark_date": horizon,
+        "latest_received": received,
         "window_complete": complete,
         "missing_dates": missing,
+        "stray_dates": stray,
+        "pending_fills": pending,
         "counts": counts,
         "input_hashes": input_hashes,
     }
 
     if not complete:
-        next_step = (
-            f"record {missing[0]}" if missing
-            else f"wait for bars through {WINDOW_END} (mark is {mark})"
-        )
+        if stray:
+            next_step = f"investigate out-of-window records {stray[0]} (never scored)"
+        elif missing:
+            next_step = f"record {missing[0]}"
+        elif pending:
+            day, expected = sorted(pending.items())[0]
+            if expected is None:
+                next_step = f"wait for the first bar after {day} (fill not yet observable)"
+            else:
+                next_step = f"re-run recording for {day} (its {expected} fill bar is received)"
+        else:
+            next_step = f"wait for bars through {horizon} (received {received})"
         base["verdict"] = "INCOMPLETE"
         base["reason"] = (
-            f"forward window not scorable at mark {mark}: "
-            f"{len(missing)} window dates without records; "
+            f"forward window not scorable at horizon {horizon}: "
+            f"{len(missing)} window dates without records, "
+            f"{len(stray)} out-of-window records, "
+            f"{len(pending)} traded days with unobservable fills; "
             f"smallest next step: {next_step}."
         )
         print(json.dumps(base, indent=1, sort_keys=True))
@@ -154,8 +210,8 @@ def main() -> int:
         return 2
 
     try:
-        scored = score_window(view=view, decisions=decisions, fills=fills,
-                              costs_bps=PINNED_COSTS_BPS, mark_date=WINDOW_END)
+        scored = score_window(view=view, decisions=window_decisions, fills=fills,
+                              costs_bps=PINNED_COSTS_BPS, mark_date=horizon)
     except ValueError as exc:
         base["verdict"] = "INCOMPLETE"
         base["reason"] = f"scorer failed closed: {exc}"
@@ -167,14 +223,15 @@ def main() -> int:
     strategy_bps = _bps(scored.strategy_value)
     benchmark_bps = _bps(scored.benchmark_value)
     turnover = len(scored.executions)
-    marks = [str(e["date"]) for e in decisions if str(e["date"]) <= WINDOW_END]
-    max_dd_bps, skipped_marks = _drawdown(view, decisions, fills, marks, PINNED_COSTS_BPS)
+    marks = [str(e["date"]) for e in window_decisions if str(e["date"]) <= horizon]
+    max_dd_bps, skipped_marks = _drawdown(view, window_decisions, fills, marks,
+                                          PINNED_COSTS_BPS)
 
     cost_grid = {}
     for costs in COST_GRID:
         try:
-            rep = score_window(view=view, decisions=decisions, fills=fills,
-                               costs_bps=costs, mark_date=WINDOW_END)
+            rep = score_window(view=view, decisions=window_decisions, fills=fills,
+                               costs_bps=costs, mark_date=horizon)
             cost_grid[costs] = {"strategy_bps": _bps(rep.strategy_value),
                                 "benchmark_bps": _bps(rep.benchmark_value)}
         except ValueError as exc:
@@ -182,11 +239,11 @@ def main() -> int:
 
     years: dict[str, dict] = {}
     for year in sorted({d[:4] for d in marks}):
-        year_mark = min(WINDOW_END, f"{year}-12-31")
+        year_mark = min(horizon, f"{year}-12-31")
         if year_mark not in dates:
             year_mark = max(d for d in dates if d <= year_mark)
         try:
-            rep = score_window(view=view, decisions=decisions, fills=fills,
+            rep = score_window(view=view, decisions=window_decisions, fills=fills,
                                costs_bps=PINNED_COSTS_BPS, mark_date=year_mark)
             years[year] = {"mark": year_mark, "strategy_bps": _bps(rep.strategy_value),
                            "benchmark_bps": _bps(rep.benchmark_value)}
