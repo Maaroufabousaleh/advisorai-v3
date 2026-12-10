@@ -237,3 +237,74 @@ def test_fetch_fails_closed_without_user_agent_or_on_oversize() -> None:
             max_bytes=4,
             opener=_FakeOpener(b"12345"),
         )
+
+
+def _seed_stored_snapshot(out) -> bytes:  # noqa: ANN001, ANN202
+    raw = _edgar_payload()
+    raw_path = out / "raw_submissions.json"
+    manifest_path = out / "manifest.json"
+    raw_path.write_bytes(raw)
+    manifest_path.write_text(
+        json.dumps(
+            {
+                "ticker": "AAPL",
+                "cik": "0000320193",
+                "raw_sha256": hashlib.sha256(raw).hexdigest(),
+                "retrieved_at": RETRIEVED_AT.isoformat(),
+                "source_url": "https://data.sec.gov/submissions/CIK0000320193.json",
+            }
+        )
+        + "\n"
+    )
+    return manifest_path.read_bytes()
+
+
+def _run_fetch_script(out, ticker: str, cik: str):  # noqa: ANN001, ANN202
+    import subprocess
+    import sys
+    from pathlib import Path
+
+    script = Path(__file__).resolve().parents[2] / "scripts" / "fetch_sec_edgar_pit_snapshot.py"
+    return subprocess.run(
+        [
+            sys.executable,
+            str(script),
+            "--ticker",
+            ticker,
+            "--cik",
+            cik,
+            "--user-agent",
+            "AdvisorAI-V3 research contact@example.com",
+            "--out",
+            str(out),
+        ],
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=False,
+    )
+
+
+def test_stored_snapshot_reuse_refuses_ticker_cik_mismatch(tmp_path) -> None:  # noqa: ANN001
+    prior_manifest = _seed_stored_snapshot(tmp_path)
+    # Reviewer reproduction: AAPL raw must never emit an MSFT manifest.
+    result = _run_fetch_script(tmp_path, "MSFT", "0000789019")
+    assert result.returncode != 0
+    assert "refusing to reuse" in result.stderr
+    assert (tmp_path / "manifest.json").read_bytes() == prior_manifest
+    # Same ticker with a different CIK, and same CIK with a different
+    # ticker, are both mismatches.
+    assert _run_fetch_script(tmp_path, "AAPL", "0000789019").returncode != 0
+    assert _run_fetch_script(tmp_path, "MSFT", "0000320193").returncode != 0
+    assert (tmp_path / "manifest.json").read_bytes() == prior_manifest
+
+
+def test_stored_snapshot_reuse_accepts_matching_ticker_cik(tmp_path) -> None:  # noqa: ANN001
+    _seed_stored_snapshot(tmp_path)
+    # Plain (non-zero-padded) CIK and lowercase ticker still match the stored
+    # identity; success here also proves no network fetch was attempted.
+    result = _run_fetch_script(tmp_path, "aapl", "320193")
+    assert result.returncode == 0, result.stderr
+    manifest = json.loads((tmp_path / "manifest.json").read_text())
+    assert manifest["ticker"] == "AAPL"
+    assert manifest["filing_count"] == 3

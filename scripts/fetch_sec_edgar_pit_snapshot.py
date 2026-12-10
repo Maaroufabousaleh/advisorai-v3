@@ -46,6 +46,13 @@ def main() -> None:
         prior = json.loads(manifest_path.read_text())
         if prior["raw_sha256"] != hashlib.sha256(raw).hexdigest():
             raise SystemExit("stored raw snapshot hash mismatch; refusing to overwrite")
+        stored_cik = str(prior.get("cik") or "").strip().lstrip("0") or None
+        requested_cik = args.cik.strip().lstrip("0") or None
+        if str(prior.get("ticker") or "").strip().upper() != args.ticker.strip().upper() or stored_cik != requested_cik:
+            raise SystemExit(
+                f"stored snapshot is for ticker={prior.get('ticker')!r} cik={prior.get('cik')!r}, "
+                f"not requested ticker={args.ticker!r} cik={args.cik!r}; refusing to reuse"
+            )
         retrieved_at = datetime.fromisoformat(prior["retrieved_at"])
         source_url = prior["source_url"]
         print(f"reusing stored snapshot: {raw_path} ({len(raw)} bytes)")
