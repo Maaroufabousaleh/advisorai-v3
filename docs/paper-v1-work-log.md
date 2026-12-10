@@ -483,3 +483,37 @@ Credentials and raw private data never enter this log.
   rot is caught by CI, not at rehearsal time.
 - Verification: 2 passed in ~15s; `ruff check` + `format --check`
   clean. Rows stay OPEN. No tracker row change.
+
+## 2026-12-10 — Autonomous integration checkpoint (draft PRs #230–#233)
+
+- Base `072e7c7` (origin/main). Tracker unchanged: **6/10 DONE (P01–P05, P07),
+  NOT READY.** No row flips; no merges performed by this session.
+- P06 forward qualification (draft PR #231, commit `6a3b49a`): forward
+  window 6/181 decisions, unscoreable; `SHADOW_LIVE_ARMED` unset and NOT
+  armed by agents. New one-command offline scorer
+  (`scripts/score_btc_forward.py`) fixture-proven; live view exits
+  INCOMPLETE naming `record 2026-12-04`. Owner action (exact, in PR #231):
+  after merge to `main`, `gh variable set SHADOW_LIVE_ARMED --body "true"`,
+  then one-off live dispatch `dates=2026-12-04…2026-12-10`; earliest
+  verdict ~2027-06-04. Dry-run schedule green daily; live record schedule
+  fails daily at the arm gate (expected).
+- P08/P09 integration prep (draft PR #232, commits `e4abe49` + lint fix
+  `de4517b`): prep harness extended with `--strategy-descriptor`
+  (NON-APPROVED-stamped), `--risk-reject-cycles`,
+  `--unapproved-attempts`, `--fault {stale,outage,ambiguous-ack,mismatch,estop}`;
+  shared-OMS hydration bug fixed. 10/10 black-box tests pass. Gap map:
+  `docs/paper-v1-p08-integration-gapmap.md`. P08/P09 stay OPEN (need
+  P06-approved strategy + integrated venue fault evidence). Pre-existing:
+  `test_strategy_approval_gate.py` 6 failures identical on clean base
+  (pydantic drift, untouched by #232).
+- Portfolio optimization bakeoff (draft PRs #230 CVXPY `e184649`, #233
+  skfolio `104565f`): both disabled-by-default, research-env only. CVXPY
+  leg agrees with skfolio challenger (weights [0.48667, 0.51333] vs
+  [0.48968, 0.51032]; utility gap 6.8e-8); both beat required benchmarks
+  on the frozen fixture moments. RESEARCH ONLY; no admission sought.
+- CI observed 2026-12-10: #230 and #231 fully green incl. Dashboard build;
+  #232 lint green after `de4517b`; #233 pending at log time. Upstream
+  picomatch still 4.0.7 (no patched release); audit gate not modified.
+- Blockers unchanged: forward data accumulation (P06), owner strategy
+  approval, picomatch upstream fix. No venue writes, no secrets loaded,
+  no orders submitted by this session.
