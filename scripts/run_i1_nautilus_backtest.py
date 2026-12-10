@@ -47,7 +47,7 @@ from advisorai.execution.nautilus_backtest import (
 )
 from advisorai.execution.oms import OrderManager
 from advisorai.execution.paper import PaperVenueAdapter
-from advisorai.execution.risk import RiskKernel, RiskMarketState
+from advisorai.execution.risk import KillSwitch, RiskKernel, RiskMarketState
 from advisorai.ledger.sqlite import SqliteLedgers
 from advisorai.research.replay import load_snapshot_bars
 
@@ -110,7 +110,13 @@ def make_planned(window) -> tuple[list[PlannedNativeOrder], dict[UUID, Order], I
 
 
 def run_demo(
-    snapshot_dir: Path, work_dir: Path, *, max_order_notional: Decimal = Decimal("100000")
+    snapshot_dir: Path,
+    work_dir: Path,
+    *,
+    max_order_notional: Decimal = Decimal("100000"),
+    kill_switch: bool = False,
+    stale: bool = False,
+    second_run: bool = True,
 ):
     bars_by_symbol, snapshot_hash = load_snapshot_bars(snapshot_dir)
     bars = list(bars_by_symbol["BTCUSDT"])
@@ -139,11 +145,20 @@ def run_demo(
         approved_by="i1-native-demonstration",
     )
 
+    switch = KillSwitch()
+    if kill_switch:
+        switch.trip("i15-lifecycle-test")
+
     def risk_gate(order_id: UUID, prior_close: Decimal, prior_close_ts) -> bool:
         order = orders[order_id]
         account = AccountState(cash=STARTING_CASH, as_of=prior_close_ts)
-        market = RiskMarketState(marks={instrument.canonical_id: prior_close})
-        check = RiskKernel().check_order(order=order, account=account, market=market, policy=policy)
+        market = RiskMarketState(
+            marks={instrument.canonical_id: prior_close},
+            stale_instruments=(frozenset({instrument.canonical_id}) if stale else frozenset()),
+        )
+        check = RiskKernel(switch).check_order(
+            order=order, account=account, market=market, policy=policy
+        )
         gate_verdicts[order_id] = check.approved
         if check.approved:
             oms.create(order)
@@ -164,12 +179,15 @@ def run_demo(
         window, planned_orders=planned, risk_gate=risk_gate, starting_cash_usdt=STARTING_CASH
     )
     elapsed = time.perf_counter() - started
-    result2 = run_nautilus_backtest(
-        window,
-        planned_orders=planned,
-        risk_gate=lambda oid, p, t: gate_verdicts[oid],
-        starting_cash_usdt=STARTING_CASH,
-    )
+    if second_run:
+        result2 = run_nautilus_backtest(
+            window,
+            planned_orders=planned,
+            risk_gate=lambda oid, p, t: gate_verdicts[oid],
+            starting_cash_usdt=STARTING_CASH,
+        )
+    else:
+        result2 = result
 
     account_ledger = AccountLedger(
         ledgers, AccountState(cash=STARTING_CASH, as_of=window[0]["_close_dt"])
@@ -219,6 +237,11 @@ def run_demo(
         "submitted_client_order_ids": list(result.submitted_client_order_ids),
         "risk_rejected_order_ids": [str(p) for p in result.risk_rejected_order_ids],
         "gate_verdicts": {str(k): v for k, v in gate_verdicts.items()},
+        "gate_mode": {
+            "kill_switch": kill_switch,
+            "stale": stale,
+            "max_order_notional": str(max_order_notional),
+        },
         "fills": [
             {
                 "trade_id": f.trade_id,
@@ -254,6 +277,65 @@ def run_demo(
         "run_id": result.run_id,
     }
     return manifest
+
+
+def run_restart_replay(snapshot_dir: Path, work_dir: Path) -> dict:
+    """Restart leg: hydrate OMS/ledger from disk, replay commands, submit nothing.
+
+    The Nautilus `BacktestEngine` is ephemeral; the canonical persistence is
+    AdvisorAI's SQLite ledger (roadmap rule 4). After a simulated restart the
+    hydrated OMS already holds both orders FILLED/RECONCILED and their fills,
+    so replaying the identical planned orders (same deterministic
+    ClientOrderIds) is refused by the gate before any engine submission.
+    """
+    first = run_demo(snapshot_dir, work_dir, second_run=False)
+    bars_by_symbol, _ = load_snapshot_bars(snapshot_dir)
+    from datetime import UTC, datetime, timedelta
+
+    window = [
+        {
+            **b,
+            "_close_dt": datetime.fromisoformat(str(b["date"])).replace(tzinfo=UTC)
+            + timedelta(days=1),
+        }
+        for b in bars_by_symbol["BTCUSDT"][-WINDOW_BARS:]
+    ]
+    planned, _orders, _instrument = make_planned(window)
+    ledgers2 = SqliteLedgers(work_dir / "ledgers.sqlite")
+    oms2 = OrderManager(ledgers2, PaperVenueAdapter())
+    account2 = AccountLedger(
+        ledgers2, AccountState(cash=STARTING_CASH, as_of=window[0]["_close_dt"])
+    )
+    filled_order_ids = {fill.order_id for fill in oms2.fills.values()}
+    cash_before_replay = account2.account.cash
+    replay = run_nautilus_backtest(
+        window,
+        planned_orders=planned,
+        risk_gate=lambda oid, p, t: oid not in filled_order_ids,
+        starting_cash_usdt=STARTING_CASH,
+    )
+    return {
+        "first_leg_fills": first["fills"],
+        "first_leg_ledger_cash_usdt": first["ledger_cash_usdt"],
+        "hydrated_order_count": len(oms2.orders),
+        "hydrated_fill_count": len(oms2.fills),
+        "hydrated_filled_order_ids": sorted(str(o) for o in filled_order_ids),
+        "hydrated_oms_states": {str(k): v.state.value for k, v in oms2.orders.items()},
+        "hydrated_cash_usdt": str(cash_before_replay),
+        "hydrated_applied_fill_ids": sorted(account2.applied_fill_ids),
+        "replay_planned_order_ids": [str(p.advisor_order_id) for p in planned],
+        "replay_submitted_client_order_ids": list(replay.submitted_client_order_ids),
+        "replay_risk_rejected_order_ids": [str(p) for p in replay.risk_rejected_order_ids],
+        "replay_fills": [
+            {"trade_id": f.trade_id, "client_order_id": f.client_order_id} for f in replay.fills
+        ],
+        "replay_engine_final_cash_usdt": str(replay.final_cash_usdt),
+        "replay_engine_bars_processed": replay.bars_processed,
+        "cash_after_replay_usdt": str(account2.account.cash),
+        "cash_unchanged_by_replay": account2.account.cash == cash_before_replay,
+        "nautilus_version": replay.nautilus_version,
+        "engine_class": replay.engine_class,
+    }
 
 
 def main() -> None:
