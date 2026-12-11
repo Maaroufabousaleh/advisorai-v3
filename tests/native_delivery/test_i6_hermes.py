@@ -34,6 +34,7 @@ import os
 import shutil
 import socket
 import subprocess
+import sys
 import time
 from datetime import UTC, datetime
 from decimal import Decimal
@@ -565,6 +566,22 @@ def test_require_host_sandbox_cannot_be_overridden_by_use_false():
     policy = TEST_POLICY.model_copy(update={"require_host_sandbox": True})
     with pytest.raises(ValueError, match="cannot override require_host_sandbox"):
         HermesIsolationRunner(policy, use_host_sandbox=False)
+
+
+def test_host_sandbox_shallow_interpreter_root_fails_closed(monkeypatch):
+    """Guard: an interpreter resolving to a shallow root (here ``/python``,
+    whose install root is ``/``) must fail closed with the typed unsafe-root
+    error instead of binding a whole-filesystem/home-sized root read-only."""
+    monkeypatch.setattr(sys, "executable", "/python")
+    policy = TEST_POLICY.model_copy(update={"require_host_sandbox": True})
+    result = HermesIsolationRunner(policy).run(
+        task_name="shallow-root-probe", task=_credential_names_task
+    )
+    assert result.passed is False
+    assert result.host_sandbox is False
+    assert result.error is not None
+    assert result.error.startswith("host_sandbox_interpreter_root_unsafe:")
+    assert result.output is None
 
 
 @pytest.mark.skipif(not _BWRAP_AVAILABLE, reason="bubblewrap execution unavailable on this host")

@@ -809,18 +809,49 @@ def _encode_task_global(value: object) -> object:
     raise TypeError(f"unsupported task global type: {type(value).__name__}")
 
 
+_HOST_SANDBOX_BIND_ALLOWLIST = frozenset({Path("/usr"), Path("/lib"), Path("/lib64"), Path("/etc")})
+
+
+class _UnsafeInterpreterRootError(ValueError):
+    """An interpreter-derived bind root is too shallow to bind safely."""
+
+
+def _require_safe_bind_root(candidate: Path) -> Path:
+    """Fail closed on interpreter roots shallower than 2 path components.
+
+    Binding a shallow root (e.g. a home directory derived from a
+    ``~/bin/python``-style interpreter path) read-only would expose far
+    more than the interpreter install. Explicit system roots are
+    allowlisted; everything else needs at least 2 named components.
+    """
+    resolved = candidate.resolve()
+    if resolved not in _HOST_SANDBOX_BIND_ALLOWLIST and len(resolved.parts) - 1 < 2:
+        raise _UnsafeInterpreterRootError(
+            f"host_sandbox_interpreter_root_unsafe:{resolved}"
+        )
+    return resolved
+
+
+def _interpreter_install_root() -> Path:
+    resolved = Path(sys.executable).resolve()
+    return resolved.parents[1] if len(resolved.parents) > 1 else resolved.parents[0]
+
+
 def _host_sandbox_readonly_roots(task: Callable[[], object]) -> list[Path]:
+    interpreter_roots = [
+        _require_safe_bind_root(Path(sys.prefix)),
+        _require_safe_bind_root(Path(sys.base_prefix)),
+        # A venv interpreter symlink (e.g. uv-managed CPython) may resolve
+        # outside sys.prefix/sys.base_prefix roots; bind its install root too.
+        _require_safe_bind_root(_interpreter_install_root()),
+    ]
     candidates = [
         Path("/usr"),
         Path("/lib"),
         Path("/lib64"),
         Path("/etc"),
-        Path(sys.prefix),
-        Path(sys.base_prefix),
+        *interpreter_roots,
     ]
-    # A venv interpreter symlink (e.g. uv-managed CPython) may resolve
-    # outside sys.prefix/sys.base_prefix roots; bind its install root too.
-    candidates.append(Path(sys.executable).resolve().parents[1])
     candidates.append(Path(__file__).resolve().parents[2])
     candidates.append(Path.cwd().resolve())
     module = sys.modules.get(getattr(task, "__module__", "") or "")
@@ -1057,6 +1088,10 @@ class HermesIsolationRunner:
 
         if self.policy.allowed_network_hosts:
             return unavailable("host_sandbox_network_allowlist_unsupported")
+        try:
+            roots = _host_sandbox_readonly_roots(task)
+        except _UnsafeInterpreterRootError as exc:
+            return unavailable(str(exc))
         bwrap = shutil.which("bwrap")
         if bwrap is None:
             return unavailable("host_sandbox_unavailable:bwrap_not_found")
@@ -1078,7 +1113,6 @@ class HermesIsolationRunner:
             )
         except Exception as exc:  # noqa: BLE001 - fail closed on unserializable tasks
             return unavailable(f"host_sandbox_task_unserializable:{type(exc).__name__}")
-        roots = _host_sandbox_readonly_roots(task)
         pythonpath_entries = _host_sandbox_pythonpath(task, roots)
         interpreter = (
             sys.executable
