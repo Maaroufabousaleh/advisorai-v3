@@ -28,6 +28,19 @@ Credentials enter only through ``CredentialResolver`` scope ``DIRECT_LLM``
 (one name: ``ADVISORAI_LLM_API_KEY``) plus the three non-secret route names;
 ``secrets.env`` is never sourced and no secret value reaches the output.
 Network access requires ``ADVISORAI_RUN_NETWORK_COUNCIL=1`` explicitly.
+
+Free-first mode (``--free-first``, attempt 3 via PR #287): specialists run
+through ``build_free_first_gateway`` instead of the direct adapter, with
+``meta/muse-ember-1.1:free`` pinned FIRST and the other explicit zero-price
+ids as fallback candidates. The free gateway itself verifies every
+candidate against the live model catalogue at exactly zero price, owns
+spacing (10/min token bucket), Retry-After/backoff and per-model rotation
+on 429/breaker, and rejects any priced response; this runner additionally
+rejects and records any response with a non-zero cost and enforces a
+council-wide 30-minute wall budget (deadline-aware: specialists not yet
+attempted when it expires are recorded ``not_attempted_deadline`` and the
+run is never restarted). Runner spacing therefore defaults to 0 in this
+mode. US$0.10 direct-mode caps do not apply; the free-mode cost cap is 0.
 """
 
 from __future__ import annotations
@@ -55,7 +68,8 @@ from advisorai.agents.pydantic_council import (
 from advisorai.config import CredentialResolver, CredentialScope, SecretSettings, load_env_file
 from advisorai.contracts import AgentRun, Evidence, Snapshot
 from advisorai.decision import DecisionModelInput, DecisionStance, ReferenceDecisionAdapter
-from advisorai.integrations.factories import build_direct_gateway
+from advisorai.gateway.free_route import DEFAULT_FREE_FALLBACK_MODELS
+from advisorai.integrations.factories import build_direct_gateway, build_free_first_gateway
 from advisorai.integrations.llm import GatewayTransportError
 from advisorai.ports import (
     DecisionImpact,
@@ -76,6 +90,9 @@ MAX_MODEL_CALLS = 8
 MIN_SPACING_SECONDS = 20.0
 MAX_TOTAL_COST_USD = 0.10
 PER_CALL_MAX_OUTPUT_TOKENS = 1024
+FREE_FIRST_PINNED_MODEL = "meta/muse-ember-1.1:free"
+FREE_FIRST_WALL_BUDGET_SECONDS = 1800.0
+_MODEL_TOKEN = re.compile(r"^[A-Za-z0-9_.:/-]{1,128}$")
 
 _CREDENTIAL_REFS = ("ADVISORAI_LLM_API_KEY",)
 _ROUTE_CONFIG_NAMES = (
@@ -116,6 +133,74 @@ def build_route(settings: SecretSettings) -> GatewayRoute:
         gateway="direct",
         schema_mode="text",
     )
+
+
+class _PricedResponseRejectedError(RuntimeError):
+    """A free-mode response carried a non-zero cost; rejected, never validated."""
+
+
+def build_free_first_adapter(
+    settings: SecretSettings, route: GatewayRoute, *, overall_deadline_seconds: float
+) -> Any:
+    """Bind the merged free-first gateway with muse-ember pinned FIRST."""
+    return build_free_first_gateway(
+        settings,
+        route,
+        pinned_model=FREE_FIRST_PINNED_MODEL,
+        candidate_models=DEFAULT_FREE_FALLBACK_MODELS,
+        overall_deadline_seconds=overall_deadline_seconds,
+    )
+
+
+def _sanitize_attempts(raw: Any) -> list[dict[str, object]]:
+    """Whitelist per-attempt gateway metadata (models/tokens/statuses only)."""
+    sanitized: list[dict[str, object]] = []
+    keys = (
+        "model",
+        "resolved_model",
+        "provider",
+        "gateway",
+        "error_type",
+        "fallback_reason",
+        "finish_reason",
+        "http_status",
+        "status_code",
+        "attempt_index",
+        "retry_after_seconds",
+        "reasoning_tokens",
+        "candidate_model",
+        "cost_evidence",
+    )
+    if not isinstance(raw, (list, tuple)):
+        return sanitized
+    for item in raw:
+        if not isinstance(item, dict):
+            continue
+        entry: dict[str, object] = {}
+        for key in keys:
+            value = item.get(key)
+            if isinstance(value, bool):
+                entry[key] = value
+            elif isinstance(value, (int, float)):
+                entry[key] = value
+            elif isinstance(value, str) and (_TOKEN.match(value) or _MODEL_TOKEN.match(value)):
+                entry[key] = value
+        if entry:
+            sanitized.append(entry)
+    return sanitized
+
+
+def _dispatch_count(raw_attempts: Any, *, succeeded: bool) -> int:
+    """Count real gateway dispatches from the free gateway's attempt_index.
+
+    The free adapter forwards delegate attempt entries (no attempt_index)
+    alongside its own indexed entries, so raw entry count overcounts.
+    """
+    entries = [a for a in raw_attempts if isinstance(a, dict)] if raw_attempts else []
+    indexed = sum(1 for a in entries if "attempt_index" in a)
+    if succeeded:
+        return indexed + 1 if entries else 1
+    return indexed or len(entries) or 1
 
 
 def _gateway_messages(messages: Any) -> tuple[GatewayMessage, ...]:
@@ -163,13 +248,26 @@ class _OneCallGatewayModel:
 
     __name__ = "direct_gateway_model"
 
-    def __init__(self, adapter: Any, route: GatewayRoute, *, role: str, prompt: str, source_id: str) -> None:
+    def __init__(
+        self,
+        adapter: Any,
+        route: GatewayRoute,
+        *,
+        role: str,
+        prompt: str,
+        source_id: str,
+        require_zero_cost: bool = False,
+        max_cost_usd: float = MAX_TOTAL_COST_USD,
+    ) -> None:
         self._adapter = adapter
         self._route = route
         self._role = role
         self._prompt = prompt
         self._source_id = source_id
+        self._require_zero_cost = require_zero_cost
+        self._max_cost_usd = max_cost_usd
         self.calls = 0
+        self.network_attempts = 0
         self.response: GatewayResponse | None = None
         self.latency_ms: int | None = None
 
@@ -197,16 +295,28 @@ class _OneCallGatewayModel:
             provider_options={"provider": {"allow_fallbacks": False, "require_parameters": True}},
             generation_budget=GenerationBudget(
                 max_output_tokens=PER_CALL_MAX_OUTPUT_TOKENS,
-                max_expected_cost_usd=MAX_TOTAL_COST_USD,
-                max_billed_cost_usd=MAX_TOTAL_COST_USD,
+                max_expected_cost_usd=self._max_cost_usd,
+                max_billed_cost_usd=self._max_cost_usd,
                 timeout_seconds=TIMEOUT_SECONDS,
                 maximum_attempts=1,
                 max_input_tokens=4096,
             ),
         )
         started = time.perf_counter()
-        self.response = self._adapter.complete(request)
+        try:
+            self.response = self._adapter.complete(request)
+        except Exception as exc:
+            attempts = getattr(exc, "attempt_metadata", ()) or ()
+            self.network_attempts = _dispatch_count(attempts, succeeded=False)
+            raise
         self.latency_ms = max(0, int((time.perf_counter() - started) * 1000))
+        raw_attempts = getattr(self.response, "attempt_metadata", ()) or ()
+        self.network_attempts = _dispatch_count(raw_attempts, succeeded=True)
+        if self._require_zero_cost:
+            billed = self.response.billed_cost_usd
+            estimated = self.response.estimated_cost_usd
+            if (billed is not None and billed > 0) or (estimated is not None and estimated > 0):
+                raise _PricedResponseRejectedError("free-first council rejected a priced response")
         parsed = json.loads(self.response.content)
         validated = SpecialistOutput.model_validate(parsed)
         return ModelResponse(parts=[TextPart(validated.model_dump_json())])
@@ -215,22 +325,33 @@ class _OneCallGatewayModel:
 def _typed_error(exc: Exception) -> dict[str, object]:
     """Sanitized error identity only; never raw exception text."""
     error: dict[str, object] = {"error_class": type(exc).__name__}
+    reason = getattr(exc, "reason", None)
+    if isinstance(reason, str) and _TOKEN.match(reason):
+        error["reason"] = reason
+        error["error_code"] = reason
+    metadata_obj = getattr(exc, "failure_metadata", None)
+    metadata = metadata_obj if isinstance(metadata_obj, dict) else {}
     if isinstance(exc, GatewayTransportError):
         error["status_code"] = exc.status_code
-        metadata = exc.failure_metadata or {}
-        code = metadata.get("error_type")
-        if isinstance(code, str) and _TOKEN.match(code):
-            error["error_code"] = code
-        finish_reason = metadata.get("finish_reason")
-        if isinstance(finish_reason, str) and _TOKEN.match(finish_reason):
-            error["finish_reason"] = finish_reason
-        reasoning_tokens = metadata.get("reasoning_tokens")
-        if (
-            isinstance(reasoning_tokens, int)
-            and not isinstance(reasoning_tokens, bool)
-            and reasoning_tokens >= 0
-        ):
-            error["reasoning_tokens"] = reasoning_tokens
+    status_code = getattr(exc, "status_code", None)
+    if isinstance(status_code, int) and "status_code" not in error:
+        error["status_code"] = status_code
+    code = metadata.get("error_type")
+    if isinstance(code, str) and _TOKEN.match(code):
+        error["error_code"] = code
+    finish_reason = metadata.get("finish_reason")
+    if isinstance(finish_reason, str) and _TOKEN.match(finish_reason):
+        error["finish_reason"] = finish_reason
+    reasoning_tokens = metadata.get("reasoning_tokens")
+    if (
+        isinstance(reasoning_tokens, int)
+        and not isinstance(reasoning_tokens, bool)
+        and reasoning_tokens >= 0
+    ):
+        error["reasoning_tokens"] = reasoning_tokens
+    attempts = _sanitize_attempts(getattr(exc, "attempt_metadata", ()) or ())
+    if attempts:
+        error["attempts"] = attempts
     return error
 
 
@@ -343,12 +464,29 @@ def run_council(
     *,
     secrets_path: Path,
     adapter: Any = None,
-    spacing_seconds: float = MIN_SPACING_SECONDS,
+    mode: str = "direct",
+    spacing_seconds: float | None = None,
+    wall_budget_seconds: float | None = None,
     sleeper: Any = time.sleep,
     clock: Any = time.monotonic,
 ) -> dict[str, object]:
     from pydantic_ai import Agent
     from pydantic_ai.models.function import FunctionModel
+
+    if mode not in ("direct", "free_first"):
+        raise ValueError("council mode must be 'direct' or 'free_first'")
+    free_first = mode == "free_first"
+    effective_spacing = (
+        (0.0 if free_first else MIN_SPACING_SECONDS)
+        if spacing_seconds is None
+        else float(spacing_seconds)
+    )
+    effective_wall = (
+        wall_budget_seconds
+        if wall_budget_seconds is not None
+        else (FREE_FIRST_WALL_BUDGET_SECONDS if free_first else None)
+    )
+    effective_max_cost = 0.0 if free_first else MAX_TOTAL_COST_USD
 
     started_at = datetime.now(UTC)
     payload: dict[str, object] = {
@@ -366,6 +504,11 @@ def run_council(
         "recorded_at": started_at.isoformat(),
         "specialists": [],
         "graph": None,
+        "mode": mode,
+        "wall_budget_seconds": effective_wall,
+        "deadline_exceeded": False,
+        "free_first_pinned_model": FREE_FIRST_PINNED_MODEL if free_first else None,
+        "free_first_candidate_models": (list(DEFAULT_FREE_FALLBACK_MODELS) if free_first else None),
     }
     specialists: list[dict[str, object]] = payload["specialists"]  # type: ignore[assignment]
     outputs: dict[str, SpecialistOutput] = {}
@@ -395,7 +538,18 @@ def run_council(
             raise ValueError("ADVISORAI_LLM_API_KEY is required for a direct gateway")
         route = build_route(settings)
         payload["requested_gateway"] = route.gateway
-        resolved_adapter = adapter if adapter is not None else build_direct_gateway(settings, route)
+        resolved_adapter = (
+            adapter
+            if adapter is not None
+            else (
+                build_free_first_adapter(
+                    settings, route, overall_deadline_seconds=float(effective_wall or 0.0)
+                )
+                if free_first
+                else build_direct_gateway(settings, route)
+            )
+        )
+        network_total = 0
     except Exception as exc:  # fail closed before any dispatch
         payload["setup_error"] = _typed_error(exc)
         for spec in specs:
@@ -404,6 +558,7 @@ def run_council(
             )
         return payload
 
+    council_deadline = clock() + float(effective_wall) if effective_wall is not None else None
     budget_exhausted = False
     for spec in specs:
         source = packet[spec.source_id]
@@ -425,13 +580,40 @@ def run_council(
             specialists.append(record)
             errors[spec.role] = {"error_class": "CallCapReached"}
             continue
-        if last_call_start is not None and spacing_seconds > 0:
-            wait = spacing_seconds - (clock() - last_call_start)
+        remaining_wall: float | None = None
+        if council_deadline is not None:
+            remaining_wall = council_deadline - clock()
+            if remaining_wall <= 0:
+                payload["deadline_exceeded"] = True
+                record["status"] = "not_attempted_deadline"
+                specialists.append(record)
+                errors[spec.role] = {"error_class": "DeadlineExceeded"}
+                continue
+        if last_call_start is not None and effective_spacing > 0:
+            wait = effective_spacing - (clock() - last_call_start)
             if wait > 0:
                 sleeper(wait)
+        if council_deadline is not None:
+            remaining_wall = council_deadline - clock()
+            if remaining_wall <= 0:
+                payload["deadline_exceeded"] = True
+                record["status"] = "not_attempted_deadline"
+                specialists.append(record)
+                errors[spec.role] = {"error_class": "DeadlineExceeded"}
+                continue
+        if free_first and hasattr(resolved_adapter, "overall_deadline_seconds"):
+            resolved_adapter.overall_deadline_seconds = max(
+                float(remaining_wall) if remaining_wall is not None else 0.0, 0.0
+            )
         last_call_start = clock()
         model_fn = _OneCallGatewayModel(
-            resolved_adapter, route, role=spec.role, prompt=prompt, source_id=source.source_id
+            resolved_adapter,
+            route,
+            role=spec.role,
+            prompt=prompt,
+            source_id=source.source_id,
+            require_zero_cost=free_first,
+            max_cost_usd=effective_max_cost,
         )
         agent: Agent[None, SpecialistOutput] = Agent(
             FunctionModel(model_fn, model_name=f"direct_gateway:{route.gateway}"),
@@ -450,16 +632,44 @@ def run_council(
         except Exception as exc:  # per-specialist typed failure; council continues
             elapsed_ms = max(0, int((time.perf_counter() - call_started) * 1000))
             calls_made += model_fn.calls
+            network_total += model_fn.network_attempts or model_fn.calls
             payload["model_calls"] = calls_made
-            payload["network_attempts"] = calls_made
+            payload["network_attempts"] = network_total
             error = _typed_error(exc)
             errors[spec.role] = error
             latencies[spec.role] = elapsed_ms
-            record.update({"status": "failed", "error": error, "latency_ms": elapsed_ms})
+            record.update(
+                {
+                    "status": "failed",
+                    "error": error,
+                    "latency_ms": elapsed_ms,
+                    "network_attempts": model_fn.network_attempts,
+                }
+            )
+            if model_fn.response is not None:
+                record.update(
+                    {
+                        "actual_model": model_fn.response.actual_model
+                        or model_fn.response.top_level_response_model,
+                        "actual_provider": model_fn.response.actual_provider,
+                        "estimated_cost_usd": model_fn.response.estimated_cost_usd,
+                        "billed_cost_usd": model_fn.response.billed_cost_usd,
+                        "finish_reason": model_fn.response.finish_reason,
+                    }
+                )
+                rejected_cost = model_fn.response.billed_cost_usd
+                if rejected_cost is None:
+                    rejected_cost = model_fn.response.estimated_cost_usd
+                if rejected_cost is not None:
+                    total_cost += float(rejected_cost)
+                    payload["total_billed_cost_usd"] = total_cost
+                if free_first and total_cost > 0:
+                    budget_exhausted = True
             specialists.append(record)
             continue
         elapsed_ms = max(0, int((time.perf_counter() - call_started) * 1000))
         calls_made += model_fn.calls
+        network_total += model_fn.network_attempts or model_fn.calls
         gateway_response = model_fn.response
         assert gateway_response is not None  # noqa: S101 - internal invariant
         responses[spec.role] = gateway_response
@@ -489,14 +699,24 @@ def run_council(
                 "gateway_latency_ms": gateway_response.latency_ms,
                 "latency_ms": elapsed_ms,
                 "endpoint_selected": gateway_response.endpoint_selected,
+                "network_attempts": model_fn.network_attempts,
+                "gateway_attempts": _sanitize_attempts(
+                    list(getattr(gateway_response, "attempt_metadata", ()) or ())
+                ),
+                "routing": _sanitize_attempts(
+                    [dict(getattr(gateway_response, "routing_metadata", {}) or {})]
+                ),
                 "validated": _stance_summary(output),
             }
         )
         specialists.append(record)
         payload["model_calls"] = calls_made
-        payload["network_attempts"] = calls_made
+        payload["network_attempts"] = network_total
         payload["total_billed_cost_usd"] = total_cost
-        if total_cost >= MAX_TOTAL_COST_USD:
+        if free_first:
+            if total_cost > 0:
+                budget_exhausted = True
+        elif total_cost >= MAX_TOTAL_COST_USD:
             budget_exhausted = True
 
     # Join validated outputs (and honest abstentions) through the existing
@@ -512,9 +732,7 @@ def run_council(
     role_results: dict[str, RoleResult] = {}
     for spec in specs:
         source = packet[spec.source_id]
-        model_route = (
-            f"direct_gateway:{spec.role}"
-        )
+        model_route = f"direct_gateway:{spec.role}"
         resp = responses.get(spec.role)
         if resp is not None:
             model_route = resp.actual_model or resp.top_level_response_model or model_route
@@ -544,14 +762,14 @@ def run_council(
     )
     gate = graph.gate(minimum_source_families=2, minimum_factor_families=3, cutoff=snapshot.as_of)
     disagreement = tuple(d for r in results for d in r.dissent)
-    supporting = tuple(e.artifact_id for r in results for e in r.evidence if e.supports is not False)
+    supporting = tuple(
+        e.artifact_id for r in results for e in r.evidence if e.supports is not False
+    )
     n_support = sum(1 for r in results for e in r.evidence if e.supports is True)
     artifact = _decision_artifact(snapshot, packet)
     proposal_adapter = ReferenceDecisionAdapter(
         artifact,
-        directional_stance=DecisionStance.LONG
-        if (gate.passed and n_support >= 2)
-        else None,
+        directional_stance=DecisionStance.LONG if (gate.passed and n_support >= 2) else None,
     )
     proposal = proposal_adapter.propose(
         DecisionModelInput(
@@ -578,10 +796,12 @@ def run_council(
     payload["pydantic_ai_version"] = importlib.metadata.version("pydantic-ai")
     payload["total_billed_cost_usd"] = total_cost
     payload["model_calls"] = calls_made
-    payload["network_attempts"] = calls_made
+    payload["network_attempts"] = network_total
 
     succeeded = [s for s in specialists if s.get("status") == "passed"]
-    if len(succeeded) == len(specs) and len(outputs) >= 3 and proposal is not None:
+    gate_ok = bool(gate.passed and not proposal.abstained)
+    full_validated = len(succeeded) == len(specs) and len(outputs) >= 3
+    if full_validated and proposal is not None and (gate_ok or not free_first):
         payload["status"] = "passed"
         payload["verdict"] = (
             "FULL council completed: every specialist attempted and typed-validated, "
@@ -592,6 +812,7 @@ def run_council(
         payload["status"] = "partial"
         payload["verdict"] = (
             f"PARTIAL council: {len(succeeded)}/{len(specs)} specialists validated; "
+            f"gate_passed={gate.passed}, proposal_abstained={proposal.abstained}; "
             "failures recorded per-specialist above. Not an I2 PASS."
         )
     else:
@@ -608,12 +829,22 @@ def main() -> int:
         default=Path(os.getenv("ADVISORAI_SECRETS_FILE", "secrets.env")),
     )
     parser.add_argument("--output", type=Path, default=None, help="write JSON evidence here")
+    parser.add_argument(
+        "--free-first",
+        action="store_true",
+        help="route through the merged free-first gateway (muse-ember pinned first)",
+    )
+    parser.add_argument("--wall-budget-seconds", type=float, default=None)
+    parser.add_argument("--spacing-seconds", type=float, default=None)
     args = parser.parse_args()
     if os.getenv("ADVISORAI_RUN_NETWORK_COUNCIL") != "1":
-        raise SystemExit(
-            "refusing network access; set ADVISORAI_RUN_NETWORK_COUNCIL=1 explicitly"
-        )
-    payload = run_council(secrets_path=args.secrets)
+        raise SystemExit("refusing network access; set ADVISORAI_RUN_NETWORK_COUNCIL=1 explicitly")
+    payload = run_council(
+        secrets_path=args.secrets,
+        mode="free_first" if args.free_first else "direct",
+        spacing_seconds=args.spacing_seconds,
+        wall_budget_seconds=args.wall_budget_seconds,
+    )
     if args.output is not None:
         args.output.parent.mkdir(parents=True, exist_ok=True)
         args.output.write_text(
