@@ -36,7 +36,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from advisorai.research.btc_shadow_job import run_shadow_days
-from advisorai.research.btc_shadow_log import MODEL_ID, FORWARD_WINDOW_END, bar_close_ms, load_view
+from advisorai.research.btc_shadow_log import FORWARD_WINDOW_END, MODEL_ID, bar_close_ms, load_view
 
 REHEARSAL_SNAPSHOT_BARS = 64
 REHEARSAL_SNAPSHOT_START = "2024-01-01"
