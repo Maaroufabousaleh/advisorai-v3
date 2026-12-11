@@ -1,0 +1,162 @@
+# Simple baselines — preregistration (dated 2026-12-11)
+
+**Status: REGISTERED BEFORE ANY RUN OF THIS EXPERIMENT.** No signal was
+evaluated and no result below was computed before this document was
+committed. Deviations, if any, are appended under "Deviations" (dated)
+and affected results are labelled. Signals, folds, costs and the gate
+may not be changed after seeing results.
+
+**Scope:** research experiment only. No trading authority, no
+promotion, no orders, no ML model of any kind. **No promotion
+regardless of outcome** — even a gate pass earns only forward
+(post-2025) paper evaluation under a new preregistration.
+
+## 1. Prior evidence motivating this study
+
+- #262 built universe v1: 105 present-day tickers, 2010-01-04–2025-12-31,
+  **HIGH survivorship bias, 0 delisted, not point-in-time membership**
+  (carried into §7). Provider stays outside git in
+  `artifacts/qlib-universe/`; committed manifest
+  `docs/evidence/qlib-universe-manifest.json` carries SHA-256 hashes.
+- #263 (corrected Qlib experiment, viewed 2016–2025): no strategy
+  passed its gate; momentum-252 baseline pooled IC +0.0070, compounded
+  net +880.37% vs buy-and-hold EW +621.21% (NR-2026-12-10-05). The
+  simple-baseline question — do textbook factor signals carry
+  cross-sectional IC on this universe under identical accounting —
+  was not answered signal-by-signal per fold.
+- This run restricts evaluation to **2016–2022 development folds
+  only**. **2023–2025 is declared CONSUMED/VIEWED** (used by #242,
+  #259, #263, #264) and is not evaluated here. The untouched holdout
+  is **post-2025**, for which no data exists yet; no holdout claim is
+  made anywhere in this experiment.
+
+## 2. Data (verified before use, read-only, fail-closed)
+
+- Provider: `artifacts/qlib-universe/qlib_provider` (105 instruments,
+  calendar 4,024 trading days 2010-01-04–2025-12-31), produced by the
+  #262 builder `scripts/build_qlib_universe.py` on this branch's base.
+- **Manifest verification (fail-closed):** the runner re-verifies
+  every provider file's SHA-256 against the committed manifest
+  (`docs/evidence/qlib-universe-manifest.json` at the base commit)
+  before reading any price. Any missing file or hash mismatch stops
+  the run with no results (a rebuild whose data differs from the
+  committed manifest is a finding to report, not silently proceed on).
+- Price basis (manifest `provider_price_basis`): open/high/low =
+  Yahoo chart OHLC × dividend adj_factor (chart already
+  split-adjusted), close = total-return `close_adj`, vwap = close_adj.
+  Signals use provider **close** (total-return adjusted); execution
+  and realised returns use provider **open** — adjustment-coherent,
+  exactly as #263.
+- No paid data purchases, no new sources. If the builder must be
+  re-run to recreate the (gitignored) provider, that is a rebuild of
+  the identical manifest dataset, not a new data route; hashes decide.
+
+## 3. Signals (simple, defensible, no tuning — fixed here)
+
+Signal date *t* = last trading day of each ISO week in the provider
+calendar (the #263 `signal_dates` rule). All inputs are closes/opens
+dated ≤ *t*; nothing dated after *t* enters a score.
+
+| Signal | Score at *t* (higher = held) | Eligibility |
+|---|---|---|
+| (a) `mom12_1` | `close[t−21] / close[t−252] − 1` (12-1 momentum, recent month skipped) | finite closes at *t−21* and *t−252* |
+| (b) `rev21` | `−(close[t] / close[t−21] − 1)` (21d short-term reversal) | finite closes at *t* and *t−21* |
+| (c) `mom63` | `close[t] / close[t−63] − 1` (63d momentum) | finite closes at *t* and *t−63* |
+| (d) `lowvol60` | `−vol60[t]`, where vol60 = std(ddof=1) of daily close returns over the trailing 60 trading days ending at *t* (inverse-volatility rank) | ≥55 daily returns in window (#263 `trailing_vol` rule) |
+
+Common eligibility at *t*: finite score **and** finite provider opens
+at both the execution date and the interval-end date (§4). No
+eligibility rule uses future data.
+
+## 4. Execution, label, accounting (identical to corrected #263)
+
+- **Execution:** decision at signal close *t*; **execution at the next
+  trading day's open**; holding interval runs open-to-open to the next
+  rebalance's execution open (≈5 trading days, weekly rebalance).
+- **Label / realised return:** `open[next_exec] / open[exec] − 1` —
+  the horizon-consistent 5-day executable return. Rank IC is the
+  Spearman correlation of score at *t* vs this realised return over
+  eligible names at that signal.
+- **Intervals** whose end-demanded open falls after 2022-12-31 are
+  dropped (registered in advance; keeps evaluation strictly inside
+  2016–2022).
+- **Portfolio per signal:** Top-20 eligible names by score descending
+  (ties by symbol ascending, #263 `topk_weights`), **equal-weight**
+  (1/20 each; fewer if fewer eligible, flat if none).
+- **Costs:** flat **5 bps per unit traded per asset** on `|Δweight|`
+  at each execution, charged multiplicatively `(1−cost)·(1+gross)` —
+  the #263 convention, unchanged.
+- **Accounting:** compounded returns everywhere; day *i* =
+  [open_i, open_{i+1}) with weights/cost applied at open_i before that
+  day's return (the #263 D1-fixed convention). Daily marks
+  open-to-open; missing opens forward-filled within a symbol's listed
+  span only (never before first / after last listed bar).
+
+## 5. Folds and baselines
+
+- **Development folds:** yearly test folds Y ∈ {2016, …, 2022} (7
+  folds), expanding-history by construction: no parameter is fit on
+  any fold (scores are closed-form trailing formulas read at *t*
+  only), so there is nothing to train/validate/purge; lookback data
+  before each test year is history, never evaluation. An interval
+  belongs to the fold of its signal year.
+- **Per-fold accounting:** each fold is accounted as a stand-alone
+  segment from flat at the fold's first execution open to the fold's
+  last interval-end open (entry cost from flat charged), for the
+  signal portfolios and both baselines identically.
+- **Baselines (same folds, same segment accounting):**
+  - **EW-universe buy-and-hold:** static equal weight over
+    instruments with a finite open at the fold's first execution and
+    at the fold's last interval-end (#263 rule), entry cost 5 bps;
+    exit cost reported as a memo line only.
+  - **SPY buy-and-hold:** 100% SPY over the same segment if its opens
+    at both segment ends are finite (entry cost 5 bps; exit memo).
+- **Pooled:** one continuous accounting run over all 2016–2022
+  intervals (no fold resets) for each signal and baseline; pooled IC
+  is the mean of all weekly ICs 2016–2022.
+
+## 6. Metrics and gate (registered before running)
+
+Per signal, per fold: mean weekly rank IC; Top20 equal-weight
+compounded net %; EW-universe and SPY buy-and-hold compounded net %
+(same fold); one-way turnover (Σ ½|Δw| incl. entry from flat) and
+total cost in bps. Pooled per signal: mean rank IC, ICIR
+(mean / std(ddof=1) of weekly ICs), compounded net %, turnover, cost
+bps, plus both baselines pooled.
+
+**Gate (per signal, applied exactly as registered): PASS iff pooled
+rank IC ≥ 0.02 AND fold-segment compounded net beats the EW-universe
+buy-and-hold net in a majority of folds (≥4 of 7).** SPY is reported
+as a secondary reference and is not part of the gate. Anything else
+is **REJECTED FOR PROMOTION in this scope** (and, if all four signals
+reject, recorded in the negative-results log). Even a gate pass is
+dev-fold evidence on a survivorship-biased, viewed universe only —
+never promotion, never an untouched-test claim.
+
+## 7. Data-quality section (reported with results, not used to edit)
+
+- Coverage per ticker and per year from the provider itself: bars per
+  ticker within its listed span vs provider-calendar days in span,
+  missing-bar counts, and per-year eligible-name counts at signals.
+- Survivorship statement carried from #262 unchanged: 105
+  present-day tickers (incl. SPY/QQQ/TLT/GLD), **0 delisted**,
+  constituents selected with hindsight, **HIGH residual bias** for
+  long-horizon levels; only relative comparisons on identical
+  eligibility/execution are interpretable. 2023–2025 remains
+  CONSUMED/VIEWED; untouched holdout = post-2025 (no data yet).
+
+## 8. Budget and stopping criteria
+
+- One deterministic run; no hyperparameter search, no extra signals,
+  no fold/window edits after results. Runner reads provider `.bin`
+  series directly (numpy only; imports the #263 accounting helpers —
+  no Qlib model fitting exists in this experiment).
+- Fail-closed stops before any metric: manifest hash mismatch;
+  <100 instruments in provider; SPY absent from provider.
+- Any bug found after a first run is a logged deviation; affected
+  results are rerun under a new dated heading, never overwritten
+  silently (the #263 D1 precedent).
+
+## Deviations
+
+None at registration.
