@@ -63,7 +63,33 @@ window run. Chronos-2-small 107.43 vs 107.83 bps (n=1 window) → INCONCLUSIVE,
 not a pass. Scope: synthetic single-window evidence; no promotion claimed
 by the source PR and none granted here.
 
-## NR-2026-12-10-03 — No-key free sources carry no delisted daily bars (2026-12-10)
+## NR-2026-12-10-03 — I7 Qlib 2-asset daily top-1 strategy (audit 2026-12-10)
+
+Source: PR #242 spike (`scripts/run_i7_qlib_benchmark.py`), audited in
+`docs/plans/i7-qlib-audit-2026-12-10.md`. Scope is the *strategy* only
+(Alpha158 + LightGBM daily top-1 on SPY/TLT, 2023–2025 VIEWED window);
+the Qlib framework integration itself passes as an engineering spike
+and is **not** rejected by this entry.
+
+Corrected like-for-like accounting on the recorded predictions:
+compounded net +1841.30 bps vs SPY buy-and-hold +8767.23 bps (net of
+entry+exit +8752.22); lag-1-close execution +1550.01; next-open
+open-to-open +3727.16 — all variants lose to SPY buy-and-hold.
+Arithmetic-sum strategy totals in the original record (+2063.63 net)
+were compared against a compounded buy-and-hold; correction widens
+the gap. Rank IC 350+/320−/80 tie days (mean +0.040 is a tie artefact,
+hit-rate 46.67%); 2-asset `CSZScoreNorm` collapses labels to ±0.707107;
+model early-stops at iteration 1 (valid L2 worsens thereafter);
+turnover/cost arithmetic reconciles exactly (505 units = 1 + 2×252
+switches, 2272.00 bps) but consumes 52% of arithmetic gross.
+
+**REJECTED FOR PROMOTION** in the tested scope. Reopen trigger: wide
+universe (dozens of names), preregistered compounded accounting with
+next-open-or-later execution and horizon-purged walk-forward splits,
+and a fresh forward (post-2025) holdout under a new preregistration.
+The viewed 2023–2025 window cannot reopen this candidate.
+
+## NR-2026-12-10-04 — No-key free sources carry no delisted daily bars (2026-12-10)
 
 REJECTED FOR PROMOTION as a survivorship mitigation: building delisted coverage
 into the I7 universe v1 from legally accessible no-key sources. Evidence

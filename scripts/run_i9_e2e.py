@@ -47,13 +47,22 @@ the composition glue, no parallel implementations):
 8. Registry/outcome -- hypothesis -> factor -> experiment -> validation
    stored in ``ResearchRegistry`` with every upstream id in metrics and
    lineage; retrievable via the existing record chain.
+9. Synthetic ACCEPTED scenario (stage 4, clearly labeled fixture, NOT
+   market data) -- a synthetic series whose candidate ACCEPTS through
+   the same scoring/gate/sizing/execution/reconciliation/registry
+   production code, driving real Nautilus fills; plus an in-process
+   interruption fault leg (kill after sizing, before submit; state
+   file persisted; resume verifies state and executes exactly once).
 
 Honest gaps (see roadmap I9 presentation): all three joins are now
 production code (``pit_features_packet_source``,
 ``solve_if_replay_accepted``, ``sized_targets_from_weights`` +
 ``TargetPortfolioBuilder``).  The council text sources beyond the SEC
 packet entry remain the I2 frozen packet (FunctionModel, no live LLM);
-the DSL series and BTC bars may be labeled fixtures; the Hermes Phase 8
+the DSL series and BTC bars may be labeled fixtures; the accepted
+scenario is a labeled synthetic fixture (its candidate is constructed
+directly, not builder-emitted); the fault leg is an in-process
+simulated interruption, not an OS process kill; the Hermes Phase 8
 gate is admitted with LOCAL_TEST fixture evidence (same pattern as I6
 tests), and no venue or PAPER admission is claimed.
 
@@ -364,6 +373,100 @@ def _make_order(*, oid: UUID, run_key: str, side: str, qty: Decimal, price: Deci
     return order.model_copy(update={"artifact_id": oid})
 
 
+class SimulatedInterruptError(RuntimeError):
+    """Raised by the accepted-scenario fault leg after sizing, before submit."""
+
+
+def _hit_rate(source: str, closes: tuple[Decimal, ...], opens: tuple[Decimal, ...]) -> tuple[float, int, int]:
+    """Score a DSL candidate's sign vs next-bar delta (shared replay code)."""
+    series = {"close": closes, "open": opens}
+    values = dsl.evaluate(dsl.parse(source), series).values
+    correct = total = 0
+    for i in range(len(values) - 1):
+        nxt = closes[i + 1] - opens[i + 1]
+        if values[i] == 0 or nxt == 0:
+            continue
+        total += 1
+        correct += int((values[i] > 0) == (nxt > 0))
+    return (correct / total if total else 0.0, correct, total)
+
+
+def _run_execution(work_dir: Path, *, window, planned, orders: dict[UUID, Order],
+                   run_key: str) -> dict:
+    """RiskKernel-gated Nautilus run + OMS/ledger recording + reconciliation.
+
+    Shared by the real-data scenario and the synthetic accepted scenario.
+    Re-presenting the first fill after recording must not change cash
+    (duplicate-fill idempotency, as in the I1 demo).
+    """
+    ledgers = SqliteLedgers(work_dir / "ledgers.sqlite3")
+    oms = OrderManager(ledgers, PaperVenueAdapter())
+    policy = RiskPolicy(policy_version="risk-v1",
+                        effective_at=window[0]["_close_dt"] - timedelta(days=1),
+                        hard_limits=(RiskLimit(name="max_order_notional", limit=MAX_ORDER_NOTIONAL, unit="USD"),),
+                        approved_by="i9-integrated-demonstration")
+    gate: dict[UUID, bool] = {}
+    gate_reasons: dict[UUID, str] = {}
+
+    def risk_gate(order_id: UUID, prior_close: Decimal, ts) -> bool:
+        order = orders[order_id]
+        check = RiskKernel(KillSwitch()).check_order(
+            order=order, account=AccountState(cash=STARTING_CASH, as_of=ts),
+            market=RiskMarketState(marks={INSTRUMENT_ID: prior_close}), policy=policy)
+        gate[order_id] = check.approved
+        gate_reasons[order_id] = ";".join(check.reasons)
+        if check.approved:
+            oms.create(order)
+            oms.approve_risk(order.artifact_id, RiskDecision(
+                target_portfolio_id=_uid(run_key, "target"), risk_policy_id=policy.artifact_id,
+                outcome=RiskOutcome.APPROVED,
+                authoritative_state_hash=check.authoritative_state_hash or ""), order_check=check)
+        return check.approved
+
+    result = run_nautilus_backtest(window, planned_orders=planned, risk_gate=risk_gate,
+                                   starting_cash_usdt=STARTING_CASH)
+    account_ledger = AccountLedger(ledgers, AccountState(cash=STARTING_CASH, as_of=window[0]["_close_dt"]))
+    for oid in result.risk_rejected_order_ids:
+        oms.create(orders[oid])
+        oms.transition(oid, OrderState.REJECTED)
+    contract_fill_ids: list[str] = []
+    contract_fills: dict[str, tuple] = {}
+    for fill in result.fills:
+        oid = UUID(fill.client_order_id)
+        oms.transition(oid, OrderState.ROUTED)
+        oms.transition(oid, OrderState.ACKNOWLEDGED)
+        contract_fill = fill.to_contract_fill(order_id=oid)
+        contract_fill_ids.append(str(contract_fill.artifact_id))
+        contract_fills[fill.venue_fill_id] = (contract_fill, fill.side)
+        oms.record_fill(contract_fill, fill.side)
+        account_ledger.apply_fill(contract_fill, fill.side, INSTRUMENT_ID)
+    duplicate_fill_cash_unchanged = True
+    if result.fills:
+        first_fill, first_side = contract_fills[result.fills[0].venue_fill_id]
+        cash_before_dup = account_ledger.account.cash
+        account_ledger.apply_fill(first_fill, first_side, INSTRUMENT_ID)
+        oms.record_fill(first_fill, first_side)
+        duplicate_fill_cash_unchanged = account_ledger.account.cash == cash_before_dup
+    for oid in orders:
+        if oid in oms.orders and oms.orders[oid].state in {OrderState.FILLED, OrderState.REJECTED}:
+            oms.reconcile(oid)
+    expected_cash = expected_cash_after_fills(STARTING_CASH, result.fills)
+    assert result.final_cash_usdt == expected_cash
+    local_snap = account_ledger.account.snapshot()
+    reconciliation = ReconciliationService(ledgers).run(
+        account=account_ledger.account, orders=oms, account_ledger=account_ledger,
+        venue_snapshot=VenueAccountSnapshot(
+            as_of=window[-1]["_close_dt"] + timedelta(days=1),
+            cash=result.final_cash_usdt or Decimal("0"),
+            positions={INSTRUMENT_ID: result.final_base_asset or Decimal("0")},
+        ),
+    )
+    return {"result": result, "gate": gate, "gate_reasons": gate_reasons,
+            "contract_fill_ids": contract_fill_ids, "expected_cash": expected_cash,
+            "local_snap": local_snap, "reconciliation": reconciliation,
+            "duplicate_fill_cash_unchanged": duplicate_fill_cash_unchanged}
+
+
 # ------------------------------------------------------------------- run
 def run_i9(work_dir: Path, *, sec_dir: Path | None = None, btc_dir: Path | None = None) -> dict:
     started = time.perf_counter()
@@ -403,18 +506,9 @@ def run_i9(work_dir: Path, *, sec_dir: Path | None = None, btc_dir: Path | None 
     resolved = resolve_asof_facts(sec["facts"], sec["as_of"])
     closes = tuple(Decimal(str(f.val)) for f in resolved)
     opens = (closes[0],) + closes[:-1]
-    series = {"close": closes, "open": opens}
 
     def _hit(source: str) -> tuple[float, int, int]:
-        values = dsl.evaluate(dsl.parse(source), series).values
-        correct = total = 0
-        for i in range(len(values) - 1):
-            nxt = closes[i + 1] - opens[i + 1]
-            if values[i] == 0 or nxt == 0:
-                continue
-            total += 1
-            correct += int((values[i] > 0) == (nxt > 0))
-        return (correct / total if total else 0.0, correct, total)
+        return _hit_rate(source, closes, opens)
 
     # 4a. Hermes builder (merged #250): MethodPacket derived from the
     # SEC-pit features -> ONE sandboxed DSL candidate (Phase 8 gate,
@@ -525,61 +619,16 @@ def run_i9(work_dir: Path, *, sec_dir: Path | None = None, btc_dir: Path | None 
             qty=planned_main[0].quantity, price=_prior_close(10),
             ts=window[9]["_close_dt"], instrument=instrument)
 
-    ledgers = SqliteLedgers(work_dir / "ledgers.sqlite3")
-    oms = OrderManager(ledgers, PaperVenueAdapter())
-    policy = RiskPolicy(policy_version="risk-v1",
-                        effective_at=window[0]["_close_dt"] - timedelta(days=1),
-                        hard_limits=(RiskLimit(name="max_order_notional", limit=MAX_ORDER_NOTIONAL, unit="USD"),),
-                        approved_by="i9-integrated-demonstration")
-    gate: dict[UUID, bool] = {}
-    gate_reasons: dict[UUID, str] = {}
-
-    def risk_gate(order_id: UUID, prior_close: Decimal, ts) -> bool:
-        order = orders[order_id]
-        check = RiskKernel(KillSwitch()).check_order(
-            order=order, account=AccountState(cash=STARTING_CASH, as_of=ts),
-            market=RiskMarketState(marks={INSTRUMENT_ID: prior_close}), policy=policy)
-        gate[order_id] = check.approved
-        gate_reasons[order_id] = ";".join(check.reasons)
-        if check.approved:
-            oms.create(order)
-            oms.approve_risk(order.artifact_id, RiskDecision(
-                target_portfolio_id=_uid(run_key, "target"), risk_policy_id=policy.artifact_id,
-                outcome=RiskOutcome.APPROVED,
-                authoritative_state_hash=check.authoritative_state_hash or ""), order_check=check)
-        return check.approved
-
-    result = run_nautilus_backtest(window, planned_orders=planned, risk_gate=risk_gate,
-                                   starting_cash_usdt=STARTING_CASH)
-    account_ledger = AccountLedger(ledgers, AccountState(cash=STARTING_CASH, as_of=window[0]["_close_dt"]))
-    for oid in result.risk_rejected_order_ids:
-        oms.create(orders[oid])
-        oms.transition(oid, OrderState.REJECTED)
-    contract_fill_ids = []
-    for fill in result.fills:
-        oid = UUID(fill.client_order_id)
-        oms.transition(oid, OrderState.ROUTED)
-        oms.transition(oid, OrderState.ACKNOWLEDGED)
-        contract_fill = fill.to_contract_fill(order_id=oid)
-        contract_fill_ids.append(str(contract_fill.artifact_id))
-        oms.record_fill(contract_fill, fill.side)
-        account_ledger.apply_fill(contract_fill, fill.side, INSTRUMENT_ID)
-    for oid in orders:
-        if oid in oms.orders and oms.orders[oid].state in {OrderState.FILLED, OrderState.REJECTED}:
-            oms.reconcile(oid)
-
-    # 7. Reconciliation against independent engine-final projection
-    expected_cash = expected_cash_after_fills(STARTING_CASH, result.fills)
-    assert result.final_cash_usdt == expected_cash
-    local_snap = account_ledger.account.snapshot()
-    reconciliation = ReconciliationService(ledgers).run(
-        account=account_ledger.account, orders=oms, account_ledger=account_ledger,
-        venue_snapshot=VenueAccountSnapshot(
-            as_of=window[-1]["_close_dt"] + timedelta(days=1),
-            cash=result.final_cash_usdt or Decimal("0"),
-            positions={INSTRUMENT_ID: result.final_base_asset or Decimal("0")},
-        ),
-    )
+    exec_out = _run_execution(work_dir, window=window, planned=planned,
+                              orders=orders, run_key=run_key)
+    result = exec_out["result"]
+    gate = exec_out["gate"]
+    gate_reasons = exec_out["gate_reasons"]
+    contract_fill_ids = exec_out["contract_fill_ids"]
+    expected_cash = exec_out["expected_cash"]
+    local_snap = exec_out["local_snap"]
+    reconciliation = exec_out["reconciliation"]
+    duplicate_fill_cash_unchanged = exec_out["duplicate_fill_cash_unchanged"]
 
     # 8. Registry outcome record linking every stage
     token = f"i9e2e-{run_key[:12]}"
@@ -661,6 +710,12 @@ def run_i9(work_dir: Path, *, sec_dir: Path | None = None, btc_dir: Path | None 
         record_type="validation")
     registry.link(exp_id, val_id, "experiment_validated_by")
 
+    # 9. Synthetic ACCEPTED scenario through the same production joins
+    # (clearly labeled fixture; the real-data scenario above no-trades).
+    accepted_scenario = run_accepted_scenario(
+        work_dir / "accepted-scenario", proposal=proposal, btc_dir=btc_dir,
+        registry=registry, main_run_key=run_key)
+
     def _ver(pkg: str) -> str:
         try:
             return str(importlib.metadata.version(pkg))
@@ -725,6 +780,7 @@ def run_i9(work_dir: Path, *, sec_dir: Path | None = None, btc_dir: Path | None 
                        "side": f.side, "quantity": str(f.quantity), "price": str(f.price),
                        "fee": str(f.fee)} for f in result.fills],
             "contract_fill_ids": contract_fill_ids,
+            "duplicate_fill_cash_unchanged": duplicate_fill_cash_unchanged,
             "final_cash_usdt": str(result.final_cash_usdt), "expected_cash_usdt": str(expected_cash),
             "ledger_cash_usdt": str(local_snap.cash),
             "final_base_asset": str(result.final_base_asset),
@@ -738,6 +794,7 @@ def run_i9(work_dir: Path, *, sec_dir: Path | None = None, btc_dir: Path | None 
         "registry": {"hypothesis_id": str(hyp_id), "factor_id": str(factor_id),
                      "experiment_id": str(exp_id), "validation_id": str(val_id),
                      "validation_approved": approved, "token": token},
+        "accepted_scenario": accepted_scenario,
         "versions": {"cvxpy": _ver("cvxpy"), "nautilus_trader": result.nautilus_version,
                      "pydantic_ai": _ver("pydantic-ai"), "sf-hamilton": _ver("sf-hamilton")},
         "resources": {"elapsed_s": round(time.perf_counter() - started, 3),
@@ -746,12 +803,224 @@ def run_i9(work_dir: Path, *, sec_dir: Path | None = None, btc_dir: Path | None 
             "council non-SEC sources remain I2 frozen packet; FunctionModel, no live LLM",
             "Hermes Phase 8 gate admitted with LOCAL_TEST fixture evidence; CI-safe 1536MiB sandbox policy (not production POLICY)",
             "Nautilus venue is simulated exchange on labeled BTC bars; no venue/paper admission",
-            "no 5-8h owner session, fault/restart injection, or dashboard sequence (I9 tests 1-8 otherwise unproven)",
+            "accepted scenario is a labeled synthetic fixture (candidate constructed directly, not builder-emitted)",
+            "fault leg is an in-process simulated interruption after sizing (not an OS process kill); no 5-8h owner session or dashboard sequence (I9 tests 1-8 otherwise unproven)",
         ],
     }
     (work_dir / "manifest.json").write_text(json.dumps(manifest, sort_keys=True, indent=2))
     return manifest
 
+
+_ACCEPTED_CLOSES = (100, 102, 101, 103, 102, 104, 103, 105, 104, 106)
+
+
+def run_accepted_scenario(
+    work_dir: Path,
+    *,
+    proposal,
+    btc_dir: Path | None = None,
+    registry: ResearchRegistry | None = None,
+    main_run_key: str | None = None,
+    interrupt_after_sizing: bool = False,
+) -> dict:
+    """Synthetic ACCEPTED-candidate path through the same production joins.
+
+    Clearly labeled synthetic scenario (NOT market data): an alternating
+    close series where the negate-delta candidate wins the shared replay
+    scoring, then flows gate -> optimizer -> sizing -> RiskKernel ->
+    Nautilus fills -> reconciliation -> (optional) registry.  With
+    ``interrupt_after_sizing`` it persists its state file and raises
+    ``SimulatedInterruptError`` before any ledger exists (fault leg);
+    a later call with the same workdir verifies the persisted state
+    matches the recomputed deterministic ids and resumes execution
+    exactly once (in-process simulated crash, not an OS process kill).
+    """
+    work_dir.mkdir(parents=True, exist_ok=True)
+    scenario_key = _sha256(f"i9-accepted-scenario-v1:{main_run_key or 'standalone'}".encode())
+    closes = tuple(Decimal(v) for v in _ACCEPTED_CLOSES)
+    opens = (closes[0],) + closes[:-1]
+    candidate_source = json.dumps(expected_dsl(MethodPacket(
+        method_id="i9-accepted-synthetic", transform="negate_delta")),  # type: ignore[arg-type]
+        separators=(",", ":"))
+    baseline_source = json.dumps(expected_dsl(MethodPacket(
+        method_id="i9-accepted-baseline", transform="delta")),  # type: ignore[arg-type]
+        separators=(",", ":"))
+    cand_rate, cand_correct, cand_total = _hit_rate(candidate_source, closes, opens)
+    base_rate, _, _ = _hit_rate(baseline_source, closes, opens)
+    dsl_hash = dsl.canonical_hash(dsl.parse(candidate_source))
+    if not (cand_rate >= 0.6 and cand_rate > base_rate):
+        raise RuntimeError(
+            f"synthetic accepted fixture no longer accepts: rate={cand_rate} baseline={base_rate}")
+    problem = build_optimizer_problem(
+        ticker="SYNTHETIC", features={"momentum_3": 0.05, "rolling_volatility_3": 0.02},
+        snapshot_id=f"i9-accepted:{scenario_key[:12]}:{dsl_hash}",
+        as_of=datetime(2026, 12, 1, tzinfo=UTC))
+    gated = solve_if_replay_accepted(
+        problem, enabled=True, replay_approved=True, replay_hash=dsl_hash)
+    assert gated.invoked and gated.candidate is not None
+    candidate = gated.candidate
+    assert not recheck_candidate(candidate, problem)
+    window, bars_hash, bars_label = _btc_window(work_dir, btc_dir)
+    instrument = InstrumentIdentity(canonical_id=INSTRUMENT_ID, asset_class=AssetClass.CRYPTO,
+                                   venue="approved-venue", venue_symbol="BTCUSDT",
+                                   base_asset="BTC", quote_asset="USDT")
+
+    def _prior(trigger: int) -> Decimal:
+        return Decimal(str(window[trigger - 1]["adj_close"])).quantize(Decimal("0.01"))
+
+    builder = TargetPortfolioBuilder()
+    targets = sized_targets_from_weights(
+        weights={instrument: Decimal(str(candidate.weights[0]))}, equity=STARTING_CASH,
+        marks={INSTRUMENT_ID: _prior(10)},
+        cost_bps=builder.fee_bps + builder.spread_bps + builder.impact_bps)
+    built = builder.build(
+        snapshot=Snapshot(as_of=window[9]["_close_dt"], purpose="i9-accepted-scenario"),
+        account=AccountState(cash=STARTING_CASH, as_of=window[9]["_close_dt"]),
+        targets=targets, marks={INSTRUMENT_ID: _prior(10)},
+        constraints=PortfolioConstraints(max_position_notional=MAX_ORDER_NOTIONAL,
+                                         max_gross_notional=MAX_ORDER_NOTIONAL),
+        construction_method="i9-accepted-scenario-v1", risk_constraints_version="risk-v1")
+    sized_quantity = built.positions[0].target_quantity
+    main_oid = _uid(scenario_key, "order:main")
+    probe_oid = _uid(scenario_key, "order:risk-reject-probe")
+    planned_main = planned_orders_for(
+        proposal=proposal, quantity=sized_quantity, main_order_id=main_oid)
+    if not planned_main:
+        raise RuntimeError(
+            "accepted scenario requires a LONG, non-abstained proposal and a "
+            f"positive sized quantity (got quantity={sized_quantity})")
+    probe_price = _prior(20)
+    probe_qty = ((MAX_ORDER_NOTIONAL * 3) / probe_price).quantize(
+        Decimal("0.0001"), rounding=ROUND_DOWN)
+    planned_probe = PlannedNativeOrder(advisor_order_id=probe_oid, side="buy",
+                                       quantity=probe_qty, trigger_bar_index=20)
+    state = {
+        "scenario_key": scenario_key, "dsl_hash": dsl_hash,
+        "optimizer_input_hash": candidate.input_hash,
+        "sized_quantity": str(sized_quantity),
+        "main_order_id": str(main_oid), "probe_order_id": str(probe_oid),
+        "label": "SYNTHETIC_ACCEPTED_CANDIDATE_SCENARIO_NOT_MARKET_DATA",
+    }
+    state_path = work_dir / "accepted-state.json"
+    resumed_from_state = state_path.exists()
+    if resumed_from_state:
+        prior_state = json.loads(state_path.read_text())
+        if prior_state != state:
+            raise RuntimeError(
+                f"accepted scenario state mismatch on resume: {prior_state} != {state}")
+    else:
+        state_path.write_text(json.dumps(state, sort_keys=True, indent=2))
+    if interrupt_after_sizing:
+        raise SimulatedInterruptError(
+            "simulated interruption after sizing, before submit; state persisted")
+    orders = {
+        main_oid: _make_order(oid=main_oid, run_key=scenario_key, side="buy",
+                              qty=planned_main[0].quantity, price=_prior(10),
+                              ts=window[9]["_close_dt"], instrument=instrument),
+        probe_oid: _make_order(oid=probe_oid, run_key=scenario_key, side="buy",
+                               qty=probe_qty, price=probe_price,
+                               ts=window[19]["_close_dt"], instrument=instrument),
+    }
+    exec_out = _run_execution(work_dir, window=window,
+                              planned=(*planned_main, planned_probe),
+                              orders=orders, run_key=scenario_key)
+    result = exec_out["result"]
+    reconciliation = exec_out["reconciliation"]
+    reg_ids: dict[str, str] | None = None
+    if registry is not None:
+        fixed = datetime(2026, 12, 1, tzinfo=UTC)
+        hyp_id = _uid(scenario_key, "hypothesis")
+        factor_id = _uid(scenario_key, "factor")
+        exp_id = _uid(scenario_key, "experiment")
+        val_id = _uid(scenario_key, "validation")
+        registry.store(HypothesisCard(
+            artifact_id=hyp_id, created_at=fixed,
+            economic_rationale="i9-accepted-scenario: synthetic labeled fixture, "
+                               "NOT market data; mean-reversion candidate accepted by replay.",
+            universe="SYNTHETIC-ACCEPTED-SCENARIO", horizon="1bar-fixture-replay",
+            point_in_time_inputs=("synthetic_close", "synthetic_open"),
+            baseline="delta (momentum) opposite transform",
+            preregistered_plan="candidate hit-rate >= 0.6 and beats opposite baseline on synthetic fixture",
+            failure_modes=("fixture is not market data", "no trading authority"),
+            owner="i9-accepted-scenario", expires_at=datetime(2027, 6, 1, tzinfo=UTC)),
+            record_type="hypothesis")
+        registry.store(CandidateFactorArtifact(
+            artifact_id=factor_id, created_at=fixed, dsl_ast_hash=dsl_hash,
+            dsl_source=candidate_source,
+            lineage=(f"scenario:{scenario_key}", f"proposal:{proposal.artifact_id}",
+                     "label:synthetic-accepted-candidate-not-market-data"),
+            feature_versions=("synthetic-accepted-i9-v1",), lookbacks=(1,),
+            universe="SYNTHETIC-ACCEPTED-SCENARIO", hypothesis_card_id=hyp_id,
+            status=ArtifactStatus.PROPOSED), record_type="factor")
+        registry.link(hyp_id, factor_id, "hypothesis_proposes_factor")
+        registry.store(ExperimentArtifact(
+            artifact_id=exp_id, created_at=fixed, candidate_id=factor_id,
+            code_hash=_sha256(Path(__file__).read_bytes()),
+            data_snapshot_hash=scenario_key,
+            environment_hash=_sha256(f"i9-accepted:{result.nautilus_version}".encode()),
+            windows=("synthetic-fixture-all-bars", "btc-60bar-window"), trial_count=1,
+            status=ArtifactStatus.VALIDATED,
+            metrics={
+                "label": "SYNTHETIC_ACCEPTED_CANDIDATE_SCENARIO_NOT_MARKET_DATA",
+                "dsl_hash": dsl_hash, "dsl_approved": "True",
+                "candidate_hit_rate": f"{cand_rate:.4f}",
+                "baseline_hit_rate": f"{base_rate:.4f}",
+                "optimizer_input_hash": candidate.input_hash,
+                "optimizer_invoked": "True",
+                "sized_quantity": str(sized_quantity),
+                "main_order_id": str(main_oid), "probe_order_id": str(probe_oid),
+                "venue_fill_ids": ",".join(f.venue_fill_id for f in result.fills),
+                "reconciliation_id": str(reconciliation.artifact_id),
+                "trading_authority": "none",
+            }), record_type="experiment")
+        registry.link(factor_id, exp_id, "factor_tested_by_experiment")
+        registry.store(ValidationReport(
+            artifact_id=val_id, created_at=fixed, experiment_id=exp_id,
+            leakage_check="synthetic fixture only; scoring is next-bar-only",
+            temporal_validation="sign scored vs next bar only",
+            multiple_testing="one synthetic candidate + opposite baseline, both retained",
+            independent_replay=f"optimizer recheck=[]; reconciliation={reconciliation.reconciled}",
+            stability="deterministic ids from scenario key",
+            portfolio_incrementality="production sizing join; no trading authority",
+            approved=bool(reconciliation.reconciled
+                          and exec_out["gate"].get(main_oid) is True
+                          and exec_out["gate"].get(probe_oid) is False),
+            rationale="i9-accepted-scenario: synthetic accepted path through production joins"),
+            record_type="validation")
+        registry.link(exp_id, val_id, "experiment_validated_by")
+        reg_ids = {"hypothesis_id": str(hyp_id), "factor_id": str(factor_id),
+                   "experiment_id": str(exp_id), "validation_id": str(val_id)}
+    return {
+        "label": "SYNTHETIC_ACCEPTED_CANDIDATE_SCENARIO_NOT_MARKET_DATA",
+        "scenario_key": scenario_key, "bars_label": bars_label, "bars_hash": bars_hash,
+        "dsl_hash": dsl_hash, "approved": True,
+        "candidate_hit_rate": round(cand_rate, 4), "baseline_hit_rate": round(base_rate, 4),
+        "correct": cand_correct, "predictions": cand_total,
+        "optimizer": {"invoked": True, "input_hash": candidate.input_hash,
+                      "problem_hash": problem_hash(problem),
+                      "weights": list(candidate.weights),
+                      "sized_quantity": str(sized_quantity),
+                      "target_portfolio_id": str(built.artifact_id)},
+        "state_file_sha256": _sha256(state_path.read_bytes()),
+        "resumed_from_state": resumed_from_state,
+        "execution": {
+            "planned_order_ids": [str(p) for p in result.planned_order_ids],
+            "submitted_client_order_ids": list(result.submitted_client_order_ids),
+            "risk_rejected_order_ids": [str(p) for p in result.risk_rejected_order_ids],
+            "gate": {str(k): v for k, v in exec_out["gate"].items()},
+            "fills": [{"venue_fill_id": f.venue_fill_id, "client_order_id": f.client_order_id,
+                       "side": f.side, "quantity": str(f.quantity), "price": str(f.price),
+                       "fee": str(f.fee)} for f in result.fills],
+            "contract_fill_ids": exec_out["contract_fill_ids"],
+            "duplicate_fill_cash_unchanged": exec_out["duplicate_fill_cash_unchanged"],
+            "final_cash_usdt": str(result.final_cash_usdt),
+            "expected_cash_usdt": str(exec_out["expected_cash"]),
+        },
+        "reconciliation": {"id": str(reconciliation.artifact_id),
+                           "reconciled": reconciliation.reconciled,
+                           "discrepancies": list(reconciliation.discrepancies)},
+        "registry": reg_ids,
+    }
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)

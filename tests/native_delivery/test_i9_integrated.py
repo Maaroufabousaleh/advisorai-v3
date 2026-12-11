@@ -171,6 +171,34 @@ def test_i9_end_to_end_traceable_ids(manifest) -> None:
     assert registry.get(UUID(reg["validation_id"])).approved is expected_approved
     assert exp.metrics["dsl_approved"] == str(m["dsl"]["approved"])
 
+    # Stage 4: synthetic ACCEPTED scenario drives the same production
+    # joins all the way to a Nautilus fill (labeled fixture, not data).
+    acc = m["accepted_scenario"]
+    assert acc["label"] == "SYNTHETIC_ACCEPTED_CANDIDATE_SCENARIO_NOT_MARKET_DATA"
+    assert acc["approved"] is True
+    assert acc["candidate_hit_rate"] >= 0.6 > acc["baseline_hit_rate"]
+    assert acc["optimizer"]["invoked"] is True and acc["optimizer"]["input_hash"]
+    assert acc["resumed_from_state"] is False
+    aex = acc["execution"]
+    assert len(aex["planned_order_ids"]) == 2
+    amain, aprobe = aex["planned_order_ids"]
+    assert aex["gate"][amain] is True and aex["gate"][aprobe] is False
+    assert aex["submitted_client_order_ids"] == [amain]
+    assert aex["risk_rejected_order_ids"] == [aprobe]
+    assert [f["client_order_id"] for f in aex["fills"]] == [amain]
+    assert aex["fills"][0]["venue_fill_id"].startswith("nautilus:")
+    assert Decimal(aex["fills"][0]["fee"]) > 0
+    assert Decimal(aex["final_cash_usdt"]) == Decimal(aex["expected_cash_usdt"])
+    assert aex["duplicate_fill_cash_unchanged"] is True
+    assert acc["reconciliation"]["reconciled"] is True
+    assert acc["reconciliation"]["discrepancies"] == []
+    aexp = registry.get(UUID(acc["registry"]["experiment_id"]))
+    assert aexp.metrics["label"] == acc["label"]
+    assert aexp.metrics["optimizer_input_hash"] == acc["optimizer"]["input_hash"]
+    assert aexp.metrics["dsl_hash"] == acc["dsl_hash"]
+    assert aexp.metrics["main_order_id"] == amain
+    assert registry.get(UUID(acc["registry"]["validation_id"])).approved is True
+
 
 def test_i9_abstention_plans_zero_orders(manifest, demo) -> None:
     m, _work = manifest
@@ -398,3 +426,32 @@ def test_i9_sizing_cost_aware_full_investment_and_quantum_increment() -> None:
         marks=marks, quantity_quantum=Decimal("0.05"), cost_bps=Decimal("0"))
     assert sized[instrument] == Decimal("0.5")
     assert sized[instrument] % Decimal("0.05") == 0
+
+
+def test_i9_accepted_scenario_interrupt_resume_no_duplicates(demo, tmp_path) -> None:
+    """Fault leg: kill after sizing (state persisted, nothing submitted),
+    restart verifies persisted state and executes exactly once."""
+    from datetime import UTC, datetime, timedelta
+
+    from advisorai.decision import DecisionProposal, DecisionStance
+
+    proposal = DecisionProposal(
+        mission_id=UUID(int=11), snapshot_id=UUID(int=12), model_artifact_id=UUID(int=13),
+        stance=DecisionStance.LONG, calibrated_confidence=Decimal("0.6"),
+        uncertainty=Decimal("0.3"), horizon="1bar",
+        evidence_ids=(UUID(int=99),),
+        expires_at=datetime.now(UTC) + timedelta(hours=1), abstained=False,
+    )
+    work = tmp_path / "acc"
+    with pytest.raises(demo.SimulatedInterruptError):
+        demo.run_accepted_scenario(work, proposal=proposal, interrupt_after_sizing=True)
+    assert (work / "accepted-state.json").exists()
+    assert not (work / "ledgers.sqlite3").exists()  # killed before any submit
+    result = demo.run_accepted_scenario(work, proposal=proposal)
+    assert result["resumed_from_state"] is True
+    ex = result["execution"]
+    assert len(ex["planned_order_ids"]) == 2
+    assert ex["submitted_client_order_ids"] == [ex["planned_order_ids"][0]]
+    assert [f["client_order_id"] for f in ex["fills"]] == [ex["planned_order_ids"][0]]
+    assert ex["duplicate_fill_cash_unchanged"] is True
+    assert result["reconciliation"]["reconciled"] is True
