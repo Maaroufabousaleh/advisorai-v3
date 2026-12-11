@@ -25,6 +25,7 @@ from run_i2_smoke import USER_PROMPT, run_smoke  # noqa: E402
 from advisorai.integrations.llm import GatewayTransportError  # noqa: E402
 from advisorai.ports import (  # noqa: E402
     GatewayDataClass,
+    GatewayInvocationMode,
     GatewayRequest,
     GatewayResponse,
 )
@@ -106,6 +107,11 @@ def test_i2_smoke_runs_one_synthetic_specialist_call_through_fake_gateway(tmp_pa
     assert len(adapter.requests) == 1
     request = adapter.requests[0]
     assert request.data_class is GatewayDataClass.PUBLIC
+    # Attempt-3 shape pin: no strict json_schema response_format is sent in
+    # TOOL_OPTIONAL/text mode; JSON-as-text is validated downstream.
+    assert request.invocation_mode is GatewayInvocationMode.TOOL_OPTIONAL
+    assert request.route.schema_mode == "text"
+    assert [tool.name for tool in request.tools] == ["lookup_source"]
     assert request.generation_budget.maximum_attempts == 1
     assert request.generation_budget.timeout_seconds <= 120
     assert request.provider_options["provider"]["allow_fallbacks"] is False  # type: ignore[index]

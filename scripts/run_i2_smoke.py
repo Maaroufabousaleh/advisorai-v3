@@ -38,11 +38,13 @@ from advisorai.integrations.llm import GatewayTransportError
 from advisorai.ports import (
     DecisionImpact,
     GatewayDataClass,
+    GatewayInvocationMode,
     GatewayMessage,
     GatewayOutputKind,
     GatewayRequest,
     GatewayResponse,
     GatewayRoute,
+    GatewayTool,
     GenerationBudget,
 )
 
@@ -103,13 +105,13 @@ def build_route(settings: SecretSettings) -> GatewayRoute:
             provider=settings.llm_model,
             model=settings.llm_model,
             gateway="openrouter",
-            schema_mode="typed_json",
+            schema_mode="text",
         )
     return GatewayRoute(
         provider=settings.llm_provider,
         model=settings.llm_model,
         gateway="direct",
-        schema_mode="typed_json",
+        schema_mode="text",
     )
 
 
@@ -163,6 +165,26 @@ class _OneCallGatewayModel:
             messages=_gateway_messages(messages)
             or (GatewayMessage(role="user", content=USER_PROMPT),),
             prompt_version=PROMPT_VERSION,
+            # Attempt 3 shape: text mode sends no strict json_schema
+            # response_format; the JSON object in the text reply is parsed
+            # by the adapter and validated as SpecialistOutput by the Agent.
+            invocation_mode=GatewayInvocationMode.TOOL_OPTIONAL,
+            # GatewayRequest requires a reviewed tool for TOOL_OPTIONAL;
+            # this synthetic lookup is declared only, never executed here.
+            # A provider tool call instead of JSON text fails honestly below.
+            tools=(
+                GatewayTool(
+                    name="lookup_source",
+                    input_schema_version="v1",
+                    output_schema_version="v1",
+                    input_schema={
+                        "type": "object",
+                        "properties": {"source_id": {"type": "string"}},
+                        "required": ["source_id"],
+                        "additionalProperties": False,
+                    },
+                ),
+            ),
             data_class=GatewayDataClass.PUBLIC,
             decision_impact=DecisionImpact.NON_CRITICAL,
             output_kind=GatewayOutputKind.GENERIC,

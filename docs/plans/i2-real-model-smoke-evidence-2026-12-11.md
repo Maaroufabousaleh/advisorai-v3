@@ -90,6 +90,71 @@ parse stage, so the route authenticated).
   attempt needs fresh authorization and should change the response-format
   shape (e.g. text mode with Agent-side JSON extraction), not just caps.
 
+## Attempt 3 (FINAL, authorized shape change, 2026-12-11) — deadline, STOP
+
+Attempts 1–2 above are preserved verbatim. Attempt 3 changed call **shape
+only** (same bounds/caps, `max_output_tokens=1024` retained): route
+`schema_mode="text"`, invocation `TOOL_OPTIONAL` (the only existing mode in
+which `OpenAICompatibleGatewayAdapter._build_payload` omits the strict
+`json_schema` `response_format`), prompt asks for a JSON object as text,
+and the script extracts it honestly — adapter typed parse, then `Agent`
+validation against `SpecialistOutput` (validation failure would have been
+recorded as a failure, not coerced). Because `GatewayRequest` validation
+requires a reviewed tool for tool invocation modes, the council's synthetic
+`lookup_source` tool was declared at the gateway layer only (never executed;
+a provider tool-call reply would have failed honestly in extraction).
+Offline tests before dispatch: 4 passed (including shape pins:
+`TOOL_OPTIONAL`, `schema_mode="text"`, tools exactly `["lookup_source"]`).
+
+- Recorded at `2026-12-11T15:51:22Z`: status `failed` (exit 1, typed),
+  `GatewayTransportError` / `deadline_exhausted`, HTTP status none recorded,
+  model calls / network attempts 1 / 1, requested gateway `openrouter`,
+  elapsed 101309 ms (90s generation budget consumed; within the 120s
+  overall bound), no model id / tokens / cost recorded.
+- Removing the strict `response_format` therefore changed the failure mode
+  (`blank_content` → `deadline_exhausted`) but produced no usable content
+  either. Per authorization: **STOP — no attempt 4.**
+
+### Precise adapter-shape blocker (follow-up code change needed, in `src/`)
+
+The vocabulary in `src/advisorai/ports.py` + `src/advisorai/integrations/llm.py`
+has no honest plain-text generation mode:
+
+1. `GatewayInvocationMode` offers only `STRUCTURED_OUTPUT` (sends strict
+   `response_format` json_schema and requires typed-JSON parse in
+   `_parse_success`), `TOOL_OPTIONAL`, and `TOOL_REQUIRED`. `GatewayRequest`
+   validation rejects tool modes with zero tools ("tool invocation modes
+   require at least one reviewed tool"), which is what forced the declared
+   `lookup_source` tool above.
+2. `_parse_success` treats blank `message.content` as `blank_content` and
+   never records `finish_reason` or reasoning-token usage in
+   `failure_metadata`, so attempts 1–3 cannot distinguish "reasoning
+   consumed the cap" from "endpoint returned empty content for this shape"
+   from sanitized evidence alone. `[INFERENCE]` (elapsed 2.4s → 7.9s → >90s
+   across shapes suggests the endpoint generates for a long time before any
+   content is emitted — consistent with a reasoning model — but this is not
+   proven by the recorded fields.)
+
+A follow-up (reviewed `src/` change, not a smoke-script tweak) needs one of:
+
+- **Add a true text invocation mode**: a `TEXT` mode in `GatewayInvocationMode`
+  whose payload omits `response_format` *and* whose parse returns raw content
+  without requiring typed JSON or a declared tool; structured extraction then
+  happens honestly at the caller (`SpecialistOutput` validation), exactly as
+  attempt 3 simulated through the tool-mode workaround.
+- **Or add a RouteProfile capability** (e.g. `supports_structured_output=False`
+  on an admitted reasoning endpoint) that omits `response_format` while
+  keeping structured-output semantics downstream.
+
+Either way, first record sanitized `finish_reason` + reasoning/content token
+counts on failure paths in the adapter (metadata only, no content) so the
+next authorized attempt can distinguish cap exhaustion from empty content
+before spending its single call. Until then, this route cannot complete a
+real specialist call within a 90s/US$0.10 budget through the existing
+adapter shapes — that, not credentials (route authenticated and reached
+response stage in attempts 1–2; attempt 3 dispatched and consumed the full
+generation budget), is the blocker.
+
 ## Tests (offline, no network in CI)
 
 `tests/native_delivery/test_i2_smoke.py` (4 tests): one-call synthetic
