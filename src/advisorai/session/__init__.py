@@ -1,5 +1,6 @@
 """Owner-operated session lifecycle: start, checkpoint, stop, and recovery."""
 
+from .clock import RealSessionClock, SessionClock, VirtualSessionClock
 from .records import (
     DataGapRecord,
     DataGapResolutionRecord,
@@ -24,6 +25,9 @@ from .supervisor import (
 
 __all__ = [
     "DataGapRecord",
+    "RealSessionClock",
+    "SessionClock",
+    "VirtualSessionClock",
     "DataGapResolutionRecord",
     "PITSnapshotVerification",
     "RecoveryMode",

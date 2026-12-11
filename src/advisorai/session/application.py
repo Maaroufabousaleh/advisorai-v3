@@ -7,7 +7,6 @@ import json
 import os
 import tempfile
 import threading
-import time
 from collections.abc import Callable, Mapping
 from copy import deepcopy
 from dataclasses import dataclass
@@ -53,6 +52,7 @@ from advisorai.learning import PaperDecisionRecord, PaperLearningLoop, PaperOutc
 from advisorai.ledger import LedgerEvent, LedgerNamespace, SqliteLedgers
 from advisorai.runtime import PaperRuntime, PaperRuntimeConfig
 
+from .clock import RealSessionClock, SessionClock, VirtualSessionClock
 from .records import (
     DataGapRecord,
     DataGapResolutionRecord,
@@ -358,6 +358,7 @@ class PaperOwnerApplication:
         stop_requested: threading.Event | None = None,
         adapters: OwnerApplicationAdapters | None = None,
         venue_profile: str = "local-simulator",
+        clock: SessionClock | None = None,
     ) -> None:
         if venue_profile not in {
             "local-simulator",
@@ -365,6 +366,13 @@ class PaperOwnerApplication:
             "coinbase_exchange_sandbox",
         }:
             raise ValueError(f"unknown owner venue profile {venue_profile!r}")
+        if clock is not None and clock.is_virtual:
+            if not config.accelerated_clock:
+                raise ValueError("virtual session clock requires the accelerated cadence")
+            if config.max_runtime_seconds is None:
+                raise ValueError("virtual session clock requires a bounded runtime deadline")
+        self.clock = clock or RealSessionClock()
+        self._initial_cutoff_cached: datetime | None = None
         self.venue_profile = venue_profile
         self.ledgers = ledgers
         self.state_dir = state_dir
@@ -549,8 +557,10 @@ class PaperOwnerApplication:
 
     def _wait_and_stop(self, session_id: UUID) -> int:
         requested_outcome = SessionOutcome.CLEAN
+        # Deadline reads the injected clock: monotonic wall time for the
+        # real clock, virtual elapsed seconds for a VirtualSessionClock.
         deadline = (
-            time.monotonic() + self.config.max_runtime_seconds
+            self.clock.monotonic() + self.config.max_runtime_seconds
             if self.config.max_runtime_seconds is not None
             else None
         )
@@ -560,7 +570,7 @@ class PaperOwnerApplication:
                 requested_outcome = request
                 self.stop_requested.set()
                 break
-            if deadline is not None and time.monotonic() >= deadline:
+            if deadline is not None and self.clock.monotonic() >= deadline:
                 print("stop_reason=runtime_deadline_reached", flush=True)
                 self.stop_requested.set()
                 break
@@ -615,9 +625,18 @@ class PaperOwnerApplication:
         return 0 if end.outcome is SessionOutcome.CLEAN else 2
 
     def _scheduler(self) -> None:
+        started_monotonic = self.clock.monotonic()
         try:
             while not self.stop_requested.is_set():
                 cutoff = self._next_cutoff()
+                if (
+                    self.config.max_runtime_seconds is not None
+                    and self.clock.monotonic() - started_monotonic
+                    >= self.config.max_runtime_seconds
+                ):
+                    print("stop_reason=runtime_deadline_reached", flush=True)
+                    self.stop_requested.set()
+                    break
                 if self._last_cutoff is None or cutoff > self._last_cutoff:
                     snapshot = self.adapters.data.snapshot_at(cutoff)
                     cycle = self.runtime.run_once(cutoff)
@@ -630,6 +649,16 @@ class PaperOwnerApplication:
                     if cycle.snapshot_id not in {None, snapshot.artifact_id}:
                         raise RuntimeError(
                             "data adapter returned inconsistent snapshots for one paper cutoff"
+                        )
+                    # Supervision loop: reconcile account/orders against the
+                    # venue every cycle, including abstain cycles where
+                    # ``run_once`` skips its routed-order reconciliation. A
+                    # mismatch halts the session fail-closed (UNCLEAN stop).
+                    reconciliation = self.runtime.reconcile_once()
+                    if not reconciliation.reconciled:
+                        raise RuntimeError(
+                            "paper cycle reconciliation failed at "
+                            f"{cutoff.isoformat()}: {reconciliation.discrepancies}"
                         )
                     marks = {self.adapters.data.watermark_key: watermark}
                     self.supervisor.record_watermark(
@@ -653,7 +682,7 @@ class PaperOwnerApplication:
                         pending_work=("paper_scheduler_active",),
                     )
                     self._last_cutoff = cutoff
-                if self.stop_requested.wait(self.config.interval_seconds):
+                if self.clock.wait(self.stop_requested, self.config.interval_seconds):
                     break
         except BaseException as exc:
             self._scheduler_error = exc
@@ -1000,18 +1029,35 @@ class PaperOwnerApplication:
         )
 
     def _initial_cutoff(self) -> datetime:
+        if self._initial_cutoff_cached is not None:
+            return self._initial_cutoff_cached
         watermark = self._checkpoint_cutoff()
         if watermark is not None:
-            return watermark
-        current = datetime.now(UTC)
-        return current.replace(minute=0, second=0, microsecond=0) - timedelta(hours=1)
+            cutoff = watermark
+        elif self.clock.is_virtual:
+            cutoff = self.clock.utcnow()
+        else:
+            current = self.clock.utcnow()
+            cutoff = current.replace(minute=0, second=0, microsecond=0) - timedelta(hours=1)
+        self._initial_cutoff_cached = cutoff
+        return cutoff
+
+    def _next_cutoff_virtual(self) -> datetime:
+        if isinstance(self.clock, VirtualSessionClock):
+            if self._last_cutoff is not None:
+                self.clock.advance()
+                return self._last_cutoff + self.clock.step
+            return self._initial_cutoff()
+        raise AssertionError("virtual cadence requires a VirtualSessionClock")
 
     def _next_cutoff(self) -> datetime:
+        if isinstance(self.clock, VirtualSessionClock):
+            return self._next_cutoff_virtual()
         if self.config.accelerated_clock:
             if self._last_cutoff is not None:
                 return self._last_cutoff + timedelta(hours=1)
             return self._initial_cutoff()
-        current = datetime.now(UTC)
+        current = self.clock.utcnow()
         cutoff = current.replace(minute=0, second=0, microsecond=0) - timedelta(hours=1)
         if self._last_cutoff is not None:
             cutoff = max(cutoff, self._last_cutoff + timedelta(hours=1))
