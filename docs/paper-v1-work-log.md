@@ -655,3 +655,23 @@ Credentials and raw private data never enter this log.
 - Dashboard traces (#271/#272): read-only session-traces endpoint + panel
   (honest empty state) and opt-in TraceStore writer from session cycles;
   default off, ledger remains authoritative. PAPER-V1 still 6/10 NOT READY.
+
+## 2026-12-11 — Operational turn: owner packet, baselines, TimesFM, I2 smoke (#275–#280)
+
+- Consolidated owner packet (#275): one shared ModelGateway serves
+  PydanticAI/Hermes/RD-Agent/TradingAgents; existing keys SET by name
+  (ADVISORAI_LLM_API_KEY, OPENROUTER_API_KEY) — no new accounts needed.
+  BEA key compromised -> rotation mandatory; everything else $0/free-first.
+- TimesFM3 measured (#277): MAE 110.61 bps vs naive 107.83 (same #240
+  window) — worse than naive, REJECTED FOR PROMOTION (NR-09). 1.32 GB
+  download-once into shared cache; NC license recorded, research scope.
+- Simple baselines (#276): preregistered mom/reversal/lowvol on 2016-2022
+  dev folds — ALL FAIL gate (best mom12-1 IC +0.0179 < 0.02, NR-10).
+  2023-2025 untouched (consumed). Vendor adjclose same-day revisions found.
+- I2 real-model smoke (#278/#280): 5 bounded attempts via configured
+  route — adapter shape defects found+fixed (gateway TEXT mode #279);
+  attempt 5 SUCCEEDED: one real specialist call ($0.00 free route,
+  validated SpecialistOutput, finish_reason=stop). Council run next;
+  attempts preserved verbatim in evidence doc.
+- Host sandbox (#270) merged: bwrap backend, JSON transport. PAPER-V1
+  still 6/10 NOT READY; P06 arm remains owner action (packet #275 §2).

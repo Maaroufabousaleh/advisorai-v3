@@ -155,6 +155,85 @@ adapter shapes — that, not credentials (route authenticated and reached
 response stage in attempts 1–2; attempt 3 dispatched and consumed the full
 generation budget), is the blocker.
 
+## Attempt 4 (authorized TEXT mode, 2026-12-11) — typed 429 failure, STOP
+
+Attempts 1–3 above are preserved verbatim. Attempt 4 used the true TEXT
+invocation mode merged in PR #279 (`GatewayInvocationMode.TEXT`: no
+synthetic tool declaration, no `response_format`) — the follow-up the
+attempt-3 blocker section above required. Same bounds otherwise: ONE
+`data_verifier` call, `retries=0`, synthetic PUBLIC `venue-tape` packet,
+`max_output_tokens=1024`, US$0.10 expected/billed caps, 90s generation
+timeout in a 120s overall bound, env-gated
+(`ADVISORAI_RUN_NETWORK_SMOKE=1`), credentials via `CredentialResolver`
+`DIRECT_LLM` scope only (names only, zero secret values recorded). The
+script parses the JSON-as-text reply and validates it as
+`SpecialistOutput` honestly in-script (no coercion); sanitized
+`finish_reason`/`reasoning_tokens` are recorded from the gateway
+response on success and from `failure_metadata` on typed failure.
+Offline tests before dispatch: 5 passed (fake TEXT-adapter success with
+`finish_reason`/`reasoning_tokens`, typed failure carrying the new
+metadata, malformed/wrong-shape JSON-as-text failing honestly,
+fail-closed with no key, env gate).
+
+- Recorded at `2026-12-11T16:14:55Z`: status `failed` (exit 1, typed),
+  `GatewayTransportError` / `http_429`, HTTP status 429, model calls /
+  network attempts 1 / 1, requested gateway `openrouter`, elapsed
+  481 ms (120s overall bound not exceeded), no model id / tokens / cost
+  recorded, and **no `finish_reason`/`reasoning_tokens` supplied** (the
+  429 was raised before response parsing, so the new #279 metadata had
+  nothing to record).
+- Diagnostic progress vs attempts 1–3: the failure is no longer a
+  response-shape failure (`blank_content` / `deadline_exhausted`); the
+  TEXT-mode request reached the provider and returned a typed 429 in
+  481 ms. `[INFERENCE]` The remaining blocker for this route is now
+  provider-side rate-limit/admission behaviour, not the adapter's
+  response-format shape or credentials (the route dispatched and was
+  answered). No retry was made: per authorization, **STOP after attempt
+  4 regardless of outcome.**
+- This is **not** one successful real specialist call and not an I2/I2.1
+  PASS; the multi-role council remains pending. Roadmap I2 stays
+  **IN PROGRESS** pending one successful credentialed live call with
+  real token/cost recorded.
+
+## Attempt 5 (authorized FINAL backoff retry, 2026-12-11) — ONE real specialist call achieved
+
+Attempts 1–4 above are preserved verbatim. Attempt 5 was authorized as
+the FINAL attempt: byte-identical TEXT-mode script to attempt 4 (no
+script/model changes; sha256 of `scripts/run_i2_smoke.py` at dispatch
+recorded in the run log), ONE call after a ≥10-minute backoff from
+attempt 4 (attempt 4 recorded 16:14:55Z; attempt 5 dispatched after a
+490s sleep, recorded 16:25:37Z), same bounds (ONE `data_verifier` call,
+`retries=0`, synthetic PUBLIC packet, US$0.10 caps, 90s/120s, env-gated,
+`DIRECT_LLM` scope only, zero secret values). Hypothesis under test:
+attempt 4's 429 was transient provider free-tier admission, curable by
+backoff alone.
+
+- Recorded at `2026-12-11T16:25:37Z`: status `passed` (exit 0), model
+  calls / network attempts 1 / 1, elapsed 6896 ms (gateway latency
+  6497 ms; 120s overall bound not exceeded), requested gateway
+  `openrouter`, actual gateway `openrouter`, actual provider `Nvidia`,
+  actual model `nvidia/nemotron-3.5-super-vl-20261015:free`,
+  `finish_reason="stop"`, `reasoning_tokens=640`, input tokens 165,
+  output tokens 747, estimated/billed cost US$0.00, endpoint selected,
+  provider request id recorded in the script output JSON (sanitized
+  metadata only; no secret values, no base URL).
+- Typed `SpecialistOutput` validated in-script and by the `Agent`:
+  stance `support`, source_family `venue_market_data`, origin
+  `approved-venue`, uncertainty 0.1, dissent `[]`, unresolved `false`
+  (claim text is the model's synthetic-tape sentence, recorded in the
+  run output; not reproduced as evidence of anything beyond the call).
+- **Label exactly: ONE real specialist call achieved.** This is still
+  not a multi-role council run and not an I2/I2.1 PASS — the council
+  (≥3 roles, retained dissent/abstention through the full path) remains
+  pending. Roadmap I2 stays **IN PROGRESS** on that basis; the missing
+  live-call piece for I2.1's single-call criterion is now satisfied at
+  smoke scope only.
+- Had attempt 5 returned 429 again, the blocker would have been
+  recorded as provider free-tier admission with a paid-cap option as the
+  owner's lever; that branch did not occur. No further attempt is
+  authorized or needed at smoke scope. No trading authority exercised;
+  no orders, OMS, or RiskKernel state touched.
+
 ## Tests (offline, no network in CI)
 
 `tests/native_delivery/test_i2_smoke.py` (4 tests): one-call synthetic
