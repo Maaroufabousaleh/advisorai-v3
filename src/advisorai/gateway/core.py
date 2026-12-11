@@ -68,6 +68,24 @@ def _ledger_safe_metadata(value: object) -> object:
     return str(type(value).__name__)
 
 
+def _safe_token(value: object) -> str | None:
+    """Sanitize a short routing token (finish/fallback reason) for records."""
+
+    if not isinstance(value, str):
+        return None
+    normalized = value.strip().lower()
+    if not normalized:
+        return None
+    if len(normalized) > 64 or any(not (char.isalnum() or char in "_-") for char in normalized):
+        return "other"
+    return normalized
+
+
+def _metadata_token(metadata: Mapping[str, object], key: str) -> str | None:
+    value = metadata.get(key) if isinstance(metadata, Mapping) else None
+    return value if isinstance(value, str) else None
+
+
 @dataclass(frozen=True, slots=True)
 class GatewayAttempt:
     adapter: str
@@ -79,6 +97,8 @@ class GatewayAttempt:
     attempt_number: int = 0
     provider_attempt_number: int = 1
     failure_metadata: Mapping[str, object] = field(default_factory=dict)
+    finish_reason: str | None = None
+    fallback_reason: str | None = None
 
 
 class GatewayCallRecord(BaseModel):
@@ -158,6 +178,7 @@ class GatewayCallRecord(BaseModel):
     routing_metadata: dict[str, object] = Field(default_factory=dict)
     failure_metadata: dict[str, object] = Field(default_factory=dict)
     provider_attempt_number: int = Field(default=1, ge=1)
+    fallback_reason: str | None = None
 
     @field_validator("request_hash")
     @classmethod
@@ -198,6 +219,7 @@ class GatewayCallRecord(BaseModel):
         "observed_provider_name",
         "top_level_response_model",
         "finish_reason",
+        "fallback_reason",
         "resolved_model",
         "resolved_endpoint_model",
         "endpoint_selector_proof",
@@ -296,7 +318,15 @@ class GatewayRecorder:
             output_tokens=response.output_tokens if response is not None else 0,
             estimated_cost_usd=response.estimated_cost_usd if response is not None else 0,
             provider_request_id=response.provider_request_id if response is not None else None,
-            finish_reason=response.finish_reason if response is not None else None,
+            finish_reason=_safe_token(
+                attempt.finish_reason
+                or (response.finish_reason if response is not None else None)
+                or _metadata_token(attempt.failure_metadata, "finish_reason")
+            ),
+            fallback_reason=_safe_token(
+                attempt.fallback_reason
+                or _metadata_token(attempt.failure_metadata, "fallback_reason")
+            ),
             reasoning_tokens=response.reasoning_tokens if response is not None else None,
             error_class=(attempt.error.split(":", 1)[0] if attempt.error else None),
             prompt_hash=request.prompt_hash(),

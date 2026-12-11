@@ -41,6 +41,7 @@ from advisorai.ports import (
 )
 
 from .core import GatewayAttempt, GatewayFailure, GatewayRecorder
+from .free_route import FreeFirstGatewayAdapter
 
 
 class GatewayPolicyError(PermissionError):
@@ -836,6 +837,8 @@ class RouteProfile:
     provider_policy: ProviderRoutePolicy
     terms: ProviderTerms
     fallback_profile_ids: tuple[str, ...] = ()
+    preference: Literal["default", "free_first"] = "default"
+    free_fallback_models: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
         if not self.profile_id.strip():
@@ -849,6 +852,25 @@ class RouteProfile:
             raise ValueError("private profiles require private terms")
         if len(self.fallback_profile_ids) != len(set(self.fallback_profile_ids)):
             raise ValueError("route profile fallback IDs must be unique")
+        if len(self.free_fallback_models) != len(set(self.free_fallback_models)) or any(
+            not model.strip() for model in self.free_fallback_models
+        ):
+            raise ValueError("route profile free fallback models must be unique and non-blank")
+        if self.preference == "free_first":
+            if self.route_tier is not RouteTier.CONTRIBUTOR_PUBLIC:
+                raise ValueError("free_first profiles are public contributor routes only")
+            if not isinstance(self.adapter, FreeFirstGatewayAdapter):
+                raise ValueError("free_first profiles require a FreeFirstGatewayAdapter")
+            if not (self.free_fallback_models or self.adapter.candidate_models):
+                raise ValueError("free_first profiles require a non-empty free model chain")
+            if self.fallback_profile_ids:
+                raise ValueError("free_first profiles cannot declare profile fallbacks")
+            if self.provider_policy.endpoint_admission is not None:
+                raise ValueError("free_first profiles cannot use pinned endpoint admission")
+            if self.provider_policy.actual_identity_mode != "dynamic":
+                raise ValueError("free_first profiles require dynamic provider identity")
+            if not self.provider_policy.allow_fallbacks:
+                raise ValueError("free_first profiles must make fallback behavior explicit")
 
     @property
     def route(self) -> GatewayRoute | None:
@@ -1083,6 +1105,8 @@ class PolicyGateway:
                         else None,
                         "provider_policy": profile.provider_policy.policy_hash(),
                         "fallbacks": profile.fallback_profile_ids,
+                        "preference": profile.preference,
+                        "free_fallback_models": profile.free_fallback_models,
                     }
                     for profile in self.profiles
                 ],
@@ -1358,29 +1382,54 @@ class PolicyGateway:
             except GatewayPolicyError as exc:
                 failures.append(f"{profile.profile_id}:tool_policy:{exc}")
                 continue
+            effective_adapter = profile.adapter
+            if profile.preference == "free_first" and profile.free_fallback_models:
+                with_chain = getattr(profile.adapter, "with_candidate_chain", None)
+                if with_chain is None:
+                    failures.append(f"{profile.profile_id}:free_fallback_chain_unsupported")
+                    continue
+                effective_adapter = with_chain(profile.free_fallback_models)
             attempt_request = self._align_route(
                 request,
-                profile.adapter,
+                effective_adapter,
                 provider_policy=profile.provider_policy,
             )
             started = perf_counter_ns()
             try:
-                response = GatewayResponse.model_validate(profile.adapter.complete(attempt_request))
+                response = GatewayResponse.model_validate(
+                    effective_adapter.complete(attempt_request)
+                )
                 if response.request_id != request.request_id:
                     raise GatewayFailure("policy gateway received a response for another request")
                 if response.route.gateway != attempt_request.route.gateway:
                     raise GatewayFailure("provider returned an unpinned gateway route")
+                validation_request = attempt_request
+                validation_pinned_route = attempt_request.route
+                if profile.preference == "free_first":
+                    # Rotation across verified-free models is the admitted
+                    # behavior of this preference; validate against the
+                    # actual dispatched route, never the template model.
+                    validation_pinned_route = attempt_request.route.model_copy(
+                        update={
+                            "provider": response.route.provider,
+                            "model": response.route.model,
+                            "endpoint_variant": response.route.endpoint_variant,
+                        }
+                    )
+                    validation_request = attempt_request.model_copy(
+                        update={"route": validation_pinned_route}
+                    )
                 profile.provider_policy.validate_response(
                     response,
-                    pinned_route=attempt_request.route,
-                    request=attempt_request,
+                    pinned_route=validation_pinned_route,
+                    request=validation_request,
                 )
                 self._validate_response(
                     response,
                     GatewayTier.CONTRIBUTOR
                     if profile.route_tier is RouteTier.CONTRIBUTOR_PUBLIC
                     else GatewayTier.PRIVATE,
-                    attempt_request,
+                    validation_request,
                     provider_policy=profile.provider_policy,
                 )
                 elapsed = max(0, (perf_counter_ns() - started) // 1_000_000)
@@ -1477,9 +1526,13 @@ class PolicyGateway:
                         attempt_number=attempt_number,
                         failure_metadata=getattr(exc, "failure_metadata", None),
                     )
-                if getattr(exc, "no_cross_provider_fallback", False) or (
-                    profile.provider_policy.endpoint_admission is not None
-                    and profile.route_tier is not RouteTier.CONTRIBUTOR_PUBLIC
+                if (
+                    profile.preference == "free_first"
+                    or getattr(exc, "no_cross_provider_fallback", False)
+                    or (
+                        profile.provider_policy.endpoint_admission is not None
+                        and profile.route_tier is not RouteTier.CONTRIBUTOR_PUBLIC
+                    )
                 ):
                     break
         if self.config.abstain_on_provider_failure:
@@ -1539,6 +1592,9 @@ class PolicyGateway:
         if self.recorder is None:
             return
         route = response.route if response is not None else request.route
+        routing_fallback = (
+            response.routing_metadata.get("fallback_reason") if response is not None else None
+        )
         attempt = GatewayAttempt(
             adapter=getattr(profile.adapter, "name", type(profile.adapter).__name__),
             route=route,
@@ -1549,6 +1605,8 @@ class PolicyGateway:
             attempt_number=attempt_number,
             provider_attempt_number=provider_attempt_number,
             failure_metadata=dict(failure_metadata or {}),
+            finish_reason=response.finish_reason if response is not None else None,
+            fallback_reason=routing_fallback if isinstance(routing_fallback, str) else None,
         )
         self.recorder.record(attempt)
         self.recorder.record_call(request, attempt, response)
