@@ -24,6 +24,8 @@ pytest.importorskip("pydantic_ai")
 
 import run_i2_council as council_script  # noqa: E402
 from run_i2_council import (  # noqa: E402
+    FREE_FIRST_CHAIN,
+    FREE_FIRST_MAX_OUTPUT_TOKENS,
     FREE_FIRST_PINNED_MODEL,
     MAX_TOTAL_COST_USD,
     run_council,
@@ -268,13 +270,30 @@ def test_free_first_mode_pins_muse_first_with_zero_budgets(tmp_path, monkeypatch
     assert payload["mode"] == "free_first"
     assert payload["free_first_pinned_model"] == FREE_FIRST_PINNED_MODEL
     assert captured["pinned_model"] == "meta/muse-ember-1.1:free"
-    assert captured["candidate_models"][0] == "meta/muse-ember-1.1:free"
+    # Qual-matrix chain (#291), exact order: muse L1, super-vl L2, then the
+    # explicit ultra and router L3 ids. No liquid, no router_model slot.
+    expected_chain = (
+        "meta/muse-ember-1.1:free",
+        "nvidia/nemotron-3.5-super-vl:free",
+        "nvidia/nemotron-3-ultra-550b-a55b:free",
+        "openrouter/free",
+    )
+    assert tuple(FREE_FIRST_CHAIN) == expected_chain
+    assert tuple(captured["candidate_models"]) == expected_chain
+    assert payload["free_first_candidate_models"] == list(expected_chain)
+    assert "router_model" not in captured
+    assert str(captured["daily_budget_path"]).endswith(
+        "artifacts/i2-council-free-budget.json"
+    )
     assert captured["overall_deadline_seconds"] == 1800.0
     assert waits == []  # gateway owns spacing in free mode
+    assert FREE_FIRST_MAX_OUTPUT_TOKENS == 4096
+    assert payload["free_first_max_output_tokens"] == 4096
     for request in adapter.requests:
         assert request.invocation_mode is GatewayInvocationMode.TEXT
         assert request.generation_budget.max_billed_cost_usd == 0.0
         assert request.generation_budget.max_expected_cost_usd == 0.0
+        assert request.generation_budget.max_output_tokens == 4096
     assert payload["graph"]["gate_passed"] is True
     assert _SECRET not in json.dumps(payload, default=str)
 

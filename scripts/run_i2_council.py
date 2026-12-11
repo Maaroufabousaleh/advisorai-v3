@@ -68,7 +68,6 @@ from advisorai.agents.pydantic_council import (
 from advisorai.config import CredentialResolver, CredentialScope, SecretSettings, load_env_file
 from advisorai.contracts import AgentRun, Evidence, Snapshot
 from advisorai.decision import DecisionModelInput, DecisionStance, ReferenceDecisionAdapter
-from advisorai.gateway.free_route import DEFAULT_FREE_FALLBACK_MODELS
 from advisorai.integrations.factories import build_direct_gateway, build_free_first_gateway
 from advisorai.integrations.llm import GatewayTransportError
 from advisorai.ports import (
@@ -91,7 +90,28 @@ MIN_SPACING_SECONDS = 20.0
 MAX_TOTAL_COST_USD = 0.10
 PER_CALL_MAX_OUTPUT_TOKENS = 1024
 FREE_FIRST_PINNED_MODEL = "meta/muse-ember-1.1:free"
+# Qualification-matrix chain (#291): L1 muse pinned first, L2 super-vl
+# second (proven on all three qual tasks), then the explicit L3 ultra
+# and router ids. The router id stays in candidate_models (last), NOT
+# the gateway router_model slot, which schedules immediately after the
+# pinned model and would demote super-vl to third.
+FREE_FIRST_CHAIN: tuple[str, ...] = (
+    "meta/muse-ember-1.1:free",
+    "nvidia/nemotron-3.5-super-vl:free",
+    "nvidia/nemotron-3-ultra-550b-a55b:free",
+    "openrouter/free",
+)
+# Reasoning headroom for free-first mode: at 1024 the pinned muse model
+# consumed the whole cap on reasoning tokens and returned blank content
+# (qual T2, council attempt 3). The merged gateway fix rotates on
+# blank/length; 4096 stops hitting that cap in the first place.
+FREE_FIRST_MAX_OUTPUT_TOKENS = 4096
 FREE_FIRST_WALL_BUDGET_SECONDS = 1800.0
+# File-backed daily request budget (gateway default 200/day) pinned to the
+# worktree artifacts dir (gitignored) so the counter is writable/persistent.
+FREE_FIRST_DAILY_BUDGET_PATH = (
+    Path(__file__).resolve().parents[1] / "artifacts" / "i2-council-free-budget.json"
+)
 _MODEL_TOKEN = re.compile(r"^[A-Za-z0-9_.:/-]{1,128}$")
 
 _CREDENTIAL_REFS = ("ADVISORAI_LLM_API_KEY",)
@@ -142,12 +162,13 @@ class _PricedResponseRejectedError(RuntimeError):
 def build_free_first_adapter(
     settings: SecretSettings, route: GatewayRoute, *, overall_deadline_seconds: float
 ) -> Any:
-    """Bind the merged free-first gateway with muse-ember pinned FIRST."""
+    """Bind the free-first gateway: qual-matrix chain, muse pinned FIRST."""
     return build_free_first_gateway(
         settings,
         route,
         pinned_model=FREE_FIRST_PINNED_MODEL,
-        candidate_models=DEFAULT_FREE_FALLBACK_MODELS,
+        candidate_models=FREE_FIRST_CHAIN,
+        daily_budget_path=FREE_FIRST_DAILY_BUDGET_PATH,
         overall_deadline_seconds=overall_deadline_seconds,
     )
 
@@ -258,6 +279,7 @@ class _OneCallGatewayModel:
         source_id: str,
         require_zero_cost: bool = False,
         max_cost_usd: float = MAX_TOTAL_COST_USD,
+        max_output_tokens: int = PER_CALL_MAX_OUTPUT_TOKENS,
     ) -> None:
         self._adapter = adapter
         self._route = route
@@ -266,6 +288,7 @@ class _OneCallGatewayModel:
         self._source_id = source_id
         self._require_zero_cost = require_zero_cost
         self._max_cost_usd = max_cost_usd
+        self._max_output_tokens = max_output_tokens
         self.calls = 0
         self.network_attempts = 0
         self.response: GatewayResponse | None = None
@@ -294,7 +317,7 @@ class _OneCallGatewayModel:
             evidence_ids=(f"synthetic:{self._source_id}",),
             provider_options={"provider": {"allow_fallbacks": False, "require_parameters": True}},
             generation_budget=GenerationBudget(
-                max_output_tokens=PER_CALL_MAX_OUTPUT_TOKENS,
+                max_output_tokens=self._max_output_tokens,
                 max_expected_cost_usd=self._max_cost_usd,
                 max_billed_cost_usd=self._max_cost_usd,
                 timeout_seconds=TIMEOUT_SECONDS,
@@ -508,7 +531,10 @@ def run_council(
         "wall_budget_seconds": effective_wall,
         "deadline_exceeded": False,
         "free_first_pinned_model": FREE_FIRST_PINNED_MODEL if free_first else None,
-        "free_first_candidate_models": (list(DEFAULT_FREE_FALLBACK_MODELS) if free_first else None),
+        "free_first_candidate_models": (list(FREE_FIRST_CHAIN) if free_first else None),
+        "free_first_max_output_tokens": (
+            FREE_FIRST_MAX_OUTPUT_TOKENS if free_first else None
+        ),
     }
     specialists: list[dict[str, object]] = payload["specialists"]  # type: ignore[assignment]
     outputs: dict[str, SpecialistOutput] = {}
@@ -614,6 +640,9 @@ def run_council(
             source_id=source.source_id,
             require_zero_cost=free_first,
             max_cost_usd=effective_max_cost,
+            max_output_tokens=(
+                FREE_FIRST_MAX_OUTPUT_TOKENS if free_first else PER_CALL_MAX_OUTPUT_TOKENS
+            ),
         )
         agent: Agent[None, SpecialistOutput] = Agent(
             FunctionModel(model_fn, model_name=f"direct_gateway:{route.gateway}"),

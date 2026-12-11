@@ -1,12 +1,21 @@
-# I2 FULL council real run — PARTIAL completion (2026-12-11)
+# I2 FULL council real run — PASS completion, attempts 1–4 progression (2026-12-11)
 
-Status: **attempts 1–2 partial (preserved verbatim below); attempt 3 via the
-merged free-first gateway (#287) also not a PASS — 0/4 specialists validated
-live. This is not an I2 PASS.** Attempt 1: one bounded execution, ≥20s
+Status: **attempts 1–3 partial (preserved verbatim below); attempt 4 via the
+merged #287 free-first gateway as amended by #290/#291 is a PASS council
+completion — 4/4 specialists validated live, gate passed, typed LONG
+proposal, US$0.00 billed.** Attempt 1: one bounded execution, ≥20s
 spacing, 1/4 validated. Attempt 2 (only deviation ≥90s spacing): 1/4
 validated, a different role. Attempt 3: free-first mode, muse-ember pinned
 first, gateway-owned scheduling, 30-minute wall budget — 0/4 validated,
-US$0.00 billed, gate ABSTAIN. Roadmap I2 stays IN PROGRESS.
+US$0.00 billed, gate ABSTAIN. Attempt 4: qual-matrix chain (muse →
+super-vl → ultra → router), 4096 output-token budget, gateway fix2
+rotation/dated-alias acceptance — 4/4 validated, gate passed. **Roadmap
+I2 board flipped to PASS (INTEGRATION) on the aggregate record:** live —
+I2.1/I2.5 in attempt 4, I2.3 live-partial in attempts 1–3 completed by
+attempt 4's gate (skeptic oppose retained, supporting 3/4); offline,
+already PASS-marked in the roadmap I2 evidence note — I2.2 dedup tests
+and I2.4 revoked-tool/injection legs (attempt 4 also live-exercised 429
+rotation + dated-alias zero-cost verdicts, $0, zero trading writes).
 
 ## What ran
 
@@ -226,17 +235,97 @@ roles abstained with dissent retained. Zero trading-state writes.
 | I2.4 denied/invalid → explicit abstention, zero mutation, $0 | **Met for live handling:** typed failures became abstentions, two priced/alias responses rejected and recorded by the gateway verdict, US$0.00 billed, zero trading-state writes. |
 | I2.5 valid typed proposal or auditable ABSTAIN | **Met:** gate failed honestly; typed ABSTAIN naming the missing families. |
 
+## Attempt 4 (free-first via #287+#290+#291, 2026-12-11) — PASS (4/4)
+
+Attempts 1–3 above are preserved verbatim. Attempt 4 was one bounded
+execution (no restart) through the merged free-first gateway as amended
+by #290 (fix2: rotate on `blank_content`/`length`, accept verified dated
+free snapshots with explicit zero cost) and the #291 qualification
+matrix. Only runner changes vs attempt 3 (`scripts/run_i2_council.py`):
+(a) candidate chain per the qual matrix —
+`meta/muse-ember-1.1:free` (L1, pinned first) →
+`nvidia/nemotron-3.5-super-vl:free` (L2) →
+`nvidia/nemotron-3-ultra-550b-a55b:free` (L3) → `openrouter/free` (L3
+router; kept in `candidate_models` last, not the gateway `router_model`
+slot which schedules directly after the pinned model), replacing the
+old muse/super-vl/liquid default; (b) free-first
+`GenerationBudget.max_output_tokens=4096` (direct mode unchanged at
+1024) for reasoning headroom; (c) the gateway's file-backed daily
+request budget (default 200/day) pinned to the worktree
+`artifacts/i2-council-free-budget.json` (gitignored; recorded count 5
+after this run = dispatches). TEXT mode, synthetic PUBLIC packet
+unchanged, `Agent` retries=0, gateway-owned spacing/backoff/rotation,
+1800s council-wide wall (`deadline_exceeded=false`). Costs fail-closed
+in layers as in attempt 3: per-call budgets capped expected/billed at
+US$0.00, gateway catalogue + post-dispatch zero-cost verdict, and
+runner priced-response rejection. Credentials: `DIRECT_LLM` scope via
+`CredentialResolver` only (`credential_refs: [ADVISORAI_LLM_API_KEY]`
+by name), `secrets.env` never sourced, zero secret values in output.
+
+- Recorded at `2026-12-11T20:08:08Z`: runner status `passed` (exit 0),
+  mode `free_first`, specialist calls 4, gateway dispatches **5**
+  (`network_attempts=5`), total billed cost US$0.00.
+
+| Specialist | Status | Resolved model (provider) | Dispatches | Finish | In / out / reasoning tok | Latency (elapsed / gateway) | Cost est/billed |
+|---|---|---|---|---|---|---|---|
+| `data_verifier` | passed, typed-validated | `meta/muse-ember-1.1-20261208:free` (Google) | 1: muse → success, `alias_dated_resolved_zero` | `stop` | 142 / 1364 / 1276 | 6422 / 5442 ms | 0.00 / 0.00 |
+| `technical_flow` | passed, typed-validated | `nvidia/nemotron-3.5-super-vl-20261015:free` (Nvidia) | 2: muse → `http_429`; super-vl → success, `alias_dated_resolved_zero` | `stop` | 156 / 677 / 579 | 84304 / 15940 ms (elapsed includes gateway backoff before the successful dispatch) | 0.00 / 0.00 |
+| `skeptic_base_rate` | passed, typed-validated | `meta/muse-ember-1.1-20261208:free` (Google) | 1: muse → success, `alias_dated_resolved_zero` | `stop` | 131 / 1600 / 1520 | 4444 / 4431 ms | 0.00 / 0.00 |
+| `risk_opportunity` | passed, typed-validated | `meta/muse-ember-1.1-20261208:free` (Google) | 1: muse → success, `alias_dated_resolved_zero` | `stop` | 142 / 1556 / 1466 | 3975 / 3968 ms | 0.00 / 0.00 |
+
+Validated stances: `data_verifier` support (uncertainty 0.1),
+`technical_flow` support (0.15), `skeptic_base_rate` oppose (0.4),
+`risk_opportunity` support (0.2); all `dissent=[]`, `unresolved=false`,
+distinct source families (`venue_market_data`, `quant_signals`,
+`base_rates`, `risk_budget`). Graph outcome: gate **passed**
+(`gate_reasons=[]`, supporting evidence 3), typed **LONG** proposal
+(`proposal_abstained=false`); roles with evidence all four; roles
+abstained `[]`. Zero trading-state writes; no orders, OMS, or
+RiskKernel state touched.
+
+- Diagnostics: (a) the 4096 budget was decisive for the pinned muse
+  model — its three validated replies used 1364–1600 output tokens
+  (1276–1520 reasoning), above the old 1024 cap that produced
+  `blank_content`/`length` in attempt 3 and the qual T2 cell. (b) Fix2
+  worked as designed live: dated resolutions were accepted only via
+  `alias_dated_resolved_zero`, and one muse `http_429` rotated to
+  super-vl (L2) which validated. Ultra/router (L3) were not needed.
+  `[INFERENCE]` Both fixes, not the chain tail, explain the change
+  from attempt 3's 0/4.
+- **Label exactly: PASS council completion (4/4 specialists validated
+  live, gate passed, typed LONG proposal).** This satisfies the
+  attempt-4 authorization's PASS condition (all four validated + gate
+  proposal per I2 criteria, mapped below). On the aggregate record the
+  roadmap I2 board is flipped to PASS (INTEGRATION): live legs are
+  I2.1/I2.5 (this run) and I2.3 (live-partial in attempts 1–3, completed
+  by this run's gate); offline legs, already PASS-marked in the roadmap
+  evidence note, are I2.2 dedup and the I2.4 revoked-tool/injection
+  legs — not newly re-exercised live beyond the live `http_429`
+  rotation, dated-alias verdicts, and retained opposing stance.
+
+### Attempt 4 criteria mapping
+
+| Criterion | Attempt 4 |
+|---|---|
+| I2.1 native invocation + verified model, ≥3 live roles | **Met live:** 4/4 specialists typed-validated via real `pydantic_ai.Agent` (retries=0) + gateway calls; resolved dated model ids, providers, gateway, tokens (incl. reasoning), `finish_reason=stop`, latencies, and US$0.00 est/billed recorded per call (table above). |
+| I2.2 syndication/source-family dedup | Not exercised live with syndicated sources (packet families are distinct; all four retained as separate source families in the gate join); offline evidence unchanged. |
+| I2.3 contradictory sources + skeptic dissent retained | **Met for this run's live evidence:** the skeptic's opposing stance was retained as non-supporting evidence (supporting evidence 3 of 4, proposal still typed from the gate) rather than averaged away; no specialist emitted a `dissent` entry (`dissent=[]` ×4). Offline retained-dissent tests unchanged. |
+| I2.4 denied/invalid → explicit abstention, zero mutation, $0 | **Met for live handling:** the one `http_429` dispatch was contained by gateway rotation to L2 (no abstention needed); no priced response was accepted (dated-alias verdicts above), US$0.00 billed, zero trading-state writes. Tool-revocation/injection legs remain offline-test evidence. |
+| I2.5 valid typed proposal or auditable ABSTAIN | **Met:** gate passed and the path produced a valid typed LONG proposal (`proposal_abstained=false`, `gate_reasons=[]`). |
+
 ## Tests (offline, no network in CI)
 
 `tests/native_delivery/test_i2_council.py` (10 tests, fake adapters): the
 original 6 (all-specialist TEXT-mode run with retries=0 shape joining to
 gate + proposal; ≥spacing waits; per-specialist typed failure recorded as
 partial; cumulative cost cap; fail-closed with no key; env gate) plus 4
-free-first tests: muse-ember pinned first with zero per-call budgets and
-no runner spacing, priced response rejected and recorded with the budget
-cap stopping further attempts, wall-deadline expiry recorded as
-`not_attempted_deadline` with zero dispatch, and dispatch counting from
-gateway `attempt_index` rather than forwarded delegate entries. Run:
+free-first tests: qual-matrix chain pinned in exact order (muse L1 →
+super-vl L2 → ultra → router, no liquid, no `router_model` slot) with the
+artifacts daily-budget path, `max_output_tokens=4096`, zero per-call cost
+budgets and no runner spacing, priced response rejected and recorded with
+the budget cap stopping further attempts, wall-deadline expiry recorded
+as `not_attempted_deadline` with zero dispatch, and dispatch counting
+from gateway `attempt_index` rather than forwarded delegate entries. Run:
 `PYTHONPATH=src .venv/bin/python -m pytest tests/native_delivery/test_i2_council.py -q`
 → 10 passed. Existing `test_i2_smoke.py` / `test_i2_pydanticai.py`
 untouched.
