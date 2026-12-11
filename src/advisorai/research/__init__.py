@@ -36,6 +36,16 @@ from .factors import (
 from .factors import (
     structural_fingerprint as factor_fingerprint,
 )
+from .github_release import (
+    GitHubReleaseAsset,
+    GitHubReleaseContentVerifier,
+    GitHubReleaseVerificationError,
+    PinnedGitHubRelease,
+    VerifiedGitHubAsset,
+    VerifiedGitHubRelease,
+    VerifiedGitHubReleaseContent,
+    build_github_release_clients,
+)
 from .hermes_builder import (
     HermesBuilderResult,
     HermesCandidate,
@@ -97,6 +107,14 @@ __all__ = [
     "ResearchRole",
     "evaluate_factor",
     "factor_duplicates",
+    "GitHubReleaseAsset",
+    "GitHubReleaseContentVerifier",
+    "GitHubReleaseVerificationError",
+    "PinnedGitHubRelease",
+    "VerifiedGitHubAsset",
+    "VerifiedGitHubRelease",
+    "VerifiedGitHubReleaseContent",
+    "build_github_release_clients",
     "factor_fingerprint",
     "factor_hash",
     "parse_factor",

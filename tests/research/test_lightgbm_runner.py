@@ -58,6 +58,7 @@ def test_features_are_past_only_and_require_history():
         past_only_features(closes, 100)
 
 
+@needs_lightgbm
 def test_checkpoint_hash_is_pinned_sha256():
     adapter = LightGBMForecastAdapter(runner=lambda values, horizon: values[:horizon])
     # No checkpoint hash: quarantined even with a runner present.

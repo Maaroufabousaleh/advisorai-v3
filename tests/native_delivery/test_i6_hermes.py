@@ -12,9 +12,8 @@ alone admits nothing.
 Loop joins (Scout -> PaperCard -> HypothesisCard -> candidate ->
 ExperimentArtifact -> ValidationReport -> PromotionDecision scope
 ``research_candidate_only_no_trading_authority``) intentionally mirror
-draft PR #247 (``test_i6_research_brain.py``), which is not yet merged
-to main: this PR stacks on that interface set and reimplements the
-minimal joins here so it can land independently. Replay fixture is
+PR #247 (``test_i6_research_brain.py``, now merged to main): this module
+reuses that interface set and adds the sandboxed builder step. Replay fixture is
 labeled synthetic, not market data. No network in CI, no credentials,
 no trading authority.
 """
