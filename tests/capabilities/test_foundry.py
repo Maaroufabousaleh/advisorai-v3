@@ -1,4 +1,7 @@
+import importlib
 import os
+import shutil
+import subprocess
 import time
 from pathlib import Path
 
@@ -210,7 +213,9 @@ def test_hermes_memory_budget_measures_task_growth_not_inherited_parent_rss():
     # against a 512 MiB budget, PRs #275/#289/#290) while passing
     # standalone. The budget now bounds growth above the child-entry
     # baseline; genuine task growth still fails closed below.
-    policy = HermesSandboxPolicy(mode="builder", cpu_seconds=30, memory_mib=64, wall_time_seconds=30)
+    policy = HermesSandboxPolicy(
+        mode="builder", cpu_seconds=30, memory_mib=64, wall_time_seconds=30
+    )
     parent_blob = bytearray(320 * 1024 * 1024)
     for index in range(0, len(parent_blob), 4096):
         parent_blob[index] = 1
@@ -227,6 +232,69 @@ def test_hermes_memory_budget_measures_task_growth_not_inherited_parent_rss():
     assert allocated.error == "memory_budget_exceeded"
     assert allocated.peak_memory_mib - allocated.baseline_memory_mib > policy.memory_mib
     assert parent_blob[0] == 1
+
+
+def _bwrap_usable() -> bool:
+    """True only if a trivial bubblewrap execution actually succeeds here."""
+    bwrap = shutil.which("bwrap")
+    if bwrap is None:
+        return False
+    try:
+        completed = subprocess.run(
+            [
+                bwrap,
+                "--unshare-all",
+                "--cap-drop",
+                "ALL",
+                "--proc",
+                "/proc",
+                "--ro-bind",
+                "/",
+                "/",
+                "/bin/true",
+            ],
+            timeout=15,
+            capture_output=True,
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    return completed.returncode == 0
+
+
+@pytest.mark.skipif(not _bwrap_usable(), reason="bubblewrap unavailable or user namespaces denied")
+def test_hermes_host_sandbox_counts_import_time_allocation_against_budget():
+    # Regression (#292 residual): in the bwrap child the task module is
+    # imported before _run_hermes_task ran, so import-time allocation was
+    # absorbed into the RSS baseline and never counted. The bootstrap now
+    # captures the baseline before importing the task module.
+    fixture = importlib.import_module("hermes_import_heavy_fixture")
+    policy = HermesSandboxPolicy(
+        mode="builder",
+        cpu_seconds=30,
+        memory_mib=64,
+        wall_time_seconds=60,
+        require_host_sandbox=True,
+    )
+    result = HermesIsolationRunner(policy).run(task_name="import-heavy-task", task=fixture.task)
+    assert result.host_sandbox
+    assert not result.passed
+    assert result.error == "memory_budget_exceeded"
+    assert result.peak_memory_mib - result.baseline_memory_mib > policy.memory_mib
+
+    generous = HermesSandboxPolicy(
+        mode="builder",
+        cpu_seconds=30,
+        memory_mib=512,
+        wall_time_seconds=60,
+        require_host_sandbox=True,
+    )
+    trivial = HermesIsolationRunner(generous).run(
+        task_name="trivial-host-sandbox-task", task=_hermes_task_output
+    )
+    assert trivial.host_sandbox
+    assert trivial.passed
+    assert trivial.peak_memory_mib - trivial.baseline_memory_mib < generous.memory_mib
 
 
 def test_hermes_isolation_runner_terminates_wall_time_overrun():

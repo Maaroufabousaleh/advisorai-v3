@@ -5,6 +5,7 @@ from __future__ import annotations
 import base64
 import builtins
 import hashlib
+import importlib
 import io
 import json
 import multiprocessing as mp
@@ -610,14 +611,57 @@ def _peak_rss_mib() -> int:
         return 0
 
 
+def _run_hermes_task_from_spec(
+    module_name: str,
+    qualname: str,
+    overlay: dict[str, object],
+    result_queue,
+    allowed_network_hosts: tuple[str, ...],
+    read_only_snapshot: bool,
+) -> None:
+    """Spawn-child entry point: capture the RSS baseline before importing
+    the task module, so import-time allocation counts against the budget.
+
+    Passing the callable itself would unpickle (and thus import) the task
+    module before this module's code runs in the spawn child. Passing its
+    module/qualname spec keeps the task import behind the baseline capture;
+    the foundry harness import itself is trusted overhead, not task RSS.
+    """
+    baseline_memory_mib = _peak_rss_mib()
+    task = importlib.import_module(module_name)
+    for part in qualname.split("."):
+        task = getattr(task, part)
+    if overlay and hasattr(task, "__globals__"):
+        task.__globals__.update(overlay)
+    _run_hermes_task(
+        task,
+        result_queue,
+        allowed_network_hosts,
+        read_only_snapshot,
+        baseline_memory_mib=baseline_memory_mib,
+    )
+
+
 def _run_hermes_task(
     task,
     result_queue,
     allowed_network_hosts: tuple[str, ...],
     read_only_snapshot: bool,
+    baseline_memory_mib: int | None = None,
 ) -> None:
-    """Child-process entry point; no broker/credential environment is inherited."""
-    baseline_memory_mib = _peak_rss_mib()
+    """Child-process entry point; no broker/credential environment is inherited.
+
+    ``baseline_memory_mib`` lets a wrapper that runs before the task module
+    is imported (host-sandbox bootstrap, spawn spec wrapper) supply the
+    pre-import RSS peak, so import-time allocation counts against the
+    budget instead of being absorbed into the baseline. When omitted, the
+    baseline is captured here as the first statement (the fork path, where
+    the child already shares the parent's imported modules).
+    """
+    if baseline_memory_mib is None:
+        baseline_memory_mib = _peak_rss_mib()
+    else:
+        baseline_memory_mib = max(0, int(baseline_memory_mib))
 
     # Credential environment scrub, fail-closed in the child:
     # 1. Exact names derived from config/secrets.py SECRET_ENV_NAMES, so the
@@ -699,6 +743,15 @@ def _run_hermes_task(
 
 
 _HOST_SANDBOX_BOOTSTRAP = """\
+import resource as _resource
+
+try:
+    _baseline_memory_mib = max(
+        0, int(_resource.getrusage(_resource.RUSAGE_SELF).ru_maxrss / 1024)
+    )
+except (ImportError, OSError):
+    _baseline_memory_mib = 0
+
 import base64
 import importlib
 import json
@@ -763,7 +816,13 @@ class _FileQueue:
         (sandbox / "result.json").write_text(text, encoding="utf-8")
 
 
-_run_hermes_task(task, _FileQueue(), tuple(spec["allowed_hosts"]), bool(spec["read_only"]))
+_run_hermes_task(
+    task,
+    _FileQueue(),
+    tuple(spec["allowed_hosts"]),
+    bool(spec["read_only"]),
+    baseline_memory_mib=_baseline_memory_mib,
+)
 """
 
 
@@ -1047,15 +1106,38 @@ class HermesIsolationRunner:
         context_name = "fork" if "fork" in mp.get_all_start_methods() else "spawn"
         context = mp.get_context(context_name)
         result_queue = context.Queue(maxsize=1)
-        process = context.Process(
-            target=_run_hermes_task,
-            args=(
-                task,
-                result_queue,
-                self.policy.allowed_network_hosts,
-                self.policy.read_only_snapshot,
-            ),
-        )
+        qualname = getattr(task, "__qualname__", "") or ""
+        module_name = getattr(task, "__module__", "") or ""
+        if (
+            context_name == "spawn"
+            and module_name
+            and qualname
+            and "<locals>" not in qualname
+            and getattr(task, "__name__", "") != "<lambda>"
+        ):
+            # Pass the task by spec, not by value: unpickling a callable
+            # would import its module before the child's baseline capture.
+            process = context.Process(
+                target=_run_hermes_task_from_spec,
+                args=(
+                    module_name,
+                    qualname,
+                    _snapshot_task_globals(task),
+                    result_queue,
+                    self.policy.allowed_network_hosts,
+                    self.policy.read_only_snapshot,
+                ),
+            )
+        else:
+            process = context.Process(
+                target=_run_hermes_task,
+                args=(
+                    task,
+                    result_queue,
+                    self.policy.allowed_network_hosts,
+                    self.policy.read_only_snapshot,
+                ),
+            )
         policy_hash = hashlib.sha256(self.policy.model_dump_json().encode()).hexdigest()
         started = time.monotonic()
         try:
