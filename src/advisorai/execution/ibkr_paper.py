@@ -71,11 +71,10 @@ class IbkrPaperProfile:
     mode: str = IBKR_PAPER_MODE
 
     def __post_init__(self) -> None:
-        if not isinstance(self.mode, str) or self.mode.strip().lower() != IBKR_PAPER_MODE:
+        if self.mode != IBKR_PAPER_MODE:
             raise IbkrPaperProfileError(
                 "IBKR paper profile mode must be exactly 'paper'; live mode is refused"
             )
-        object.__setattr__(self, "mode", IBKR_PAPER_MODE)
         if (
             not isinstance(self.host, str)
             or self.host.strip().lower() not in IBKR_PAPER_ALLOWED_HOSTS

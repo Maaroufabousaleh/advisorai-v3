@@ -136,9 +136,16 @@ def test_ibkr_paper_profile_refuses_any_non_paper_mode(mode):
         IbkrPaperProfile.from_scoped_values(_valid_values(IBKR_PAPER_MODE=mode))
 
 
-def test_ibkr_paper_profile_normalizes_mode_case_and_whitespace():
-    profile = IbkrPaperProfile.from_scoped_values(_valid_values(IBKR_PAPER_MODE=" Paper "))
-    assert profile.mode == "paper"
+@pytest.mark.parametrize("mode", [" Paper ", "PAPER", "paper ", ""])
+def test_ibkr_paper_profile_refuses_paper_mode_variants(mode):
+    with pytest.raises(IbkrPaperProfileError, match="mode must be exactly 'paper'"):
+        IbkrPaperProfile(host="127.0.0.1", port=4002, client_id=7101, mode=mode)
+
+
+@pytest.mark.parametrize("mode", [" Paper ", "PAPER", "paper "])
+def test_ibkr_paper_profile_refuses_paper_mode_variants_from_scoped_values(mode):
+    with pytest.raises(IbkrPaperProfileError, match="mode must be exactly 'paper'"):
+        IbkrPaperProfile.from_scoped_values(_valid_values(IBKR_PAPER_MODE=mode))
 
 
 @pytest.mark.parametrize("port", ["4001", "7496"])
