@@ -137,13 +137,16 @@ def ffilled_open_series(opens_sym: dict[str, float], calendar: list[str], cal_id
     return arr
 
 
-def run_segment(weights_by_exec, start_idx, end_idx, open_mat, cal_idx) -> dict:
+def run_segment(weights_by_exec, start_idx, end_idx, open_mat, cal_idx, cost_bps=None) -> dict:
     """Compounded accounting over [start_idx, end_idx) calendar days.
 
     Day i applies executions at open_i (weights + cost) before that
     day's open-to-open return, exactly as #263. Turnover units are
     Σ|Δw| including entry from flat; one-way = ½Σ|Δw|.
+    cost_bps defaults to the module COST_BPS (5 bps, #263/#276).
     """
+    if cost_bps is None:
+        cost_bps = COST_BPS
     exec_weights = {cal_idx[d]: w for d, w in weights_by_exec.items()}
     held: dict[str, float] = {}
     daily: list[tuple[float, float]] = []
@@ -155,7 +158,7 @@ def run_segment(weights_by_exec, start_idx, end_idx, open_mat, cal_idx) -> dict:
             syms = set(target) | set(held)
             turnover_units += sum(abs(target.get(s, 0.0) - held.get(s, 0.0)) for s in syms)
             day_cost = sum(
-                abs(target.get(s, 0.0) - held.get(s, 0.0)) * COST_BPS / 10000.0 for s in syms
+                abs(target.get(s, 0.0) - held.get(s, 0.0)) * cost_bps / 10000.0 for s in syms
             )
             held = target
         gross_t = 0.0

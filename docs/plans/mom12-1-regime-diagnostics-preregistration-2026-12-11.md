@@ -88,3 +88,8 @@ has no data yet and no holdout claim is made.
 ## Deviations
 
 - None at registration.
+- **D1 (2026-12-11, pre-results runner bug):** first run crashed in
+  the per-fold loop (`int(iv[0][0][:4])` — first character of the
+  signal date instead of `int(iv[0][:4])`), before any evidence was
+  written or printed. Fix is the one-index correction; definitions,
+  costs, folds and regime rules unchanged. Only the rerun is reported.
