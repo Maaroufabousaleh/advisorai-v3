@@ -262,7 +262,7 @@ def main() -> None:
         exec_of[sig] = calendar[nxt] if nxt < len(calendar) else None
     live = [s for s in signals if exec_of[s] is not None]
     intervals = []  # (signal, exec, end); drop ends after WINDOW_END (preregistered)
-    for sig, nxt_sig in zip(live, live[1:], strict=False):
+    for sig, nxt_sig in zip(live, live[1:], strict=False):  # intentional: pairs consecutive signals
         en = exec_of[nxt_sig]
         if en <= WINDOW_END:
             intervals.append((sig, exec_of[sig], en))
@@ -318,11 +318,13 @@ def main() -> None:
         return cal_idx[fold_intervals[0][1]], cal_idx[fold_intervals[-1][2]]
 
     def baselines(start_date, end_date):
-        ew_syms = [s for s in instruments
-                   if start_date in opens[s] and end_date in opens[s]]
+        ew_syms = [s for s in instruments if start_date in opens[s] and end_date in opens[s]]
         ew = buy_and_hold_weights(ew_syms, start_date)
-        spy = buy_and_hold_weights(["SPY"], start_date) if (
-            start_date in opens["SPY"] and end_date in opens["SPY"]) else {}
+        spy = (
+            buy_and_hold_weights(["SPY"], start_date)
+            if (start_date in opens["SPY"] and end_date in opens["SPY"])
+            else {}
+        )
         return ew, spy, ew_syms
 
     results: dict = {}
@@ -360,8 +362,11 @@ def main() -> None:
             }
         all_ics = st["all_ics"]
         mean_ic = float(np.mean(all_ics)) if all_ics else None
-        icir = (float(np.mean(all_ics) / np.std(all_ics, ddof=1))
-                if len(all_ics) > 1 and np.std(all_ics, ddof=1) > 0 else None)
+        icir = (
+            float(np.mean(all_ics) / np.std(all_ics, ddof=1))
+            if len(all_ics) > 1 and np.std(all_ics, ddof=1) > 0
+            else None
+        )
         elig = st["eligible_counts"]
         results[name] = {
             "pooled": {
@@ -379,9 +384,12 @@ def main() -> None:
             "n_folds": len(folds),
             "gate_pass": gate_verdict(mean_ic, wins, len(folds)),
         }
-        print(f"{name}: pooled IC {mean_ic} net {pooled['comp_net_pct']:.2f}% "
-              f"EW {pooled_ew['comp_net_pct']:.2f}% wins {wins}/{len(folds)} "
-              f"gate={results[name]['gate_pass']}", flush=True)
+        print(
+            f"{name}: pooled IC {mean_ic} net {pooled['comp_net_pct']:.2f}% "
+            f"EW {pooled_ew['comp_net_pct']:.2f}% wins {wins}/{len(folds)} "
+            f"gate={results[name]['gate_pass']}",
+            flush=True,
+        )
 
     evidence = {
         "experiment": "simple-baselines-2026-12-11",
@@ -403,9 +411,16 @@ def main() -> None:
         "versions": {"python": __import__("sys").version.split()[0], "numpy": np.__version__},
     }
     (workdir / "simple-baselines-evidence.json").write_text(
-        json.dumps(evidence, indent=1, sort_keys=True, default=float))
-    print(json.dumps({k: evidence[k] for k in ("span", "n_intervals", "results")},
-                     indent=1, sort_keys=True, default=float))
+        json.dumps(evidence, indent=1, sort_keys=True, default=float)
+    )
+    print(
+        json.dumps(
+            {k: evidence[k] for k in ("span", "n_intervals", "results")},
+            indent=1,
+            sort_keys=True,
+            default=float,
+        )
+    )
 
 
 if __name__ == "__main__":
