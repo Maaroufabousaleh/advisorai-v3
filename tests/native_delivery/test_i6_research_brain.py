@@ -16,6 +16,9 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
+import subprocess
+import sys
 from datetime import UTC, datetime
 from decimal import Decimal
 from pathlib import Path
@@ -276,6 +279,106 @@ def test_i6_bounded_cycle_accept_and_reject_retrievable(tmp_path):
     assert ids["accepted_validation"] in hit_ids
     assert ids["rejected_validation"] in hit_ids
     assert ids["hypothesis"] in hit_ids
+
+
+_FRESH_PROCESS_READER = """
+import json
+import sys
+from pathlib import Path
+from uuid import UUID
+
+from advisorai.research import ResearchRegistry, ResearchRetrieval
+
+db, accepted, rejected, promotion, paper, token = sys.argv[1:7]
+registry = ResearchRegistry(Path(db))
+
+
+def approved(artifact_id):
+    artifact = registry.get(UUID(artifact_id))
+    return bool(artifact.approved) if artifact is not None else None
+
+
+paper_card = registry.get(UUID(paper))
+retrieval = ResearchRetrieval(Path(db))
+retrieval.rebuild()
+print(
+    json.dumps(
+        {
+            "counts": {
+                kind: registry.count(kind)
+                for kind in ("paper", "hypothesis", "factor", "experiment", "validation", "promotion")
+            },
+            "accepted_approved": approved(accepted),
+            "rejected_approved": approved(rejected),
+            "promotion_approved": approved(promotion),
+            "chain_kinds": sorted({kind for kind, _ in registry.chain(UUID(promotion))}),
+            "chain_ids": sorted(str(i) for _, i in registry.chain(UUID(promotion))),
+            "paper_source_url": paper_card.source_url if paper_card is not None else None,
+            "hits": sorted(str(hit.artifact_id) for hit in retrieval.search(token)),
+        }
+    )
+)
+"""
+
+
+def test_i6_memory_survives_fresh_process_restart(tmp_path):
+    """Restart survival across a REAL process boundary: the cycle is stored
+    by this process, then a fresh interpreter reopens the same registry
+    database and must see good AND bad outcomes with their source chain."""
+    scout, registry, _coordinator, _calls = _scout_with_fixture_transport(tmp_path)
+    paper = scout.execute(
+        PaperCard(
+            source_url="https://openalex.org/W2741809807",
+            claimed_result="researcher supplied source claim",
+            relevance="factor research",
+            requested_use=ResearchSourceUse.CITATION_ONLY,
+        )
+    ).paper
+    assert paper is not None
+    ids = _store_cycle(registry, paper.artifact_id)
+    parent_counts = {
+        t: registry.count(t)
+        for t in ("paper", "hypothesis", "factor", "experiment", "validation", "promotion")
+    }
+
+    repo_root = Path(__file__).resolve().parents[2]
+    env = dict(os.environ)
+    env["PYTHONPATH"] = str(repo_root / "src") + (
+        os.pathsep + env["PYTHONPATH"] if env.get("PYTHONPATH") else ""
+    )
+    proc = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            _FRESH_PROCESS_READER,
+            str(registry.database_path),
+            str(ids["accepted_validation"]),
+            str(ids["rejected_validation"]),
+            str(ids["promotion"]),
+            str(paper.artifact_id),
+            TOKEN,
+        ],
+        capture_output=True,
+        text=True,
+        timeout=180,
+        env=env,
+        check=False,
+    )
+    assert proc.returncode == 0, proc.stderr
+    data = json.loads(proc.stdout.strip().splitlines()[-1])
+
+    assert data["counts"] == parent_counts
+    assert data["accepted_approved"] is True  # good outcome survives
+    assert data["rejected_approved"] is False  # bad outcome survives, not dropped
+    assert data["promotion_approved"] is True
+    assert {"paper", "hypothesis", "factor", "experiment", "validation", "promotion"} <= set(
+        data["chain_kinds"]
+    )
+    assert str(paper.artifact_id) in data["chain_ids"]  # source link intact
+    assert str(ids["hypothesis"]) in data["chain_ids"]
+    assert data["paper_source_url"] == "https://openalex.org/W2741809807"
+    assert str(ids["accepted_validation"]) in data["hits"]
+    assert str(ids["rejected_validation"]) in data["hits"]
 
 
 def test_i6_rerun_is_idempotent(tmp_path):
