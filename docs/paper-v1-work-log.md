@@ -639,3 +639,19 @@ Credentials and raw private data never enter this log.
 - I9 stages 3–4 (#257/#261): production DSL→optimizer gate + cost-aware
   sizing joins; synthetic ACCEPTED path driven through Nautilus fills +
   simulated-interruption fault leg. PAPER-V1 still 6/10 NOT READY.
+
+## 2026-12-11 — I9 stage 5, I6 isolation probes, dashboard traces (#268–#272)
+
+- I9 stage 5 (#268): injectable session clock seam (real default); virtual
+  8h session in ~16 s with reconcile every cycle; fault at T+3h halts
+  unclean. Real-duration run still pending (operator procedure).
+- I6 probes (#269): network/fs-write/credential-env denials demonstrated;
+  real env-scrub leak found+fixed (scrublist derived from
+  config/secrets.py SECRET_ENV_NAMES). ctypes native-write bypass kept as
+  loud strict-xfail: Python-level guards cannot attest native containment.
+- Host sandbox (#270, in flight): opt-in bubblewrap backend; review caught
+  and fixed parent-pickle privilege inversion (JSON transport now) and
+  require-not-floor downgrade. CI bind-mount fixes iterating.
+- Dashboard traces (#271/#272): read-only session-traces endpoint + panel
+  (honest empty state) and opt-in TraceStore writer from session cycles;
+  default off, ledger remains authoritative. PAPER-V1 still 6/10 NOT READY.
