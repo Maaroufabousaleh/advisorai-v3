@@ -30,6 +30,15 @@ only changes *which verified-free model* a request is dispatched to:
   HTTP-date), otherwise 60 s → 180 s → 490 s backoff steps with jitter,
   bounded retries across free candidates only, and a shared file-backed
   daily request budget (default 200/day, configurable).
+* a ``blank_content`` failure whose ``finish_reason`` is ``length``
+  (reasoning consumed the output-token cap) rotates to the next verified
+  free candidate instead of terminating; other blank/non-retryable
+  failures stay terminal and fail closed;
+* a provider-resolved dated snapshot id (``<base>-YYYYMMDD[:tag]`` with a
+  real calendar date) is accepted only with explicit zero cost evidence
+  when its normalized undated id is catalogue-verified free and the dated
+  id itself has no priced catalogue entry; breaker accounting keys on
+  the normalized id.
 
 Invocation modes (structured output, tool, and TEXT) are untouched: the
 adapter forwards the aligned request (with single-attempt generation
@@ -48,6 +57,7 @@ import copy
 import json
 import os
 import random
+import re
 import threading
 import time
 from collections.abc import Callable, Mapping, Sequence
@@ -217,6 +227,36 @@ def is_verified_free(catalogue: Mapping[str, Pricing], model: str) -> bool:
     prompt, completion, request = pricing[0], pricing[1], pricing[2]
     aux_all_zero = pricing[3] if len(pricing) > 3 else True
     return prompt == 0 and completion == 0 and (request is None or request == 0) and aux_all_zero
+
+
+_DATED_SNAPSHOT_RE = re.compile(r"^(?P<base>.+)-(?P<date>\d{8})(?P<suffix>:[A-Za-z0-9_-]+)?$")
+
+
+def _dated_snapshot_base(model: str) -> str | None:
+    """Undated base id for a well-formed dated snapshot, else ``None``.
+
+    Well-formed means ``-YYYYMMDD`` naming a real calendar date sits
+    immediately before an optional ``:<tag>`` suffix (or the end of the
+    id): ``meta/muse-ember-1.1-20261208:free`` normalizes to
+    ``meta/muse-ember-1.1:free``.  Malformed dates (wrong digit count,
+    impossible calendar dates, trailing segments) return ``None``.
+    """
+    match = _DATED_SNAPSHOT_RE.match(model)
+    if match is None:
+        return None
+    try:
+        datetime.strptime(match["date"], "%Y%m%d")
+    except ValueError:
+        return None
+    base = match["base"]
+    if not base or base.endswith("-"):
+        return None
+    return f"{base}{match['suffix'] or ''}"
+
+
+def _normalized_model_id(model: str) -> str:
+    """Model id used for breaker accounting: dated snapshots fold to base."""
+    return _dated_snapshot_base(model) or model
 
 
 def parse_retry_after(value: object, *, now: datetime | None = None) -> float | None:
@@ -637,6 +677,8 @@ def _whitelisted_failure_fields(exc: BaseException) -> dict[str, object]:
             "provider_code",
             "provider_name",
             "limit_source",
+            "finish_reason",
+            "reasoning_tokens",
             "x_ratelimit_limit",
             "x_ratelimit_remaining",
             "x_ratelimit_reset",
@@ -656,6 +698,31 @@ def _is_retryable_status(status: int | None, exc: BaseException) -> bool:
     if status is not None:
         return status == 429 or status >= 500
     return bool(getattr(exc, "retryable", False) or getattr(exc, "retriable", False))
+
+
+def _failure_metadata_str(exc: BaseException, key: str) -> str | None:
+    metadata = getattr(exc, "failure_metadata", None)
+    if isinstance(metadata, Mapping):
+        value = metadata.get(key)
+        if isinstance(value, str) and value:
+            return value
+    return None
+
+
+def _is_blank_content_length(exc: BaseException) -> bool:
+    """Blank content because reasoning exhausted the output cap.
+
+    Defined narrowly: ``error_type == "blank_content"`` *and*
+    ``finish_reason == "length"``.  That is model-specific capacity
+    exhaustion (the same request may succeed on another candidate, or on
+    this one with a larger output budget), so rotation is retryable.
+    Blank content with any other or absent finish reason is a malformed
+    provider response and stays terminal, like auth/paid failures.
+    """
+    return (
+        _failure_metadata_str(exc, "error_type") == "blank_content"
+        and _failure_metadata_str(exc, "finish_reason") == "length"
+    )
 
 
 def _required_capability(mode: GatewayInvocationMode) -> str | None:
@@ -806,7 +873,10 @@ class FreeFirstGatewayAdapter:
         fields present in the response, or a catalogue-verified candidate
         whose model matches the response model.  An alias/resolved model
         different from the candidate requires BOTH: resolved model in the
-        zero-price catalogue AND explicit zero cost present.
+        zero-price catalogue AND explicit zero cost present.  A dated
+        snapshot (``<base>-YYYYMMDD[:tag]``) of a zero-price catalogue id
+        also passes with explicit zero cost, unless the dated id itself
+        has a priced catalogue entry; malformed dates never pass.
         """
 
         # expected_cost_usd is deliberately excluded: adapters derive it
@@ -835,11 +905,24 @@ class FreeFirstGatewayAdapter:
             if is_verified_free(catalogue, candidate):
                 return True, "catalogue_match"
             return False, "unverified"
-        # Alias candidates never accept catalogue_match: explicit zero
-        # cost AND a catalogue-verified resolved model are both required.
-        if explicit_zero and is_verified_free(catalogue, resolved):
+        # Alias / provider-resolved candidates never accept catalogue_match
+        # on the candidate alone: explicit zero cost AND a catalogue-verified
+        # resolved model are both required.  A dated snapshot of a verified
+        # free model also passes when the dated id itself has no priced
+        # catalogue entry (providers resolve undated ids to dated snapshots
+        # the catalogue does not list); a priced dated entry never passes,
+        # even when its undated base is free.
+        if not explicit_zero:
+            return False, "absent_cost"
+        if is_verified_free(catalogue, resolved):
             return True, "alias_resolved_zero"
-        return False, "alias_unverified" if explicit_zero else "absent_cost"
+        normalized = _dated_snapshot_base(resolved)
+        if normalized is not None:
+            if resolved in catalogue:
+                return False, "dated_snapshot_priced"
+            if is_verified_free(catalogue, normalized):
+                return True, "alias_dated_resolved_zero"
+        return False, "alias_unverified"
 
     def _delegate(self, candidate_route: GatewayRoute) -> ModelGatewayPort:
         if self._adapter_factory is not None:
@@ -948,7 +1031,7 @@ class FreeFirstGatewayAdapter:
             if remaining_before <= 0:
                 last_reason = "deadline_exhausted"
                 break
-            model_key = f"{self.route.gateway}/{model}"
+            model_key = f"{self.route.gateway}/{_normalized_model_id(model)}"
             candidate_route = self.route.model_copy(update={"model": model})
             # Single-attempt delegate budget bounded by the overall
             # deadline: this scheduler owns retries.
@@ -1053,9 +1136,17 @@ class FreeFirstGatewayAdapter:
                 latency = max(0, (perf_counter_ns() - started) // 1_000_000)
                 dispatches += 1
                 status = _status_of(exc)
-                retryable = _is_retryable_status(status, exc)
+                # blank_content/length is model-specific reasoning-cap
+                # exhaustion: rotate like a 429.  Every other non-retryable
+                # failure (auth, paid, malformed blank) stays terminal.
+                blank_length = _is_blank_content_length(exc)
+                retryable = _is_retryable_status(status, exc) or blank_length
                 retry_after = _retry_after_of(exc, now=self._wall_clock())
-                reason_token = f"http_{status}" if status is not None else "transport_error"
+                reason_token = (
+                    f"http_{status}"
+                    if status is not None
+                    else ("blank_content_length" if blank_length else "transport_error")
+                )
                 for item in getattr(exc, "attempt_metadata", ()) or ():
                     if isinstance(item, Mapping):
                         attempts.append(dict(item))
@@ -1081,7 +1172,7 @@ class FreeFirstGatewayAdapter:
                     error=f"{type(exc).__name__}: provider failure",
                     attempt_number=dispatches - 1,
                     fallback_reason=reason_token,
-                    finish_reason=None,
+                    finish_reason=_failure_metadata_str(exc, "finish_reason"),
                     failure_metadata=metadata,
                 )
                 last_reason, last_status = reason_token, status
@@ -1168,6 +1259,10 @@ class FreeFirstGatewayAdapter:
                     break
                 continue
             self.circuit_breaker.record_success(model_key)
+            resolved_model = response.actual_model or response.route.model
+            resolved_key = f"{self.route.gateway}/{_normalized_model_id(resolved_model)}"
+            if resolved_key != model_key:
+                self.circuit_breaker.record_success(resolved_key)
             fallback_reason = last_reason if dispatches > 1 else None
             self._record_attempt(
                 request=candidate_request,
@@ -1184,6 +1279,8 @@ class FreeFirstGatewayAdapter:
                 **dict(response.routing_metadata),
                 "free_first": True,
                 "candidate_model": model,
+                "resolved_model": resolved_model,
+                "normalized_model": _normalized_model_id(resolved_model),
                 "alias_model": self._is_alias_model(model),
                 "cost_evidence": cost_evidence,
                 "attempt_index": dispatches - 1,
@@ -1200,7 +1297,9 @@ class FreeFirstGatewayAdapter:
             status_code=last_status,
             failure_metadata=dict(attempts[-1]) if attempts else {},
             attempt_metadata=tuple(attempts),
-            retryable=last_status == 429 or (last_status is not None and last_status >= 500),
+            retryable=last_status == 429
+            or (last_status is not None and last_status >= 500)
+            or last_reason == "blank_content_length",
         )
 
 

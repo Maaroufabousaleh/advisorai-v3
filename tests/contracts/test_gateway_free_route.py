@@ -26,7 +26,7 @@ from advisorai.gateway import (
 )
 from advisorai.gateway.adapters import TypedGatewayAdapter
 from advisorai.integrations.http import HttpTransportError
-from advisorai.integrations.llm import OpenAICompatibleGatewayAdapter
+from advisorai.integrations.llm import GatewayTransportError, OpenAICompatibleGatewayAdapter
 from advisorai.ports import (
     GatewayDataClass,
     GatewayInvocationMode,
@@ -34,12 +34,14 @@ from advisorai.ports import (
     GatewayRequest,
     GatewayRoute,
     GatewayTier,
+    GenerationBudget,
     RouteTier,
 )
 
 PINNED = "meta/muse-ember-1.1:free"
 ROUTER = "openrouter/free"
 NEXT = "nvidia/nemotron-3.5-super-vl:free"
+DATED_PINNED = "meta/muse-ember-1.1-20261208:free"
 PAID = "vendor/paid-model"
 NOW = datetime(2026, 12, 11, 12, 0, tzinfo=UTC)
 
@@ -83,11 +85,13 @@ class FakeTransport:
         self.script = {model: list(outcomes) for model, outcomes in script.items()}
         self.calls: list[str] = []
         self.budgets: list[float] = []
+        self.output_budgets: list[int] = []
 
     def __call__(self, request: GatewayRequest) -> dict[str, object]:
         model = request.route.model
         self.calls.append(model)
         self.budgets.append(request.generation_budget.timeout_seconds)
+        self.output_budgets.append(request.generation_budget.max_output_tokens)
         outcome = self.script[model].pop(0)
         if isinstance(outcome, BaseException):
             raise outcome
@@ -919,3 +923,192 @@ def test_delegate_timeout_recomputed_after_backoff_wait():
 
     assert response.route.model == ROUTER
     assert transport.budgets == [30.0, 10.0]
+
+
+def _blank_error(finish_reason: str | None) -> GatewayTransportError:
+    metadata: dict[str, object] = {"error_type": "blank_content", "reasoning_tokens": 1022}
+    if finish_reason is not None:
+        metadata["finish_reason"] = finish_reason
+    return GatewayTransportError(
+        "direct model gateway response content is blank", failure_metadata=metadata
+    )
+
+
+def test_blank_content_length_rotates_to_next_free_model_and_records_fallback():
+    clock = FakeClock()
+    recorder = GatewayRecorder()
+    transport = FakeTransport({PINNED: [_blank_error("length")], ROUTER: [{}]})
+    adapter = make_adapter(transport, FREE_CATALOGUE, clock=clock, recorder=recorder)
+
+    response = adapter.complete(make_request(template_route()))
+
+    assert transport.calls == [PINNED, ROUTER]
+    assert clock.sleeps == [0.5]  # shared backoff before rotating
+    assert response.route.model == ROUTER
+    assert response.routing_metadata["fallback_reason"] == "blank_content_length"
+    attempt = response.attempt_metadata[0]
+    assert attempt["error_type"] == "blank_content_length"
+    assert attempt["fallback_reason"] == "blank_content_length"
+    assert attempt["finish_reason"] == "length"
+    assert attempt["reasoning_tokens"] == 1022
+    assert recorder.calls[0].succeeded is False
+    assert recorder.calls[0].fallback_reason == "blank_content_length"
+    assert recorder.calls[0].finish_reason == "length"
+
+
+@pytest.mark.parametrize("finish_reason", ["stop", None])
+def test_blank_content_without_length_is_terminal_no_rotation(finish_reason):
+    transport = FakeTransport({PINNED: [_blank_error(finish_reason)], ROUTER: [{}]})
+    adapter = make_adapter(transport, FREE_CATALOGUE)
+
+    with pytest.raises(FreeRouteError) as excinfo:
+        adapter.complete(make_request(template_route()))
+
+    assert excinfo.value.reason == "transport_error"
+    assert transport.calls == [PINNED]  # terminal: fallback never dispatched
+    if finish_reason is not None:
+        assert excinfo.value.attempt_metadata[-1]["finish_reason"] == finish_reason
+
+
+def test_blank_content_length_on_all_candidates_exhausts_as_retryable():
+    transport = FakeTransport(
+        {
+            PINNED: [_blank_error("length")],
+            ROUTER: [_blank_error("length")],
+            NEXT: [_blank_error("length")],
+        }
+    )
+    adapter = make_adapter(transport, FREE_CATALOGUE)
+
+    with pytest.raises(FreeRouteError) as excinfo:
+        adapter.complete(make_request(template_route()))
+
+    assert transport.calls == [PINNED, ROUTER, NEXT]
+    assert excinfo.value.reason == "blank_content_length"
+    assert excinfo.value.retryable is True
+
+
+def test_nonretryable_auth_error_still_terminal_no_rotation():
+    auth = GatewayTransportError(
+        "unauthorized", status_code=401, failure_metadata={"error_type": "http_401"}
+    )
+    transport = FakeTransport({PINNED: [auth], ROUTER: [{}]})
+    adapter = make_adapter(transport, FREE_CATALOGUE)
+
+    with pytest.raises(FreeRouteError) as excinfo:
+        adapter.complete(make_request(template_route()))
+
+    assert excinfo.value.reason == "http_401"
+    assert transport.calls == [PINNED]
+
+
+@pytest.mark.parametrize(
+    "resolved",
+    [DATED_PINNED],
+)
+def test_dated_alias_of_zero_catalogue_model_accepted_with_explicit_zero(resolved):
+    transport = FakeTransport({PINNED: [{"actual_model": resolved}]})
+    adapter = make_adapter(transport, catalogue_payload({PINNED: ("0", "0"), ROUTER: ("0", "0")}))
+
+    response = adapter.complete(make_request(template_route()))
+
+    assert transport.calls == [PINNED]
+    assert response.routing_metadata["candidate_model"] == PINNED
+    assert response.routing_metadata["resolved_model"] == resolved
+    assert response.routing_metadata["normalized_model"] == PINNED
+    assert response.routing_metadata["cost_evidence"] == "alias_dated_resolved_zero"
+    assert adapter.circuit_breaker.is_open(f"openrouter/{PINNED}") is False
+
+
+def test_dated_snapshot_with_priced_catalogue_entry_rejected_despite_zero_base():
+    transport = FakeTransport({PINNED: [{"actual_model": DATED_PINNED}], ROUTER: [{}]})
+    catalogue = catalogue_payload(
+        {PINNED: ("0", "0"), DATED_PINNED: ("1", "2"), ROUTER: ("0", "0")}
+    )
+    adapter = make_adapter(transport, catalogue)
+
+    response = adapter.complete(make_request(template_route()))
+
+    assert response.route.model == ROUTER
+    assert transport.calls == [PINNED, ROUTER]
+    assert response.attempt_metadata[0]["fallback_reason"] == "paid_response_rejected"
+    assert response.attempt_metadata[0]["cost_evidence"] == "dated_snapshot_priced"
+
+
+def test_dated_alias_without_explicit_zero_cost_rejected():
+    absent = {
+        "actual_model": DATED_PINNED,
+        "billed_cost_usd": None,
+        "input_price_per_million": None,
+        "output_price_per_million": None,
+        "request_price_usd": None,
+        "estimated_cost_usd": 0,
+    }
+    transport = FakeTransport({PINNED: [absent], ROUTER: [{}]})
+    adapter = make_adapter(transport, catalogue_payload({PINNED: ("0", "0"), ROUTER: ("0", "0")}))
+
+    response = adapter.complete(make_request(template_route()))
+
+    assert response.route.model == ROUTER
+    assert response.attempt_metadata[0]["cost_evidence"] == "absent_cost"
+
+
+@pytest.mark.parametrize(
+    "resolved",
+    [
+        "meta/muse-ember-1.1-20261301:free",  # month 13: malformed date
+        "meta/muse-ember-1.1-20260230:free",  # Feb 30: malformed date
+        "meta/muse-ember-1.1-2026128:free",  # 7 digits: malformed date
+        "meta/other-model-20261208:free",  # normalized id not in catalogue
+    ],
+)
+def test_dated_alias_malformed_or_unmatched_date_rejected(resolved):
+    transport = FakeTransport({PINNED: [{"actual_model": resolved}], ROUTER: [{}]})
+    adapter = make_adapter(transport, catalogue_payload({PINNED: ("0", "0"), ROUTER: ("0", "0")}))
+
+    response = adapter.complete(make_request(template_route()))
+
+    assert response.route.model == ROUTER
+    assert transport.calls == [PINNED, ROUTER]
+    assert response.attempt_metadata[0]["cost_evidence"] == "alias_unverified"
+
+
+def test_breaker_accounting_uses_normalized_dated_id():
+    transport = FakeTransport({ROUTER: [{}]})
+    catalogue = catalogue_payload({DATED_PINNED: ("0", "0"), ROUTER: ("0", "0")})
+    adapter = make_adapter(
+        transport,
+        catalogue,
+        route=template_route(DATED_PINNED),
+        pinned_model=DATED_PINNED,
+        candidate_models=(ROUTER,),
+        breaker_threshold=1,
+    )
+    # Open the breaker under the undated base id; a dated candidate must
+    # fold onto the same normalized accounting key and be skipped.
+    adapter.circuit_breaker.record_failure(f"openrouter/{PINNED}", retryable=True)
+    assert adapter.circuit_breaker.is_open(f"openrouter/{PINNED}")
+
+    response = adapter.complete(make_request(template_route(DATED_PINNED)))
+
+    assert response.route.model == ROUTER
+    assert transport.calls == [ROUTER]  # dated candidate never dispatched
+    assert response.attempt_metadata[0]["fallback_reason"] == "circuit_open"
+
+
+def test_text_route_output_budget_reaches_delegate_unchanged():
+    transport = FakeTransport({PINNED: [{}]})
+    adapter = make_adapter(transport, catalogue_payload({PINNED: ("0", "0")}))
+    request = make_request(
+        template_route(),
+        invocation_mode=GatewayInvocationMode.TEXT,
+        generation_budget=GenerationBudget(
+            max_output_tokens=4096,
+            max_expected_cost_usd=0,
+            max_billed_cost_usd=0,
+        ),
+    )
+
+    adapter.complete(request)
+
+    assert transport.output_budgets == [4096]
