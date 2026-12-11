@@ -216,10 +216,10 @@ jobs:
           EOF
       - name: Resolve decision dates and record stamp
         run: |
+          echo "fresh_start=${{ inputs.fresh_start }}" >> "$GITHUB_ENV"
           if [ -n "${{ inputs.dates }}" ]; then
             echo "dates=${{ inputs.dates }}" >> "$GITHUB_ENV"
             echo "stamp_ms=${{ inputs.recorded_at_ms }}" >> "$GITHUB_ENV"
-            echo "fresh_start=${{ inputs.fresh_start }}" >> "$GITHUB_ENV"
           else
             YESTERDAY=$(date -u -d "yesterday" +%F)
             echo "dates=$YESTERDAY" >> "$GITHUB_ENV"
