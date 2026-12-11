@@ -93,7 +93,9 @@ required but bubblewrap is missing, the run fails closed
 (`host_sandbox_unavailable:bwrap_not_found`) instead of silently falling
 back to the in-process Python guards. The child runs with all namespaces
 unshared (no network), all capabilities dropped, `--die-with-parent`, a
-fresh `/tmp` tmpfs and tmpfs home, `--clearenv` with only `HOME`, `PATH`,
+dedicated tmpfs mounts (`/hermes-tmp` as `TMPDIR`, `/hermes-home` as `HOME`;
+never tmpfs on `/tmp` or `/home`, which can shadow binds beneath them),
+`--clearenv` with only `HOME`, `TMPDIR`, `PATH`,
 and a resolved `PYTHONPATH`, read-only binds limited to system libraries,
 the interpreter prefix, and the repository/source roots, and a writable
 bind of a per-run sandbox directory. The Python-level network,

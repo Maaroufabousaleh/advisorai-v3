@@ -1125,7 +1125,7 @@ class HermesIsolationRunner:
         started = time.monotonic()
         with tempfile.TemporaryDirectory(prefix="hermes-host-sandbox-") as raw_dir:
             sandbox_dir = Path(raw_dir)
-            (sandbox_dir / "home").mkdir()
+            (sandbox_dir / "tmp").mkdir()
             (sandbox_dir / "task.json").write_text(task_text, encoding="utf-8")
             (sandbox_dir / "bootstrap.py").write_text(_HOST_SANDBOX_BOOTSTRAP, encoding="utf-8")
             command: list[str] = [
@@ -1139,12 +1139,13 @@ class HermesIsolationRunner:
                 "/proc",
                 "--dev",
                 "/dev",
+                # Dedicated tmpfs paths, never /tmp or /home: a tmpfs mounted
+                # on /home or /tmp can shadow binds beneath it (CI layout
+                # keeps the repo under /home), depending on bwrap version.
                 "--tmpfs",
-                "/tmp",
+                "/hermes-tmp",
                 "--tmpfs",
-                "/home",
-                "--dir",
-                "/home/hermes",
+                "/hermes-home",
             ]
             for root in roots:
                 command.extend(["--ro-bind", str(root), str(root)])
@@ -1158,7 +1159,10 @@ class HermesIsolationRunner:
                     "--clearenv",
                     "--setenv",
                     "HOME",
-                    "/home/hermes",
+                    "/hermes-home",
+                    "--setenv",
+                    "TMPDIR",
+                    "/hermes-tmp",
                     "--setenv",
                     "PATH",
                     "/usr/local/bin:/usr/bin:/bin",
