@@ -207,3 +207,32 @@ plus license review confirming the intended use is non-commercial
 research (or a commercial license), then one recorded past-only forward
 pass on the same window vs naive 107.83 bps — before any roster or
 promotion discussion.
+
+## NR-2026-12-11-09 — Simple baselines: no textbook signal passes the dev-fold gate (2026-12-11)
+
+Preregistration: `simple-baselines-preregistration-2026-12-11.md`
+(committed `87dbe1d` before any run; deviations D1 data-provenance
+rebuild, D2 serialization crash, D3 ISO-week signal ordering logged
+there). Results: `simple-baselines-results-2026-12-11.md`. Four
+closed-form signals (12-1 momentum, 21d reversal, 63d momentum,
+inverse-60d-vol), Top20 equal-weight, weekly next-open execution,
+5 bps, on the 105-ticker universe (HIGH survivorship bias, 0
+delisted) over **development folds 2016–2022 only** (2023–2025
+CONSUMED/VIEWED, untouched holdout = post-2025, no data yet).
+Pooled mean rank IC / compounded net / fold wins vs EW-universe BH
+(+281.36% pooled): mom12_1 +0.0179 / +417.42% / 5-of-7; rev21
++0.0087 / +288.00% / 2-of-7; mom63 +0.0034 / +348.65% / 4-of-7;
+lowvol60 −0.0127 / +167.28% / 2-of-7.
+
+Preregistered gate (pooled IC ≥ 0.02 AND beat EW net in a majority
+of folds): mom12_1 and mom63 pass the fold leg but fail IC; rev21
+and lowvol60 fail both. **All four signals REJECTED FOR PROMOTION
+in this scope.** No promotion was possible regardless of outcome.
+Framework execution passed (manifest-verified rebuilt provider —
+385/632 price files differ from the committed #262 manifest by a
+same-day Yahoo adjclose revision, disclosed as D1; deterministic
+reruns); this rejects the *signals at their registered definitions
+on this viewed, survivorship-biased window*, not the accounting
+framework. Reopen trigger: new preregistration on PIT constituents
+incl. delisted names with forward (post-2025) paper evidence; these
+definitions must not be tuned on this viewed window.
