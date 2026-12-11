@@ -132,3 +132,27 @@ aligned labels, deterministic refit diff 0.0).
 Reopen trigger: licensed PIT constituents incl. delisted names under a
 new preregistration with forward (post-2025) paper evidence — the
 viewed, survivorship-biased window cannot reopen these candidates.
+
+## NR-2026-12-10-06 — RD-Agent (I7): DEFERRED, discovery untested (2026-12-10)
+
+Preregistration: `rdagent-spike-preregistration-2026-12-10.md`; memo:
+`rdagent-spike-verdict-2026-12-10.md`. Runner:
+`scripts/run_i7_rdagent_spike.py` (rdagent==1.0.0, isolated Python 3.11
+venv 1.6 GiB, pandas pinned 2.2.3 — fresh-resolved pandas 3.1.2 breaks
+its pandarallel runner import).
+
+**REJECTED FOR PROMOTION / DEFERRED for the stated scope.** The core
+discovery loop (hypothesis generation, CoSTEER coding, LLM evaluators,
+summarizer) requires credentialed LiteLLM chat+embedding models; with
+no key in the agent env a $0 probe failed `Missing credentials` after
+10 retries — no paid call, no secret sourced. The credential-free
+slice (six non-LLM evaluators + `deduplicate_new_factors`) ran on the
+preregistered labeled SYNTHETIC fixture and exactly reproduced the
+manual loop (best `px_dev_ma20`, step compounded net +45.96%, identical
+costs) at ~3x wall-clock (18-21 s vs 6.1-6.6 s, 16 candidates, peak RSS
+~543-551 MiB both). Framework feasibility with credentials and
+proposal quality are **untested** — this entry rejects only promoting
+RD-Agent into the active plan/venvs on current evidence.
+Reopen trigger: the memo's bounded credentialed proposal (owner-capped
+spend, <=20 proposals, withheld final window, independent Nautilus
+replay), or an upstream release pinning pandas support.

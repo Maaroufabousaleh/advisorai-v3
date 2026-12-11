@@ -57,7 +57,35 @@ Suggested direct acceptance test namespace to create as the implementation progr
 | **I4 — Model fabric + gateway** | Actual inference from frozen reference models | Real inference from selected Chronos, TTM-R2, Kronos, LightGBM, FinBERT-family models; measured routing and fallbacks into evidence | **IN PROGRESS** — real LightGBM + Chronos-2-small + TTM-R2 + Kronos-small + FinBERT-minilm inference on frozen SYNTHETIC inputs vs baselines demonstrated 2026-12-10 (see I4 evidence); gateway/OpenAI route still missing (no credentials, not faked) |
 | **I5 — Data and event intelligence** | Real qualified market, filings and macro data | BTC/ETH source lineage plus equity/ETF/filing/action/macro PIT snapshots with exact-source provenance | **OPEN** — data lake, collector contracts and partial real feeds exist; first real bounded SEC EDGAR PIT snapshot delivered 2026-12-10 (AAPL 10-K/10-Q chain, 12 filings, hash-pinned manifest in `docs/evidence/i5-sec-edgar-aapl-manifest.json`), alongside it, a real bounded SEC company-facts PIT snapshot delivered 2026-12-10 (AAPL `us-gaap/Assets` USD, 16 facts, acceptance-joined, hash-pinned manifest in `docs/evidence/i5-sec-facts-aapl-assets-manifest.json`). BTC/ETH lineage, SPY/TLT bars, corporate-action fixture, FRED/ALFRED vintage snapshot (blocked: `ALFRED_API_KEY` required, none in agent env), secondary-feed comparison and OpenBB V5 endpoint still open |
 | **I6 — Hermes + Research Brain** | Real sandboxed builder/research worker and durable experiment memory | Paper → sourced hypothesis → code candidate → independent test → stored accepted/rejected result | **OPEN** — bounded non-Hermes cycle demonstrated (`tests/native_delivery/test_i6_research_brain.py`: citation-only Scout intake → linked hypothesis → versioned DSL candidates → DSL replay vs momentum baseline on labeled synthetic fixture → accepted+rejected records retrievable, rerun/kill-resume idempotent); native harness builder loop also demonstrated (`tests/native_delivery/test_i6_hermes.py`: same Scout→registry joins with candidate emitted by sandboxed Skill-Foundry worker behind Phase 8 gate, escape probes fail closed); **upstream Hermes Agent was not run and Phase 8 is not admitted** — see I6 evidence notes below |
-| **I7 — External quant/agent capability suite** | Qlib, TradingAgents, Optuna and scoped external tools | Qlib/RD-Agent benchmark and search on a frozen equity snapshot, plus a TradingAgents dissent trial against the same packet as the Equity Council | **OPEN** — Qlib Alpha158+LightGBM spike ran for real on the frozen SPY/TLT snapshot 2026-12-10 and is reproducible, but did not beat buy-and-hold and is not promoted; audit 2026-12-10 ([i7-qlib-audit-2026-12-10.md](i7-qlib-audit-2026-12-10.md)) confirms the framework executes correctly while the 2-asset daily top-1 *strategy* is rejected for promotion (corrected compounded net +1841.30 bps vs SPY buy-and-hold +8767.23 bps; the original mixed arithmetic/compounded comparison widened, not rescued, on correction); RD-Agent, TradingAgents, Optuna and Nautilus replay of any finalist are still outstanding (see I7 evidence below) |
+### RD-Agent spike evidence (2026-12-10) — DEFER; discovery loop blocked on credentials
+
+**Verdict: DEFER (framework-vs-strategy separated).** Full memo:
+[rdagent-spike-verdict-2026-12-10.md](rdagent-spike-verdict-2026-12-10.md);
+preregistration (before candidate runs):
+[rdagent-spike-preregistration-2026-12-10.md](rdagent-spike-preregistration-2026-12-10.md).
+Real install measured: `rdagent==1.0.0` (MIT, Python >=3.10; well-tested
+3.10/3.11) into isolated `/tmp/rdagent-spike-venv` (Python 3.11.15) =
+**1.6 GiB** (1.7 GiB after the pandas fix below); dry-run vs the shared
+`/tmp/i7-clean` Qlib venv would install 189 packages and downgrade its
+pinned mlflow 3.18.1 → 3.18.0, so i7-clean was **not** mutated. Core loop
+(hypothesis generation, CoSTEER coding, code/format/value/final
+evaluators, summarizer) requires credentialed LiteLLM chat + embedding
+models — defaults `gpt-4-turbo` / `text-embedding-3-small` with empty
+key; a $0 probe failed `Missing credentials` after 10 retries, no paid
+call made, no secret sourced. Second blocker: fresh-resolved
+`pandas==3.1.2` breaks `QlibFactorRunner` import (pandarallel skew);
+pinning `pandas==2.2.3` in the spike venv fixes it (deviation logged in
+the memo). Credential-free slice ran for real on the preregistered
+labeled SYNTHETIC fixture (16 candidates, search/step split with 1-day
+purge, 5 bps/unit turnover, compounded): RD-Agent's six non-LLM
+evaluators + `deduplicate_new_factors` matched the manual loop's
+selection and step result exactly (`px_dev_ma20`, step net +45.96%) at
+~3× wall-clock (18–21 s vs 6.1–6.6 s; peak RSS ~543–551 MiB both, two
+runs deterministic). That validates plumbing only — RD-Agent discovery
+quality is **untested**, not rejected. Revisit only via the memo's
+bounded credentialed proposal (≤20 proposals, owner-capped spend,
+withheld final window, Nautilus replay). Logged as
+NR-2026-12-10-03. I7 status unchanged (OPEN). RD-Agent **DEFERRED** 2026-12-10 (core loop needs credentialed LLM chat+embedding; credential-free slice matched the manual loop at ~3x wall-clock — see RD-Agent evidence below); TradingAgents, Optuna and Nautilus replay of any finalist are still outstanding (see I7 evidence below) |
 | **I8 — Multi-asset paper trading** | U.S. stocks, ETFs and listed options, plus crypto spot | Auditable research and separate order/fill/reconciliation evidence for equity, options, and crypto paper profiles | **OPEN** — equity research and fixtures exist. IBKR code-side preparation added 2026-12-10 (packet P4): `IBKR_PAPER` credential scope (four non-secret names only), paper-only profile validation (loopback host, paper ports 4002/7497, mode exactly `paper`; live ports/mode/hosts refused fail-closed), and an offline adapter-contract test double with no order capability (`advisorai/execution/ibkr_paper.py`). No IBKR network call, account, or order exists yet — stock and options routes still need the owner's paper account (exact steps in credential-gaps P4) and pinned-adapter qualification. |
 | **I9 — Autonomous integrated paper workstation** | Whole native pipeline, supervision, outcome feedback | Operator starts session; approved strategy drives paper decision/orders/reconciliation; recovery and research outcomes survive restart | **IN PROGRESS** — traceable integrated smoke run demonstrated 2026-12-10 (`scripts/run_i9_e2e.py`, `tests/native_delivery/test_i9_integrated.py`, stage-4 on merged main incl. #255/#256/#257): real-data path SEC PIT → Hamilton → production `pit_features_packet_source` → PydanticAI FunctionModel council LONG + ABSTAIN → Hermes DSL candidate REJECTED (0.5714) → production replay gate typed no-trade; **plus clearly-labeled synthetic ACCEPTED scenario** (DSL ACCEPT via same scoring/gate code) flowing gate → CVXPY optimizer → cost-aware production sizing → RiskKernel → real Nautilus fill (1.4136 BTC, fee-bearing) → reconciliation → registry, with ID traceability; in-process interrupt-after-sizing fault leg resumes idempotently with zero duplicates. Shorter smoke test only (I9 test 1 preparation), not a 5–8h session, not PAPER ADMITTED. Still missing: live LLM, venue/stock/options profiles, qualified-panel accepted candidate, OS-kill/restart & long-session/fault/dashboard proofs, forward outcomes. See I9 presentation below. |
 
@@ -337,7 +365,7 @@ pinned set into the shared venv when it is quiescent
 (`uv pip install --python /mnt/c/projects/advisorai-v3/.venv/bin/python --no-deps pyqlib==0.9.7`, then the named pinned deps), then re-run the script with the shared python.
 
 **Still missing:** NautilusTrader independent replay of any Qlib finalist (none promoted);
-RD-Agent bounded search (next deliverable, after this reproducible baseline);
+RD-Agent bounded search (**DEFERRED** 2026-12-10 — credential-blocked; see RD-Agent evidence below);
 TradingAgents dissent trial; Optuna study; shared-venv pin (above); any
 universe wider than SPY/TLT (rank IC here is a 2-asset sanity check, not evidence).
 
@@ -365,6 +393,36 @@ The “any universe wider than SPY/TLT” item above is satisfied for *features*
 strategy evidence still requires a licensed PIT/delisted universe. I7 status unchanged.
 
 **Corrected Qlib experiment 2026-12-11 — preregistered, framework PASS, strategies REJECTED:** methodology per audit #259 (compounded returns, next-open open-to-open execution, flat 5 bps equity costs, ≥6-day purged yearly folds 2016–2025, horizon label `Ref($open,-6)/Ref($open,-1)-1`), preregistered in [qlib-corrected-experiment-preregistration-2026-12-10.md](qlib-corrected-experiment-preregistration-2026-12-10.md) before any run (deviations D0/D1 logged there; a first completed run with an execution-day accounting bug — LGBM −79.00%, BH-EW 0.00% — was superseded in full by the corrected rerun). Results in [qlib-corrected-experiment-results-2026-12-10.md](qlib-corrected-experiment-results-2026-12-10.md): pooled compounded net / mean weekly IC — Top20-LGBM eq +860.49% / +0.0125 (Sharpe 0.928, maxDD −53.19%, costs 3218 bps), Top20-Ridge eq +941.81% / +0.0187 (0.959, −47.34%, 3401.5 bps), vol-scaled variants strictly worse, momentum-252 +880.37% / +0.0070 (571.5 bps), buy-and-hold EW +621.21% — all on the VIEWED, HIGH-survivorship 105-ticker window (levels upward-biased; no untouched-test claim). Preregistered gate (IC>0.02 AND beat both baselines): **no candidate passes** (LGBM fails both; Ridge fails IC by 0.0013, applied as registered) → all model strategies REJECTED FOR PROMOTION (NR-2026-12-10-05). Framework execution itself passes: 632/632 provider files manifest-verified fail-closed, label alignment max abs diff 5.9e-8, 10/10 folds, determinism refit diff 0.0. CVXPY not used (absent from pinned venv, preregistered). I7 status unchanged (OPEN).
+
+### RD-Agent spike evidence (2026-12-10) — DEFER; discovery loop blocked on credentials
+
+**Verdict: DEFER (framework-vs-strategy separated).** Full memo:
+[rdagent-spike-verdict-2026-12-10.md](rdagent-spike-verdict-2026-12-10.md);
+preregistration (before candidate runs):
+[rdagent-spike-preregistration-2026-12-10.md](rdagent-spike-preregistration-2026-12-10.md).
+Real install measured: `rdagent==1.0.0` (MIT, Python >=3.10; well-tested
+3.10/3.11) into isolated `/tmp/rdagent-spike-venv` (Python 3.11.15) =
+**1.6 GiB** (1.7 GiB after the pandas fix below); dry-run vs the shared
+`/tmp/i7-clean` Qlib venv would install 189 packages and downgrade its
+pinned mlflow 3.18.1 → 3.18.0, so i7-clean was **not** mutated. Core loop
+(hypothesis generation, CoSTEER coding, code/format/value/final
+evaluators, summarizer) requires credentialed LiteLLM chat + embedding
+models — defaults `gpt-4-turbo` / `text-embedding-3-small` with empty
+key; a $0 probe failed `Missing credentials` after 10 retries, no paid
+call made, no secret sourced. Second blocker: fresh-resolved
+`pandas==3.1.2` breaks `QlibFactorRunner` import (pandarallel skew);
+pinning `pandas==2.2.3` in the spike venv fixes it (deviation logged in
+the memo). Credential-free slice ran for real on the preregistered
+labeled SYNTHETIC fixture (16 candidates, search/step split with 1-day
+purge, 5 bps/unit turnover, compounded): RD-Agent's six non-LLM
+evaluators + `deduplicate_new_factors` matched the manual loop's
+selection and step result exactly (`px_dev_ma20`, step net +45.96%) at
+~3× wall-clock (18–21 s vs 6.1–6.6 s; peak RSS ~543–551 MiB both, two
+runs deterministic). That validates plumbing only — RD-Agent discovery
+quality is **untested**, not rejected. Revisit only via the memo's
+bounded credentialed proposal (≤20 proposals, owner-capped spend,
+withheld final window, Nautilus replay). Logged as
+NR-2026-12-10-06. I7 status unchanged (OPEN).
 
 **Scoped candidates:** Trading-R1 for a distinct difficult financial reasoning role; ai-hedge-fund for a reproducible valuation method; EdgarTools for parser robustness; skfolio/CVXPY for one allocation need; LEAN for occasional cross-engine checks; Freqtrade for selected lookahead-test methods; QuantaAlpha/AlphaAgent/WorldQuant tools only after exact code/license/rights/role reviews. FinceptTerminal was accepted as a UX and connector reference. Run an explicit evaluation of one named separable component against the existing UI or a direct client before adopting code. Record maintenance, license and provider rights, measured incremental value and the resulting decision. OpenTerminal remains a separate reference. Reject duplicating OMS, risk, data truth or execution just to increase library count.
 
