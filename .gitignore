@@ -20,3 +20,4 @@ secrets-inventory.md
 overnight-canary-monitor
 var/
 data/research-replay/snapshots/synthetic-daily-2015-2025-v1/
+.advisorai-coord/
