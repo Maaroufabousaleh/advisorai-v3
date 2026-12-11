@@ -1,0 +1,183 @@
+{
+  "bounds": {
+    "hard_stop_calls": 2,
+    "llm_max_retries": 0,
+    "max_debate_rounds": 1,
+    "max_tokens": 4096,
+    "proxy_num_retries": 0,
+    "wall_seconds": 300
+  },
+  "bwrap": {
+    "cap_drop_all": true,
+    "clearenv": true,
+    "net_unshared": false,
+    "share_net": true,
+    "unshare_flags": [
+      "--unshare-all"
+    ]
+  },
+  "cost": {
+    "billed_usd": 0.0,
+    "status": "US$0.00 expected: single ':free' alias is the only route in the proxy config; no paid alias present",
+    "upstream_model": "openrouter/meta/muse-ember-1.1:free"
+  },
+  "counting_hard_stop": {
+    "killed": false,
+    "observed_posts": 2,
+    "triggered": false
+  },
+  "credential_isolation": {
+    "child_env_names": [
+      "HOME",
+      "LC_CTYPE",
+      "OPENAI_COMPATIBLE_API_KEY",
+      "PATH",
+      "PWD",
+      "PYTHONPATH",
+      "PYTHONUNBUFFERED",
+      "TA_TRIAL_ALIAS",
+      "TA_TRIAL_BASE_URL",
+      "TMPDIR",
+      "TRADINGAGENTS_NO_UPDATE_CHECK"
+    ],
+    "expected_env_names_only": true,
+    "real_key_hash_present_in_child": false,
+    "secret_values_absent_from_records": true,
+    "synthetic_key_hash_present_as_openai_compatible_key": true,
+    "unexpected_env_names": []
+  },
+  "credential_source_name": "OPENROUTER_API_KEY",
+  "final_count": 2,
+  "finished_at": "2026-12-11T20:49:18.891935+00:00",
+  "history_sha256": "74180793e2d05ceb7604fbeb1ec5572bb4ea24bc14ffe2cdccbaec67393d6035",
+  "packet": {
+    "slot_mapping": "full verbatim packet -> market_report; sentiment/news/fundamentals slots empty (upstream nodes render a 'never produced' marker); asset_type=crypto",
+    "sources": [
+      {
+        "origin": "approved-venue",
+        "source_family": "venue_market_data",
+        "source_id": "venue-tape",
+        "text": "BTCUSDT last=65000 bid-ask spread nominal; tape complete for the window."
+      },
+      {
+        "origin": "quant-engine-v1",
+        "source_family": "quant_signals",
+        "source_id": "momentum-quant",
+        "text": "20d momentum positive; realized volatility within its trailing band."
+      },
+      {
+        "origin": "research-archive",
+        "source_family": "base_rates",
+        "source_id": "base-rate",
+        "text": "Historical breakout base rate after similar momentum is only 45%."
+      },
+      {
+        "origin": "risk-engine-v1",
+        "source_family": "risk_budget",
+        "source_id": "risk-budget",
+        "text": "Open risk budget allows a small starter size; stop distance defined at 1.5%."
+      }
+    ],
+    "text_sha256": "f3198144f8b9d0d59a6f108e3af80f6f8aff1f3d8161548fe788b544bd757fa2"
+  },
+  "proxy": {
+    "alias": "ta-trial-free",
+    "bind": "127.0.0.1",
+    "model_ids": [
+      "ta-trial-free"
+    ],
+    "port": 52903,
+    "posts_before_worker": 0,
+    "upstream_model": "openrouter/meta/muse-ember-1.1:free"
+  },
+  "proxy_completion_posts": 2,
+  "proxy_shutdown": true,
+  "run_date": "2026-12-11",
+  "sandbox": {
+    "choice": "bwrap --unshare-all --share-net (Hermes smoke posture)",
+    "egress_caveat": "loopback share means native egress is undenied; the bare bull/bear nodes bind no tools \u2014 the only reachable network code is the chat client to the loopback counting proxy",
+    "egress_denial_attested": false
+  },
+  "schema": "advisorai.tradingagents-trial/v1",
+  "started_at": "2026-12-11T20:48:25.950568+00:00",
+  "status": "completed",
+  "ta_config": {
+    "backend_url": "http://127.0.0.1:52903/v1",
+    "checkpoint_enabled": false,
+    "deep_think_backend_url": "http://127.0.0.1:52903/v1",
+    "deep_think_llm": "ta-trial-free",
+    "deep_think_provider": "openai_compatible",
+    "llm_max_retries": 0,
+    "llm_provider": "openai_compatible",
+    "max_debate_rounds": 1,
+    "max_tokens": 4096,
+    "quick_think_backend_url": "http://127.0.0.1:52903/v1",
+    "quick_think_llm": "ta-trial-free",
+    "quick_think_provider": "openai_compatible",
+    "temperature": 0
+  },
+  "ta_pin": {
+    "commit": "c4544913a14ed3df5f1ed7b9e8483270ce20682a",
+    "tag": "v0.7.1"
+  },
+  "tradingagents_version": "0.7.1",
+  "turns": [
+    {
+      "count_after": 1,
+      "latency_seconds": 16.417,
+      "response_metadata": {
+        "finish_reason": "stop",
+        "model_name": "ta-trial-free"
+      },
+      "role": "bull",
+      "sha256": "10a08e2777589a30b5f3a788c18d738a5bf8b46b897dd3d48b4a7e3148339531",
+      "text": "Bull Analyst: I'll open the debate, because the tape we actually have in this packet makes a clean, defined-risk bull case \u2014 and I want to put the burden on the bear to rebut the specific data, not generalities.\n\n**1. The trend is positive, and it's orderly.**\n\n[momentum-quant] shows 20d momentum positive for BTCUSDT, with realized volatility within its trailing band. That's the combination I want for a trend starter: direction is up over 20 days, but we're not looking at a volatility blow-out or a panic spike outside the recent regime. It's a tradable trend, not euphoria.\n\n**2. The market is clean to trade right now.**\n\n[venue-tape] has last = 65000, bid-ask spread nominal, and tape complete for the window. No wide-spread friction, no missing tape excuse. If you want to express a view, you can do it at a fair, liquid price.\n\n**3. The risk is explicitly defined \u2014 and sized small.**\n\n[risk-budget] says open risk budget allows a small starter size, with stop distance defined at 1.5%. I'm not arguing for a max-size bet here. I'm arguing for a starter long with a known invalidation level. That sizing discipline is the whole point.\n\nNow, let me preempt the bear's best point before you make it: [base-rate] says the historical breakout base rate after similar momentum is only 45%.\n\nI see that number, I'm not hiding it. 45% is not 80%, and it's exactly why this is a *small starter* under the risk budget, not a full allocation. A near-coin-flip unconditional base rate does not kill a trade when downside is capped at a defined 1.5% stop and position size is limited to what the risk engine allows. It tells us to participate cautiously while momentum is positive and volatility is in-band, and to reassess \u2014 not to sit out a positive trend entirely because history wasn't perfect.\n\nAnd let's be precise about what we *don't* have in this run. There is no social media sentiment report, no latest world affairs news report, and no asset fundamentals report \u2014 they are unavailable in this packet, not empty findings. I won't invent a positive sentiment story, a positive news catalyst, or fundamentals to bolster my case, and the bear can't invent a negative one from those same missing reports either. My case rests on what is present: positive momentum, in-band volatility, a nominal spread at 65000, and a defined risk budget.\n\nBear, if you're going to push back, push back on those facts: Is 20d momentum not positive? Is volatility not within its trailing band? Is the spread not nominal? If those hold, then a small, stop-defined starter long aligned with the trend is the rational bull position \u2014 scalable only if the breakout actually confirms, and cut quickly at 1.5% if it doesn't.",
+      "usage": {
+        "input_token_details": {
+          "audio": 0,
+          "cache_creation": 0,
+          "cache_read": 0
+        },
+        "input_tokens": 520,
+        "output_token_details": {
+          "audio": 0,
+          "reasoning": 2272
+        },
+        "output_tokens": 2964,
+        "total_tokens": 3484
+      }
+    },
+    {
+      "count_after": 2,
+      "latency_seconds": 19.485,
+      "response_metadata": {
+        "finish_reason": "stop",
+        "model_name": "ta-trial-free"
+      },
+      "role": "bear",
+      "sha256": "b57ce36837b08ea73e8be6f37c7623f13e18e3338fe87bb1724c8d667c2e4a86",
+      "text": "Bear Analyst: Bull, I'll meet you on your own facts \u2014 because on the facts *in this packet*, your starter long is a majority-failure trade dressed up as discipline.\n\nYou asked me to rebut the specific data, not generalities. Fine. Let's do that point by point.\n\n**1. Your preempt is actually my case: 45% is not a coin flip you can size around.**\n\nYou said it yourself: [base-rate] says the historical breakout base rate after similar momentum is only 45%.\n\nYou framed that as \"near-coin-flip\" and therefore okay for a small starter. It's not near enough. 45% success means 55% failure. That's worse than a coin flip.\n\nAnd you have no answer for the math that follows from it. You gave me a defined downside \u2014 [risk-budget] stop distance at 1.5% \u2014 but you gave me *no* defined upside, no target, and no evidence in this packet that wins will be larger than losses.\n\nAt a 45% hit rate, you need average wins to be more than 1.22x average losses just to break even, before costs. Where is that asymmetry in your argument? It isn't there. \"Downside is capped\" does not create positive expectancy when the base rate says you lose most of the time. It just caps how much you lose on the majority outcome.\n\nA small starter into a 55% failure setup isn't cautious participation. It's paying tuition to be early to a setup that historically doesn't follow through.\n\n**2. Positive 20d momentum + in-band volatility is not confirmation. It's the exact setup that fails.**\n\nYou leaned hard on [momentum-quant]: 20d momentum positive, realized volatility within its trailing band.\n\nI agree those are the readings. I disagree with what you claim they prove.\n\nPositive momentum over the *past* 20 days tells us price went up. It does not tell us a breakout from here will succeed \u2014 and [base-rate] tells us that after similar momentum, it only succeeded 45% of the time.\n\nVolatility \"within its trailing band\" is even weaker. That's not a bullish signal, it's the absence of a volatility signal. It's not a blow-out, but it's also not compression breaking out, not expansion confirming direction. You interpreted neutral as \"orderly and tradable.\" Neutral is neutral.\n\nPut together, your best quant signal is: price rose recently, volatility isn't extreme, and historically this exact kind of setup failed more often than it worked. That's a bear argument, not a bull one.\n\n**3. A nominal spread at 65000 is plumbing, not a thesis.**\n\n[venue-tape] last = 65000, bid-ask spread nominal, tape complete for the window.\n\nGreat \u2014 you can enter and exit cheaply. That is execution hygiene. It is not directional edge.\n\nLiquidity doesn't make a long more likely to win. If anything, a clean, liquid tape at 65000 means there's no friction stopping sellers either. You can't turn \"I can trade it efficiently\" into \"I should be long it.\"\n\n**4. \"Risk budget allows it\" is permission, not probability.**\n\nThis is the sleight of hand in your third point. [risk-budget] says open risk budget *allows* a small starter size with a 1.5% stop.\n\nAllows does not mean expects to profit. The risk engine is telling you how much you *may* lose, not that the trade has an edge. Every losing trade in history was within someone's risk budget until it hit the stop.\n\nAnd your scaling logic gives the game away: you said you'd scale only if the breakout actually confirms, and cut at 1.5% if it doesn't. If confirmation is what makes the trade valid, why pay for an unconfirmed starter now into a 45% base rate? Wait for confirmation. Don't front-run a majority-failure setup and call the early entry discipline.\n\n**5. On the missing reports, we agree on the rule \u2014 and it hurts you more.**\n\nYou're right: there is no social media sentiment report, no latest world affairs news report, and no asset fundamentals report in this run. They are unavailable, not empty findings. I won't invent a bearish sentiment story, a negative news catalyst, or weak fundamentals from them, and you can't invent bullish ones.\n\nBut notice what that leaves your case with: *only* that one quant signal, a nominal spread, and a risk permission slip. No sentiment confirmation to lift you above the base rate. No news catalyst in the packet to explain why this time would be different from the 55% failures. No fundamentals to underwrite continuation.\n\nYou don't get to assume the missing context would rescue a sub-50% setup. On the evidence we actually have, there's nothing to condition that 45% upward.\n\nSo no, Bull, I don't need to dispute that momentum is positive, volatility is in-band, or the spread is nominal. I accept all three \u2014 and they still don't make a long rational, because the only forward-looking probability in this packet says this trade fails most of the time, and you have provided no payoff asymmetry, no conditional edge, and no confirming catalyst to overcome it.\n\nUntil you can show why this breakout should beat its own 45% base rate \u2014 not just that you can size the loss small when it doesn't \u2014 the bear position is simple: don't take the starter.",
+      "usage": {
+        "input_token_details": {
+          "audio": 0,
+          "cache_creation": 0,
+          "cache_read": 0
+        },
+        "input_tokens": 1727,
+        "output_token_details": {
+          "audio": 0,
+          "reasoning": 2195
+        },
+        "output_tokens": 3416,
+        "total_tokens": 5143
+      }
+    }
+  ],
+  "within_call_bound": true,
+  "worker_elapsed_seconds": 38.048,
+  "worker_exit_code": 0,
+  "worker_failure": null,
+  "worker_output_tail": "",
+  "worker_status": "completed",
+  "worker_traceback_tail": null
+}
