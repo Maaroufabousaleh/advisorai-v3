@@ -15,6 +15,12 @@ downloaded artifact. Its report hashes are re-verified (tamper/mixup
 fails closed), its logs seed this run, and the new report links the
 prior report hash. After recording, previously recorded dates must be
 byte-identical (append-only; a rewrite fails the run).
+
+Fresh-chain guard: a prior artifact seeds a run only when its report mode
+equals the run mode. A rehearsal prior must never seed the live chain (or
+vice versa); a mismatch refuses closed. Starting a genuinely new chain is
+explicit: pass no ``--prior-state-dir`` (optionally ``--fresh-start`` to
+assert it) — never silently inherit whatever run succeeded last.
 """
 
 from __future__ import annotations
@@ -30,7 +36,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from advisorai.research.btc_shadow_job import run_shadow_days
-from advisorai.research.btc_shadow_log import MODEL_ID, bar_close_ms, load_view
+from advisorai.research.btc_shadow_log import MODEL_ID, FORWARD_WINDOW_END, bar_close_ms, load_view
 
 REHEARSAL_SNAPSHOT_BARS = 64
 REHEARSAL_SNAPSHOT_START = "2024-01-01"
@@ -108,14 +114,28 @@ def _sha256(path: Path) -> str | None:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def _copy_prior(prior: Path, state_dir: Path) -> dict[str, str | None]:
-    """Seed from the prior artifact after re-verifying its own report hashes."""
+def _copy_prior(
+    prior: Path, state_dir: Path, expected_mode: str | None = None
+) -> dict[str, str | None]:
+    """Seed from the prior artifact after re-verifying its own report hashes.
+
+    Refuses when the prior report's mode differs from ``expected_mode``:
+    rehearsal fixture rows must never seed the live chain (or live rows a
+    rehearsal chain). Check runs before any byte is copied.
+    """
     report_path = prior / "report.json"
     if not report_path.is_file():
         raise ValueError(f"prior state {prior} has no report.json")
     report = json.loads(report_path.read_text())
     if report.get("mode") not in {"rehearsal", "live"}:
         raise ValueError(f"prior report has unknown mode: {report.get('mode')!r}")
+    if expected_mode is not None and report["mode"] != expected_mode:
+        raise ValueError(
+            f"prior report mode {report['mode']!r} does not match run mode "
+            f"{expected_mode!r}: refusing to seed across modes; pin a "
+            f"same-mode prior_run_id, or start an explicit fresh chain "
+            f"(no --prior-state-dir, --fresh-start)"
+        )
     expected = report.get("log_hashes", {})
     state_dir.mkdir(parents=True, exist_ok=True)
     for name in STATE_FILES:
@@ -161,6 +181,11 @@ def main() -> None:
     parser.add_argument("--dates", required=True, help="Comma-separated decision dates.")
     parser.add_argument("--recorded-at-ms", required=True, type=int)
     parser.add_argument("--state-dir", required=True, help="Output state directory.")
+    parser.add_argument(
+        "--fresh-start",
+        action="store_true",
+        help="Assert a new chain: no prior state is seeded (contradicts --prior-state-dir).",
+    )
     parser.add_argument("--prior-state-dir", default=None, help="Previous run artifact.")
     parser.add_argument("--snapshot-dir", default=None, help="Live mode qualified snapshot.")
     parser.add_argument("--forward-dir", default=None, help="Live mode forward segment.")
@@ -174,8 +199,12 @@ def main() -> None:
     state_dir = Path(args.state_dir)
     prior_link: dict[str, str | None] = {}
     prior_bytes: dict[str, bytes] = {}
+    if args.fresh_start and args.prior_state_dir:
+        raise ValueError(
+            "--fresh-start contradicts --prior-state-dir: a fresh chain seeds nothing"
+        )
     if args.prior_state_dir:
-        prior_link = _copy_prior(Path(args.prior_state_dir), state_dir)
+        prior_link = _copy_prior(Path(args.prior_state_dir), state_dir, expected_mode=args.mode)
         prior_bytes = {
             name: (state_dir / name).read_bytes()
             for name in STATE_FILES
@@ -205,6 +234,7 @@ def main() -> None:
         state_dir=state_dir,
         dates=dates,
         received_at=receipts,
+        decision_window_end=FORWARD_WINDOW_END if args.mode == "live" else None,
         recorded_at_ms=args.recorded_at_ms,
     )
     _assert_state_continuity(state_dir, prior_bytes)
@@ -217,6 +247,7 @@ def main() -> None:
         "processed": result["processed"],
         "quarantined": result["quarantined"],
         "skipped": result["skipped"],
+        "beyond_window": result["beyond_window"],
         "fills_logged": result["fills_logged"],
         "last_completed_date": result["last_completed_date"],
         "log_hashes": {name: _sha256(state_dir / name) for name in STATE_FILES},

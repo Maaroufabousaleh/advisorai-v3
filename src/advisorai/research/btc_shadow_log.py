@@ -21,6 +21,12 @@ from advisorai.research.btc_spot import check_continuity
 from advisorai.research.replay import load_snapshot_bars
 
 MODEL_ID = "btc-tsmom-63d-longflat-v1"
+# Last preregistered decision date (Amendment 2: first 181 scored decisions
+# 2026-12-04..2027-06-02). Recording stops creating decisions after this
+# date; later bars still enter the view so window fills stay observable to
+# the scorer (Amendment 11: the window never moves). Must equal
+# WINDOW_END in scripts/score_btc_forward.py (test-pinned).
+FORWARD_WINDOW_END = "2027-06-02"
 DAY_MS = 86_400_000
 
 

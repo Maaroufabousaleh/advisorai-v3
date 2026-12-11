@@ -1,8 +1,11 @@
 # P06 owner-arming packet — BTCUSDT forward shadow window (nothing armed by this packet)
 
-Status: **owner decision packet. Docs only. This packet arms nothing: it sets
-no repository variable and dispatches no workflow.** The owner executes §2
-manually if, and only if, they choose to arm.
+Status: **owner decision packet, revised on PR #256 with the code guard in
+§2/§5. This packet arms nothing: it sets no repository variable and
+dispatches no workflow.** The owner executes §2 manually if, and only if,
+they choose to arm. Line references to the workflow are as of this
+revision (the `fresh_start` input and fresh-chain header comment shifted
+later lines by +14 vs the first packet draft).
 
 Sources cross-checked line-by-line 2026-12-11 against, on
 `origin/main@b450cb9` (includes merged PR #231 scorer and PR #236 audit):
@@ -22,6 +25,7 @@ Sources cross-checked line-by-line 2026-12-11 against, on
 | --- | --- |
 | `gh variable list` | **empty** — `SHADOW_LIVE_ARMED` is unset |
 | `btc-shadow-record.yml` schedule on `main` | registered (`cron: "30 1 * * *"`), latest run `48583848899` (2026-12-10T15:43Z) `completed/failure`, failing at step `Refuse unless live is armed on the default branch`, `Record live day` skipped, no artifact |
+| Latest successful `btc-shadow-record` run on `main` | run `44218285623` (push, 2026-11-18) `completed/success` — a **rehearsal** (fixture) run. The workflow's unfiltered latest-success prior lookup would hand this rehearsal artifact to the first live run; §2's fresh-chain guard exists precisely to refuse that |
 | `btc-shadow-dry-run.yml` schedule on `main` | latest run `48585772540` (2026-12-10T15:53Z) `success` in ~75 s; logs-only artifact, **no bars, receipts, decisions, or fills** — never scoreable evidence |
 | Scored prospective decisions to date | **none** |
 
@@ -33,21 +37,28 @@ before proceeding; do not arm on top of unexplained state.
 Arming flips one repository variable. It does not add credentials, venue
 contact, orders, or scoring to the workflow:
 
-- The live job (`record-live`, `btc-shadow-record.yml:136-250`) refuses
-  unless **all three** hold: run ref is `refs/heads/main` (:147), variable
-  `SHADOW_LIVE_ARMED` is exactly `"true"` (:149), and the record script
-  receives `--allow-live` with `BTC_SHADOW_LIVE_ARMED` set from the same
-  variable (:231,237).
+- The live job (`record-live`) refuses unless **all three** hold: run ref
+  is `refs/heads/main`, variable `SHADOW_LIVE_ARMED` is exactly `"true"`
+  (gate test, `btc-shadow-record.yml:165`), and the record script receives
+  `--allow-live` with `BTC_SHADOW_LIVE_ARMED` set from the same variable
+  (:256,264).
 - Each successful run rebuilds the frozen snapshot, verifies its pinned
-  SHA-256 (`1ee07b5b…53dce`, :159,165), collects the read-only public
+  SHA-256 (`1ee07b5b…53dce`, :175,181), collects the read-only public
   forward segment, qualifies inputs, builds segment-bulk receipts, records
   decisions/fills, verifies the prior run's artifact chain append-only, and
-  uploads `shadow-record-state` (retention 365 days, :244-250).
-- No scoring happens in either workflow mode (:16). Scoring is the separate
-  offline scorer (§5 step 6).
-- Workflow permissions are `contents: read` + `actions: read` (:56-58);
-  checkout uses `persist-credentials: false` (:144). The `GH_TOKEN`
-  (`github.token`) is used only to list/download prior state (:213,224).
+  uploads `shadow-record-state` (retention 365 days, :271-277).
+- **Fresh-chain guard (code, this PR):** prior selection still defaults to
+  the latest successful run, which may belong to the *other* mode. The
+  record script now refuses a prior whose report `mode` differs from the
+  run mode — before copying any byte — in both directions (rehearsal prior
+  → live run, and live prior → rehearsal run). A genuinely new chain is
+  explicit only: dispatch with `fresh_start=true` (seeds nothing, passes
+  `--fresh-start`). Absent any prior, a run starts a fresh chain as before.
+- No scoring happens in either workflow mode (workflow header). Scoring is
+  the separate offline scorer (§5 step 6).
+- Workflow permissions are `contents: read` + `actions: read` (:70-72);
+  checkout uses `persist-credentials: false`. The `GH_TOKEN`
+  (`github.token`) is used only to list/download prior state.
 
 ## 2. Exact arm sequence (owner only)
 
@@ -83,13 +94,23 @@ Dispatch **after** step 1, **before** the next 01:30 UTC schedule run
 STAMP_MS=$(date +%s%3N)   # true dispatch instant; NEVER a future stamp
 gh workflow dispatch btc-shadow-record.yml --ref main \
   -f mode=live \
+  -f fresh_start=true \
   -f dates=2026-12-04,2026-12-05,2026-12-06,2026-12-07,2026-12-08,2026-12-09 \
   -f recorded_at_ms="$STAMP_MS"
 ```
 
-Input names/values are exactly the workflow's `workflow_dispatch` inputs
-(:32-51). Do **not** pass `prior_run_id` (defaults to latest successful run,
-:215-221; there is none yet, so the run starts a fresh chain, :226).
+Input names/values are exactly the workflow's `workflow_dispatch` inputs.
+**`fresh_start=true` is required on this first live dispatch** and this is
+the one place it may be used: the latest successful run on `main` is the
+rehearsal run `44218285623` (§0), so without it the workflow would download
+that rehearsal artifact as prior and the script's mode guard would refuse
+the run closed (safe, but the backfill would not happen). With
+`fresh_start=true` the run seeds nothing, starts the live chain, and
+passes `--fresh-start`. Do **not** also pass `prior_run_id` (the workflow
+refuses that combination). **Never use `fresh_start=true` again once a
+live success exists** — it would start a new chain and orphan every
+already-recorded date. After the first live success, the latest-success
+lookup yields a live prior and seeding is correct chain continuation.
 
 Expected per-date outcomes (audit §4; cutoffs are exclusive —
 decision date D must record strictly before D+2 00:00 UTC):
@@ -175,6 +196,7 @@ mid-window:
 
 **Fail-closed stops that need no owner action:** snapshot hash mismatch
 (:165), tampered/mixed prior state (chain verification, :20-22), recorder
+prior-mode mismatch (rehearsal↔live inheritance refused, §1),
 argument validation, and the scorer's INCOMPLETE exits (§5 step 6) all stop
 the affected run/decision loudly and write nothing scoreable. A failed
 nightly run is a missing date, not a corrupted one — treat repeated
@@ -193,7 +215,7 @@ ACCEPT, never a pass**.
 | 2026-12-04..2027-06-02 | 181 scored decision bar-dates (`WINDOW_START/WINDOW_END/WINDOW_DECISIONS` pinned in `scripts/score_btc_forward.py:47-50`) |
 | 2026-12-11 01:30 | First genuinely scored schedule record (Dec 10 bar) if armed in time (§2 step 3) |
 | 2027-06-03 01:30 | Records the last decision bar, 2027-06-02 (cutoff 2027-06-04T00:00Z) |
-| **2027-06-05 01:30** | **Earliest guaranteed verdict run**: first run that receives the Jun 4 bar (the Jun 2 trade's T+2 fill completes 2027-06-05T00:00Z) and can score it (audit §3) |
+| **2027-06-05 01:30** | **Earliest guaranteed verdict run**: first run that receives the Jun 4 bar (the Jun 2 trade's T+2 fill completes 2027-06-05T00:00Z); that run writes no Jun 4 decision (`beyond_window`, §5 step 6) but observes the Jun 2 fill, and scoring can complete from its state + rebuilt segments (audit §3) |
 | Conditional 2027-06-03 | If 2027-06-02 does **not** trade, no fill extends the horizon and scoring can complete after the Jun 3 run. Conditional on the final signal — cannot be promised ex ante |
 
 Verification at each step (expected outputs):
@@ -215,26 +237,73 @@ Verification at each step (expected outputs):
    live run. Live failures at the gate step after arming mean the variable
    was unset/changed — check `gh variable list` before anything else.
 6. **Verdict (offline, after 2027-06-05 01:30 run; conditional Jun 3 case
-   per table)** — download the latest `shadow-record-state` plus the
-   snapshot/forward segments the run used, then run the merged scorer
-   exactly as documented in its header (`scripts/score_btc_forward.py:5-8`):
+   per table)** — reconstruct the scorer's three exact input directories
+   on the owner's machine, then run the merged scorer
+   (`scripts/score_btc_forward.py:5-8`). The workflow never uploads the
+   snapshot/forward segments, so both are rebuilt deterministically from
+   public data with the same commands the workflow itself uses:
 
    ```bash
+   # (a) latest LIVE shadow state — pick the run, download with explicit --dir
+   gh run list --workflow btc-shadow-record.yml --branch main \
+       --status success --limit 5
+   #   take the newest successful run whose downloaded report.json has
+   #   "mode": "live" (a rehearsal report here = wrong run; do not score it)
+   mkdir -p /tmp/p06-verdict
+   gh run download <live-run-id> --name shadow-record-state \
+       --dir /tmp/p06-verdict/state
+   jq '{mode, processed: (.processed|length), beyond_window}' \
+       /tmp/p06-verdict/state/report.json
+   #   expect: mode=live; processed = dates handled by that single run
+
+   # (b) frozen snapshot (identical args to the workflow rebuild step)
+   python scripts/fetch_btcusdt_snapshot.py \
+       --start 2017-08 --end 2026-09 --out /tmp/p06-verdict/snapshot
+   #   expect printed: bars_sha256: 1ee07b5b24a5640da47e8be89964daf63a9bee86e18e8488fbf7136a10e53dce
+   #   (any other hash = wrong/stale snapshot; stop, do not score)
+
+   # (c) forward segment (collects every complete post-snapshot bar,
+   #     including the Jun 4 fill bar once it has completed)
+   python scripts/collect_btc_forward.py \
+       --snapshot /tmp/p06-verdict/snapshot --out /tmp/p06-verdict/forward
+   #   expect JSON with handoff 2026-09-30 -> 2026-10-01 and
+   #   complete_bars covering through at least 2027-06-04
+
+   # (d) score
    python scripts/score_btc_forward.py \
-       --state-dir /tmp/shadow-state \
-       --snapshot-dir /tmp/btcusdt-snapshot \
-       --forward-dir /tmp/btc-forward
+       --state-dir /tmp/p06-verdict/state \
+       --snapshot-dir /tmp/p06-verdict/snapshot \
+       --forward-dir /tmp/p06-verdict/forward \
+       --out /tmp/p06-verdict/verdict.json; echo "exit=$?"
    ```
 
    Expect exit 2 INCOMPLETE naming the smallest next step while anything is
    missing/pending; exit 0 with `verdict: ACCEPT|REJECT`,
-   `window_complete: true`, `missing_dates: []`, `pending_fills: {}` only
-   when all 181 dates and fill observability are satisfied. One known
-   check for the Jun 5 artifact: confirm no unexpected out-of-window
-   decision rows were written for Jun 4 — the scorer reports strays by
-   name in `stray_dates` and stays INCOMPLETE (exit 2) rather than scoring
-   around them; resolve as an owner decision at that time, never by
-   editing records.
+   `window_complete: true`, `missing_dates: []`, `stray_dates: []`,
+   `pending_fills: {}` only when all 181 dates and fill observability are
+   satisfied.
+
+   **Jun 4 mechanism (recording-side stop, code in this PR):** the Jun 5
+   01:30 schedule necessarily runs with `dates=2027-06-04`, one day past
+   the window. In live mode the recorder now passes
+   `decision_window_end=2027-06-02` (`FORWARD_WINDOW_END` in
+   `btc_shadow_log.py`, test-pinned equal to the scorer's `WINDOW_END`):
+   Jun 4 creates **no decision record** (the run report's
+   `beyond_window: ["2027-06-04"]`), while the same run still collects the
+   Jun 4 bar into its view and observes the Jun 2 trade's fill from it —
+   that bar then reaches the scorer through the rebuilt forward segment
+   in step (c) above. Justification against the preregistration:
+   Amendment 2 pins exactly the first 181 scored decisions,
+   `2026-12-04..2027-06-02` (`btcusdt-paper-v1-candidate.md:128-130`), so
+   a Jun 4 decision would be an unpreregistered 182nd record; and
+   Amendment 11 pins that the window is never moved to accommodate a
+   pending fill (:364-366) — the fill bar must be *observable* without
+   the window *extending*. The scorer's stray rejection is deliberately
+   **not** loosened: an out-of-window record still fails closed as
+   INCOMPLETE; the fix is that recording no longer creates one. Verify in
+   the Jun 5 run's `report.json`: `beyond_window` contains `2027-06-04`
+   and `decisions.jsonl` in state (a) contains no `2027-06-04` row.
+
 
 ## 6. What agents must NOT do
 
@@ -256,3 +325,35 @@ Verification at each step (expected outputs):
 - Must not flip any P06 tracker row on the basis of this packet. P06 stays
   **OPEN** until 181 recorded dates with fill observability produce a
   scorer verdict (§5 step 6).
+
+- Must not use `fresh_start=true` (or `--fresh-start` with a prior) to dodge
+  the mode guard, and never after a live chain exists (§2 step 2) — that
+  orphans recorded dates. Cross-mode inheritance is refused, not worked
+  around.
+## 7. Deviation log (PR #256 review revision, 2026-12-11)
+
+Packet-only revision was insufficient; these code/workflow deviations from
+the first packet draft are intentional, reviewed here, and preserve every
+acceptance criterion (181 decisions, exclusive cutoff, fail-closed,
+no arming by agents):
+
+1. **Fresh-chain guard (P0).** First draft assumed "no prior successful run"
+   for the first live run. Live state shows a successful *rehearsal* run
+   (`44218285623`) on `main`, and prior selection is an unfiltered
+   latest-success lookup — fixture rows would have seeded the live chain.
+   Deviation: record script refuses cross-mode priors in both directions;
+   workflow gains an explicit dispatch-only `fresh_start` input used
+   exactly once, on the first live dispatch (§2 step 2).
+2. **Jun 4 recording stop (P1).** First draft treated a possible Jun 4
+   stray as an owner-time decision. Traced through: the Jun 5 schedule
+   *necessarily* dispatches `dates=2027-06-04`, so the stray was certain,
+   not possible, and the scorer would stay INCOMPLETE forever. Deviation:
+   live recording stops creating decisions after 2027-06-02
+   (`decision_window_end`); the Jun 4 bar still enters the view/fill
+   observability and the rebuilt forward segment. Scorer stray rejection
+   unchanged. Justified in §5 step 6 (Amendment 2 :128-130; Amendment 11
+   :364-366).
+3. **Verdict inputs (P1).** First draft said "download state plus segments"
+   without commands; the workflow uploads no segments. Deviation: §5
+   step 6 now reconstructs all three scorer input dirs with the workflow's
+   own fetch/collect commands and a pinned-hash check.

@@ -286,3 +286,41 @@ def test_uncompleted_day_skips_without_recording(tmp_path):
     assert result["skipped"] == ["2024-03-20"]
     assert result["last_completed_date"] == "2024-03-04"
     assert list(_entries(state)) == ["2024-03-04"]
+
+
+def test_dates_after_decision_window_end_create_no_decision(tmp_path):
+    """Post-window schedule days write no stray decision (Amendment 2/11).
+
+    The Jun-4 analogue: a date past the window end lands in
+    ``beyond_window`` only — no decisions row — while the view still
+    carries its bar for in-window fill observability.
+    """
+    view, _, _ = _view(tmp_path)
+    state = tmp_path / "state"
+    result = run_shadow_days(
+        view=view,
+        forward_hash="f" * 64,
+        state_dir=state,
+        dates=["2024-03-05", "2024-03-06", "2024-03-07"],
+        received_at=_receipts(view),
+        recorded_at_ms=_daily_stamp("2024-03-05"),
+        decision_window_end="2024-03-06",
+    )
+    assert result["processed"] == ["2024-03-05", "2024-03-06"]
+    assert result["beyond_window"] == ["2024-03-07"]
+    assert "2024-03-07" not in _entries(state)
+    assert result["last_completed_date"] == "2024-03-06"
+    # A later run whose only date is beyond the window still observes
+    # fills for scored in-window days from bars beyond the end.
+    later = run_shadow_days(
+        view=view,
+        forward_hash="f" * 64,
+        state_dir=state,
+        dates=["2024-03-08"],
+        received_at=_receipts(view),
+        recorded_at_ms=_daily_stamp("2024-03-08"),
+        decision_window_end="2024-03-06",
+    )
+    assert later["processed"] == []
+    assert later["beyond_window"] == ["2024-03-08"]
+    assert "2024-03-08" not in _entries(state)

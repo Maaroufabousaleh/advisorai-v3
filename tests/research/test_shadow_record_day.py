@@ -199,3 +199,115 @@ def test_live_mode_refuses_without_flag_and_arm(tmp_path, monkeypatch):
             str(tmp_path / "rehearsal"),
             "--allow-live",
         )
+
+
+def _rehearsal_run(module, monkeypatch, state: Path):
+    _run(
+        module,
+        monkeypatch,
+        "--mode",
+        "rehearsal",
+        "--dates",
+        "2024-03-05",
+        "--recorded-at-ms",
+        str(bar_close_ms("2024-03-05") + 2 * HOUR_MS),
+        "--state-dir",
+        str(state),
+    )
+    return _report(state)
+
+
+def test_live_run_refuses_rehearsal_prior(tmp_path, monkeypatch):
+    """Mode mismatch fails closed before any seeding (fresh-chain guard)."""
+    module = _load()
+    prior = tmp_path / "rehearsal-prior"
+    _rehearsal_run(module, monkeypatch, prior)
+    monkeypatch.setenv("BTC_SHADOW_LIVE_ARMED", "true")
+    with pytest.raises(ValueError, match="does not match run mode 'live'"):
+        _run(
+            module,
+            monkeypatch,
+            "--mode",
+            "live",
+            "--allow-live",
+            "--dates",
+            "2024-03-05",
+            "--recorded-at-ms",
+            str(bar_close_ms("2024-03-05") + 2 * HOUR_MS),
+            "--state-dir",
+            str(tmp_path / "live-out"),
+            "--prior-state-dir",
+            str(prior),
+            "--snapshot-dir",
+            str(tmp_path / "snap"),
+            "--forward-dir",
+            str(tmp_path / "fwd"),
+            "--receipts",
+            str(tmp_path / "receipts.json"),
+        )
+    # Nothing was seeded into the refused run's state dir.
+    assert not (tmp_path / "live-out" / "decisions.jsonl").exists()
+
+
+def test_rehearsal_run_refuses_live_prior(tmp_path):
+    module = _load()
+    prior = tmp_path / "live-prior"
+    prior.mkdir()
+    (prior / "report.json").write_text(json.dumps({"mode": "live", "log_hashes": {}}))
+    with pytest.raises(ValueError, match="does not match run mode 'rehearsal'"):
+        module._copy_prior(prior, tmp_path / "out", expected_mode="rehearsal")
+    assert not (tmp_path / "out" / "decisions.jsonl").exists()
+
+
+def test_fresh_start_without_prior_is_a_fresh_chain(tmp_path, monkeypatch):
+    module = _load()
+    state = tmp_path / "fresh"
+    _run(
+        module,
+        monkeypatch,
+        "--mode",
+        "rehearsal",
+        "--fresh-start",
+        "--dates",
+        "2024-03-05",
+        "--recorded-at-ms",
+        str(bar_close_ms("2024-03-05") + 2 * HOUR_MS),
+        "--state-dir",
+        str(state),
+    )
+    report = _report(state)
+    assert report["processed"] == ["2024-03-05"]
+    assert "prior_report_sha256" not in report
+
+
+def test_fresh_start_contradicts_prior_state_dir(tmp_path, monkeypatch):
+    module = _load()
+    prior = tmp_path / "prior"
+    _rehearsal_run(module, monkeypatch, prior)
+    with pytest.raises(ValueError, match="contradicts"):
+        _run(
+            module,
+            monkeypatch,
+            "--mode",
+            "rehearsal",
+            "--fresh-start",
+            "--dates",
+            "2024-03-06",
+            "--recorded-at-ms",
+            str(bar_close_ms("2024-03-06") + 2 * HOUR_MS),
+            "--state-dir",
+            str(tmp_path / "out"),
+            "--prior-state-dir",
+            str(prior),
+        )
+
+
+def test_recorded_window_end_matches_scorer_window_end():
+    from advisorai.research.btc_shadow_log import FORWARD_WINDOW_END
+
+    scorer_path = SCRIPT.parent / "score_btc_forward.py"
+    spec = importlib.util.spec_from_file_location("score_btc_forward", scorer_path)
+    assert spec is not None and spec.loader is not None
+    scorer = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(scorer)
+    assert FORWARD_WINDOW_END == scorer.WINDOW_END == "2027-06-02"

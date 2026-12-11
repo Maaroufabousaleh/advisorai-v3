@@ -60,6 +60,7 @@ def run_shadow_days(
     received_at: dict[str, int],
     recorded_at_ms: int,
     costs_bps: str = "20",
+    decision_window_end: str | None = None,
 ) -> dict[str, Any]:
     """Run the shadow job over decision dates in order; idempotent.
 
@@ -68,6 +69,12 @@ def run_shadow_days(
     for a later run. Each processed date persists progress before moving
     on. After decisions, fills are observed for scored decisions at the
     first price printed after each decision's own record time.
+
+    When ``decision_window_end`` is set, dates after it create **no**
+    decision record (reported in ``beyond_window``): the preregistered
+    window never moves, so a post-window schedule day must not write a
+    stray decision. The view still carries those later bars, so fills
+    for in-window trades remain observable in the same run.
     """
     state = _read_state(state_dir)
     entries = _read_jsonl(state_dir / "decisions.jsonl")
@@ -78,8 +85,12 @@ def run_shadow_days(
     processed: list[str] = []
     quarantined: list[str] = []
     skipped: list[str] = []
+    beyond_window: list[str] = []
     for date in sorted(dates):
         if date in recorded:
+            continue
+        if decision_window_end is not None and date > decision_window_end:
+            beyond_window.append(date)
             continue
         record = log_forward_day(
             view=view,
@@ -121,6 +132,7 @@ def run_shadow_days(
         fills_logged.append(date)
     return {
         "processed": processed,
+        "beyond_window": beyond_window,
         "quarantined": quarantined,
         "skipped": skipped,
         "fills_logged": fills_logged,
