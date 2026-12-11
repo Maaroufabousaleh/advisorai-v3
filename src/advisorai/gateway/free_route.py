@@ -5,17 +5,20 @@ This module is *not* a competing gateway.  ``FreeFirstGatewayAdapter`` is a
 admits through ``PolicyGateway`` exactly like any other remote adapter.  It
 only changes *which verified-free model* a request is dispatched to:
 
-* candidates are the configured pinned model, then the ``openrouter/free``
-  router, then an explicit free-model fallback chain (default: the four
-  structured-capable zero-price ids ``openrouter/free``,
-  ``meta/muse-ember-1.1:free``, ``nvidia/nemotron-3.5-super-vl:free``,
-  ``liquid/lfm-3-1.7b:free`` — revalidated against the live catalogue at
-  call time, since the router rotates dated snapshots);
+* candidates are the configured pinned model, then an explicitly
+  configured router alias (only when ``router_model``/chain names it),
+  then an explicit free-model fallback chain (default: the three
+  structured-capable zero-price ids ``meta/muse-ember-1.1:free``,
+  ``nvidia/nemotron-3.5-super-vl:free``, ``liquid/lfm-3-1.7b:free`` —
+  revalidated against the live catalogue at call time).  The
+  ``openrouter/free`` router alias is never a default candidate: when
+  explicitly configured, its resolved model must still verify
+  post-dispatch (see ``_response_cost_verdict``);
 * a candidate is dispatched only when the model catalogue (injected or
   fetched via the existing OpenAI-compatible transport ``GET /models``,
-  TTL-cached in-process with an optional file cache) shows prompt and
-  completion pricing of exactly zero (and a zero/absent request price),
-  and — when the catalogue reports ``supported_parameters`` — the
+  TTL-cached in-process with an optional file cache) shows **every**
+  pricing field (prompt/completion/image/reasoning/cache*/…) at exactly
+  zero, and — when the catalogue reports ``supported_parameters`` — the
   capability the invocation mode needs (``structured_outputs``/``tools``);
 * there is no paid fallback path: when no verified-free candidate can serve
   the request the adapter raises :class:`FreeRouteError` (fail closed);
@@ -74,7 +77,6 @@ FREE_ROUTER_MODEL = "openrouter/free"
 #: Default explicit chain (all pricing-zero, structured-capable at diagnosis
 #: time; still re-verified against the live catalogue on every call).
 DEFAULT_FREE_FALLBACK_MODELS: tuple[str, ...] = (
-    "openrouter/free",
     "meta/muse-ember-1.1:free",
     "nvidia/nemotron-3.5-super-vl:free",
     "liquid/lfm-3-1.7b:free",
@@ -123,7 +125,7 @@ class FreeRouteError(GatewayFailure):
 # Catalogue parsing / zero-price verification
 # --------------------------------------------------------------------------
 
-Pricing = tuple[float, float, float | None]
+Pricing = tuple[float, float, float | None, bool]
 
 
 def _pricing_number(value: object) -> float | None:
@@ -163,8 +165,11 @@ def _catalogue_entries(payload: object) -> list[tuple[str, Mapping[str, object]]
 def parse_model_catalogue(payload: object) -> dict[str, Pricing]:
     """Parse an OpenAI-compatible ``GET /models`` payload.
 
-    Returns ``model -> (prompt, completion, request)`` per-million prices.
-    Malformed entries are dropped (unknown models are never verified free).
+    Returns ``model -> (prompt, completion, request, aux_all_zero)`` prices.
+    ``aux_all_zero`` is False when any other present pricing field
+    (image/reasoning/cache*/audio/…) is nonzero or unparseable — the
+    zero-price gate must consider every pricing field, not just
+    prompt/completion. Malformed entries are dropped.
     """
 
     catalogue: dict[str, Pricing] = {}
@@ -176,7 +181,19 @@ def parse_model_catalogue(payload: object) -> dict[str, Pricing]:
         completion = _pricing_number(pricing.get("completion"))
         if prompt is None or completion is None:
             continue
-        catalogue[model] = (prompt, completion, _pricing_number(pricing.get("request")))
+        aux_all_zero = True
+        for key, value in pricing.items():
+            if key in {"prompt", "completion", "request"}:
+                continue
+            number = _pricing_number(value)
+            if number is None or number != 0:
+                aux_all_zero = False
+        catalogue[model] = (
+            prompt,
+            completion,
+            _pricing_number(pricing.get("request")),
+            aux_all_zero,
+        )
     return catalogue
 
 
@@ -192,13 +209,14 @@ def parse_supported_parameters(payload: object) -> dict[str, frozenset[str]]:
 
 
 def is_verified_free(catalogue: Mapping[str, Pricing], model: str) -> bool:
-    """True only when catalogue pricing proves prompt == completion == 0."""
+    """True only when every catalogue pricing field proves zero cost."""
 
     pricing = catalogue.get(model)
     if pricing is None:
         return False
-    prompt, completion, request = pricing
-    return prompt == 0 and completion == 0 and (request is None or request == 0)
+    prompt, completion, request = pricing[0], pricing[1], pricing[2]
+    aux_all_zero = pricing[3] if len(pricing) > 3 else True
+    return prompt == 0 and completion == 0 and (request is None or request == 0) and aux_all_zero
 
 
 def parse_retry_after(value: object, *, now: datetime | None = None) -> float | None:
@@ -320,6 +338,8 @@ class ModelCatalogueCache:
         try:
             raw = json.loads(self._file_cache_path.read_text(encoding="utf-8"))
             fetched_at = float(raw["fetched_at"])
+            if not isfinite(fetched_at) or fetched_at > now + 60.0:
+                return None  # future timestamp beyond clock skew: stale
             if now - fetched_at >= self._ttl:
                 return None
             self._supported = parse_supported_parameters(raw["data"])
@@ -545,12 +565,15 @@ class PerModelCircuitBreaker:
             self._states[model_key] = _BreakerState()
 
     def record_failure(self, model_key: str, *, retryable: bool) -> None:
-        if not retryable:
-            return
         with self._lock:
             state = self._states.setdefault(model_key, _BreakerState())
             was_probe = state.probe_inflight
-            state.probe_inflight = False
+            state.probe_inflight = False  # never wedge a half-open probe
+            if not retryable:
+                if was_probe:
+                    # Model responded (non-capacity failure): close breaker.
+                    self._states[model_key] = _BreakerState()
+                return
             state.consecutive_failures += 1
             if was_probe or state.consecutive_failures >= self.failure_threshold:
                 state.opened_at = self._clock()
@@ -650,7 +673,7 @@ class FreeFirstGatewayAdapter:
         catalogue: Callable[[], object] | Mapping[str, object] | ModelCatalogueCache | None = None,
         candidate_models: Sequence[str] | None = None,
         pinned_model: str | None = None,
-        router_model: str = FREE_ROUTER_MODEL,
+        router_model: str | None = None,
         daily_budget: DailyRequestBudget | None = None,
         daily_budget_limit: int = DEFAULT_FREE_DAILY_REQUEST_BUDGET,
         daily_budget_path: str | Path | None = None,
@@ -693,9 +716,9 @@ class FreeFirstGatewayAdapter:
         self._transport = transport
         self._adapter_factory = adapter_factory
         self.pinned_model = (pinned_model or route.model).strip()
-        if not self.pinned_model or not router_model.strip():
+        if not self.pinned_model or (router_model is not None and not router_model.strip()):
             raise ValueError("free-first pinned/router models cannot be blank")
-        self.router_model = router_model.strip()
+        self.router_model = router_model.strip() if router_model is not None else None
         self.candidate_models = chain
         self.max_retries = int(max_retries)
         self.max_concurrency = int(max_concurrency)
@@ -740,13 +763,64 @@ class FreeFirstGatewayAdapter:
         return clone
 
     def candidate_model_list(self, *, pinned_model: str | None = None) -> tuple[str, ...]:
-        ordered = [pinned_model or self.pinned_model, self.router_model, *self.candidate_models]
+        ordered = [
+            pinned_model or self.pinned_model,
+            *([self.router_model] if self.router_model else []),
+            *self.candidate_models,
+        ]
         result: list[str] = []
         for model in ordered:
             name = model.strip()
             if name and name not in result:
                 result.append(name)
         return tuple(result)
+
+    def _is_alias_model(self, model: str) -> bool:
+        return model == FREE_ROUTER_MODEL or (
+            self.router_model is not None and model == self.router_model
+        )
+
+    def _response_cost_verdict(
+        self,
+        response: GatewayResponse,
+        *,
+        candidate: str,
+        catalogue: Mapping[str, Pricing],
+    ) -> tuple[bool, str]:
+        """Zero-cost evidence for a dispatched response (fail closed).
+
+        Accept requires no present cost > 0 and either explicit zero cost
+        fields present in the response, or a catalogue-verified candidate
+        whose model matches the response model.  An alias/resolved model
+        different from the candidate requires BOTH: resolved model in the
+        zero-price catalogue AND explicit zero cost present.
+        """
+
+        # expected_cost_usd is deliberately excluded: adapters derive it
+        # from estimated cost, so it would mask genuinely absent cost fields.
+        present = [
+            value
+            for value in (
+                response.billed_cost_usd,
+                response.input_price_per_million,
+                response.output_price_per_million,
+                response.request_price_usd,
+            )
+            if value is not None
+        ]
+        if any(value > 0 for value in present) or response.estimated_cost_usd > 0:
+            return False, "paid_present"
+        explicit_zero = bool(present) and all(value == 0 for value in present)
+        resolved = response.actual_model or response.route.model
+        if resolved == candidate and response.route.model == candidate:
+            if explicit_zero:
+                return True, "explicit_zero"
+            if is_verified_free(catalogue, candidate):
+                return True, "catalogue_match"
+            return False, "unverified"
+        if explicit_zero and is_verified_free(catalogue, resolved):
+            return True, "alias_resolved_zero"
+        return False, "alias_unverified" if explicit_zero else "absent_cost"
 
     def _delegate(self, candidate_route: GatewayRoute) -> ModelGatewayPort:
         if self._adapter_factory is not None:
@@ -851,13 +925,17 @@ class FreeFirstGatewayAdapter:
         for model in verified_models:
             if dispatches > self.max_retries:
                 break
+            remaining_before = deadline - self._clock()
+            if remaining_before <= 0:
+                last_reason = "deadline_exhausted"
+                break
             model_key = f"{self.route.gateway}/{model}"
             candidate_route = self.route.model_copy(update={"model": model})
-            # Single-attempt delegate budget: this scheduler owns retries.
-            single_budget = (
-                request.generation_budget.model_copy(update={"maximum_attempts": 1})
-                if request.generation_budget.maximum_attempts != 1
-                else request.generation_budget
+            # Single-attempt delegate budget bounded by the overall
+            # deadline: this scheduler owns retries.
+            delegate_timeout = min(request.generation_budget.timeout_seconds, remaining_before)
+            single_budget = request.generation_budget.model_copy(
+                update={"maximum_attempts": 1, "timeout_seconds": delegate_timeout}
             )
             candidate_request = request.model_copy(
                 update={"route": candidate_route, "generation_budget": single_budget}
@@ -1015,17 +1093,15 @@ class FreeFirstGatewayAdapter:
                     failure_metadata=metadata,
                     attempt_metadata=tuple(attempts),
                 )
-            paid = (
-                (response.billed_cost_usd or 0) > 0
-                or (response.estimated_cost_usd or 0) > 0
-                or (response.input_price_per_million or 0) > 0
-                or (response.output_price_per_million or 0) > 0
-                or (response.request_price_usd or 0) > 0
+            cost_ok, cost_evidence = self._response_cost_verdict(
+                response, candidate=model, catalogue=catalogue
             )
-            if paid:
+            if not cost_ok:
                 metadata = {
                     "error_type": "paid_response_rejected",
                     "model": model,
+                    "resolved_model": response.actual_model or response.route.model,
+                    "cost_evidence": cost_evidence,
                     "provider": candidate_route.provider,
                     "gateway": candidate_route.gateway,
                     "attempt_index": dispatches - 1,
@@ -1064,6 +1140,8 @@ class FreeFirstGatewayAdapter:
                 **dict(response.routing_metadata),
                 "free_first": True,
                 "candidate_model": model,
+                "alias_model": self._is_alias_model(model),
+                "cost_evidence": cost_evidence,
                 "attempt_index": dispatches - 1,
             }
             if fallback_reason:

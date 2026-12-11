@@ -140,13 +140,12 @@ def build_free_first_gateway(
     unless the live catalogue proves it free.
     """
 
+    # No template price zeroing: stamped zero prices would mask absent-cost
+    # responses; catalogue verification is the scheduler's job.
     template = build_direct_gateway(
         settings,
         route_template,
         allowed_hosts=allowed_hosts,
-        input_price_per_million=0.0,
-        output_price_per_million=0.0,
-        request_price_usd=0.0,
     )
     return FreeFirstGatewayAdapter(
         route=route_template,

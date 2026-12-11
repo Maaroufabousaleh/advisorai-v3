@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import json
 from datetime import UTC, datetime, timedelta
 from email.utils import format_datetime
 
 import pytest
 
 from advisorai.gateway import (
+    DEFAULT_FREE_FALLBACK_MODELS,
     DailyRequestBudget,
     FreeFirstGatewayAdapter,
     FreeRouteError,
@@ -80,10 +82,12 @@ class FakeTransport:
     def __init__(self, script: dict[str, list[object]]) -> None:
         self.script = {model: list(outcomes) for model, outcomes in script.items()}
         self.calls: list[str] = []
+        self.budgets: list[float] = []
 
     def __call__(self, request: GatewayRequest) -> dict[str, object]:
         model = request.route.model
         self.calls.append(model)
+        self.budgets.append(request.generation_budget.timeout_seconds)
         outcome = self.script[model].pop(0)
         if isinstance(outcome, BaseException):
             raise outcome
@@ -93,7 +97,7 @@ class FakeTransport:
             "content": payload.get("content", "ok"),
             "typed_payload": payload.get("typed_payload", {"claims": []}),
             "actual_provider": request.route.provider,
-            "actual_model": model,
+            "actual_model": payload.get("actual_model", model),
             "actual_gateway": request.route.gateway,
             "actual_endpoint_variant": request.route.endpoint_variant or "endpoint",
             "finish_reason": payload.get("finish_reason", "stop"),
@@ -109,13 +113,20 @@ def catalogue_payload(
     pricing: dict[str, tuple[str, str]],
     *,
     supported: dict[str, list[str]] | None = None,
+    aux_pricing: dict[str, dict[str, str]] | None = None,
 ) -> dict[str, object]:
     supported = supported or {}
+    aux_pricing = aux_pricing or {}
     return {
         "data": [
             {
                 "id": model,
-                "pricing": {"prompt": prompt, "completion": completion, "request": "0"},
+                "pricing": {
+                    "prompt": prompt,
+                    "completion": completion,
+                    "request": "0",
+                    **aux_pricing.get(model, {}),
+                },
                 "supported_parameters": supported.get(model, ["structured_outputs", "tools"]),
             }
             for model, (prompt, completion) in pricing.items()
@@ -592,6 +603,227 @@ def test_route_profile_free_first_rejects_paid_style_admission():
             RouteTier.CONTRIBUTOR_PUBLIC,
             adapter,
             exact_policy,
+            terms,
+            preference="free_first",
+        )
+
+
+def test_default_chain_contains_explicit_ids_only_no_router_alias():
+    assert DEFAULT_FREE_FALLBACK_MODELS == (
+        "meta/muse-ember-1.1:free",
+        "nvidia/nemotron-3.5-super-vl:free",
+        "liquid/lfm-3-1.7b:free",
+    )
+    assert ROUTER not in DEFAULT_FREE_FALLBACK_MODELS
+    adapter = FreeFirstGatewayAdapter(
+        route=template_route(),
+        transport=FakeTransport({}),
+        catalogue=FREE_CATALOGUE,
+    )
+    assert adapter.candidate_model_list() == DEFAULT_FREE_FALLBACK_MODELS
+    assert ROUTER not in adapter.candidate_model_list()
+
+
+def test_aux_priced_model_rejected_despite_zero_prompt_completion():
+    transport = FakeTransport({ROUTER: [{}]})
+    catalogue = catalogue_payload(
+        {PINNED: ("0", "0"), ROUTER: ("0", "0")},
+        aux_pricing={PINNED: {"image": "0.0002", "cache_read": "0"}},
+    )
+    adapter = make_adapter(transport, catalogue, candidate_models=(ROUTER,))
+
+    response = adapter.complete(make_request(template_route()))
+
+    assert response.route.model == ROUTER
+    assert transport.calls == [ROUTER]  # aux-priced pinned model never dispatched
+
+
+def test_alias_resolved_paid_model_rejected_then_next_free_succeeds():
+    recorder = GatewayRecorder()
+    transport = FakeTransport({ROUTER: [{"actual_model": PAID}], NEXT: [{}]})
+    catalogue = catalogue_payload({ROUTER: ("0", "0"), NEXT: ("0", "0"), PAID: ("1", "2")})
+    adapter = make_adapter(
+        transport,
+        catalogue,
+        recorder=recorder,
+        route=template_route(ROUTER),
+        pinned_model=ROUTER,
+        candidate_models=(NEXT,),
+    )
+
+    response = adapter.complete(make_request(template_route(ROUTER)))
+
+    assert response.route.model == NEXT
+    assert transport.calls == [ROUTER, NEXT]
+    assert response.attempt_metadata[0]["fallback_reason"] == "paid_response_rejected"
+    assert response.attempt_metadata[0]["resolved_model"] == PAID
+    assert response.attempt_metadata[0]["cost_evidence"] == "alias_unverified"
+    assert recorder.calls[0].succeeded is False
+    assert recorder.calls[0].fallback_reason == "paid_response_rejected"
+    assert recorder.calls[1].succeeded is True
+
+
+def test_absent_cost_fields_rejected_for_alias_resolution():
+    absent = {
+        "actual_model": PAID,
+        "billed_cost_usd": None,
+        "input_price_per_million": None,
+        "output_price_per_million": None,
+        "request_price_usd": None,
+        "estimated_cost_usd": 0,
+    }
+    transport = FakeTransport({ROUTER: [absent], NEXT: [{}]})
+    catalogue = catalogue_payload({ROUTER: ("0", "0"), NEXT: ("0", "0"), PAID: ("1", "2")})
+    adapter = make_adapter(
+        transport,
+        catalogue,
+        route=template_route(ROUTER),
+        pinned_model=ROUTER,
+        candidate_models=(NEXT,),
+    )
+
+    response = adapter.complete(make_request(template_route(ROUTER)))
+
+    assert response.route.model == NEXT
+    assert response.attempt_metadata[0]["cost_evidence"] == "absent_cost"
+
+
+def test_absent_cost_accepted_only_via_catalogue_match_for_explicit_model():
+    absent = {
+        "billed_cost_usd": None,
+        "input_price_per_million": None,
+        "output_price_per_million": None,
+        "request_price_usd": None,
+        "estimated_cost_usd": 0,
+    }
+    transport = FakeTransport({PINNED: [absent]})
+    adapter = make_adapter(transport, catalogue_payload({PINNED: ("0", "0")}))
+
+    response = adapter.complete(make_request(template_route()))
+
+    assert response.route.model == PINNED
+    assert response.routing_metadata["cost_evidence"] == "catalogue_match"
+
+
+def test_delegate_timeout_propagated_from_overall_deadline():
+    transport = FakeTransport({PINNED: [{}]})
+    adapter = make_adapter(
+        transport,
+        catalogue_payload({PINNED: ("0", "0")}),
+        overall_deadline_seconds=5.0,
+    )
+
+    adapter.complete(make_request(template_route()))
+
+    assert transport.budgets == [5.0]
+
+
+def test_pre_dispatch_deadline_check_skips_remaining_candidates():
+    clock = FakeClock()
+    calls: list[str] = []
+
+    def transport(request: GatewayRequest) -> dict[str, object]:
+        calls.append(request.route.model)
+        clock.advance(999.0)
+        raise Fake429()
+
+    adapter = make_adapter(
+        transport,  # type: ignore[arg-type]
+        FREE_CATALOGUE,
+        clock=clock,
+        overall_deadline_seconds=10.0,
+        backoff_steps_seconds=(0.0,),
+    )
+
+    with pytest.raises(FreeRouteError) as excinfo:
+        adapter.complete(make_request(template_route()))
+
+    assert excinfo.value.reason == "deadline_exhausted"
+    assert calls == [PINNED]
+
+
+def test_breaker_half_open_nonretryable_failure_does_not_wedge():
+    clock = FakeClock()
+    breaker = PerModelCircuitBreaker(2, cooldown_seconds=180.0, clock=clock)
+    breaker.record_failure("m", retryable=True)
+    breaker.record_failure("m", retryable=True)
+    assert breaker.is_open("m")
+    clock.advance(181.0)
+    assert breaker.allows("m") is True  # half-open probe claimed
+    breaker.record_failure("m", retryable=False)
+    assert breaker.allows("m") is True  # probe released, not wedged
+    assert breaker.is_open("m") is False
+
+
+def test_file_cache_future_timestamp_treated_as_stale(tmp_path):
+    path = tmp_path / "catalogue.json"
+    path.write_text(
+        json.dumps({"fetched_at": 10_000.0 + 100_000.0, "data": FREE_CATALOGUE}),
+        encoding="utf-8",
+    )
+    fetches = 0
+
+    def fetch() -> object:
+        nonlocal fetches
+        fetches += 1
+        return {"data": []}
+
+    cache = ModelCatalogueCache(
+        fetch, ttl_seconds=300.0, file_cache_path=path, clock=lambda: 10_000.0
+    )
+    assert cache.is_free(PINNED) is False
+    assert fetches == 1
+
+
+def test_plain_adapter_free_first_profile_rejected():
+    route = template_route()
+    terms = ProviderTerms.from_route(
+        route, tier=GatewayTier.CONTRIBUTOR, allowed_data_classes=(GatewayDataClass.PUBLIC,)
+    )
+    dynamic_policy = ProviderRoutePolicy(
+        route_tier=RouteTier.CONTRIBUTOR_PUBLIC,
+        data_collection="deny",
+        allow_fallbacks=True,
+        actual_identity_mode="dynamic",
+        reproducible=False,
+    )
+    plain = TypedGatewayAdapter("plain", route, lambda request: {"content": "x"})
+    with pytest.raises(ValueError, match="FreeFirstGatewayAdapter"):
+        RouteProfile(
+            "plain-free",
+            RouteTier.CONTRIBUTOR_PUBLIC,
+            plain,
+            dynamic_policy,
+            terms,
+            preference="free_first",
+            free_fallback_models=(NEXT,),
+        )
+
+
+def test_empty_chain_free_first_profile_rejected():
+    route = template_route()
+    terms = ProviderTerms.from_route(
+        route, tier=GatewayTier.CONTRIBUTOR, allowed_data_classes=(GatewayDataClass.PUBLIC,)
+    )
+    dynamic_policy = ProviderRoutePolicy(
+        route_tier=RouteTier.CONTRIBUTOR_PUBLIC,
+        data_collection="deny",
+        allow_fallbacks=True,
+        actual_identity_mode="dynamic",
+        reproducible=False,
+    )
+    adapter = FreeFirstGatewayAdapter(
+        route=route,
+        transport=FakeTransport({}),
+        catalogue=FREE_CATALOGUE,
+        candidate_models=(),
+    )
+    with pytest.raises(ValueError, match="non-empty"):
+        RouteProfile(
+            "empty-free",
+            RouteTier.CONTRIBUTOR_PUBLIC,
+            adapter,
+            dynamic_policy,
             terms,
             preference="free_first",
         )

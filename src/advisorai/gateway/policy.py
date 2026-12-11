@@ -41,6 +41,7 @@ from advisorai.ports import (
 )
 
 from .core import GatewayAttempt, GatewayFailure, GatewayRecorder
+from .free_route import FreeFirstGatewayAdapter
 
 
 class GatewayPolicyError(PermissionError):
@@ -858,6 +859,10 @@ class RouteProfile:
         if self.preference == "free_first":
             if self.route_tier is not RouteTier.CONTRIBUTOR_PUBLIC:
                 raise ValueError("free_first profiles are public contributor routes only")
+            if not isinstance(self.adapter, FreeFirstGatewayAdapter):
+                raise ValueError("free_first profiles require a FreeFirstGatewayAdapter")
+            if not (self.free_fallback_models or self.adapter.candidate_models):
+                raise ValueError("free_first profiles require a non-empty free model chain")
             if self.fallback_profile_ids:
                 raise ValueError("free_first profiles cannot declare profile fallbacks")
             if self.provider_policy.endpoint_admission is not None:
