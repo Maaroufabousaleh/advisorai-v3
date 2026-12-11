@@ -106,6 +106,33 @@ Reopen trigger: licensed PIT constituents + delisted bars (paid procurement
 decision), or explicit Stooq bulk consent — never gate circumvention.
 SEC EDGAR identity metadata remains adopted (CIKs resolved 15/17 delisted names).
 
+## NR-2026-12-10-05 — Qlib corrected experiment: no 105-ticker strategy passes the preregistered gate (2026-12-11)
+
+Preregistration: `qlib-corrected-experiment-preregistration-2026-12-10.md`
+(committed before any run; deviations D0/D1 logged there). Results:
+`qlib-corrected-experiment-results-2026-12-10.md`. Universe: 105
+present-day tickers (HIGH survivorship bias, 0 delisted), walk-forward
+folds 2016–2025 within VIEWED data, next-open execution, 5 bps costs,
+compounded accounting. Pooled compounded net / mean weekly IC:
+Top20-LGBM eq +860.49% / +0.0125 (costs 3218.0 bps, maxDD −53.19%);
+Top20-Ridge eq +941.81% / +0.0187 (3401.5 bps, −47.34%); vol-scaled
+variants strictly worse (+751.55% / +789.42%); momentum-252 baseline
++880.37% / +0.0070 (571.5 bps); buy-and-hold EW +621.21%.
+
+Preregistered gate (H1 IC>0.02 AND H2 beat both baselines): LGBM fails
+H1 and H2 (loses to momentum); Ridge passes H2 but fails H1 by 0.0013
+(+0.0187 < 0.02, applied as registered). **No candidate passes →
+Top20-LGBM, Top20-Ridge and both vol-scaled variants REJECTED FOR
+PROMOTION in this scope.** A first completed run with an
+execution-day accounting bug (Deviation D1: LGBM −79.00%, BH-EW 0.00%)
+was superseded in full by the corrected rerun and is recorded only as
+a superseded artefact. This entry rejects the *strategies*; the Qlib
+framework execution itself passed (manifest-verified provider,
+aligned labels, deterministic refit diff 0.0).
+Reopen trigger: licensed PIT constituents incl. delisted names under a
+new preregistration with forward (post-2025) paper evidence — the
+viewed, survivorship-biased window cannot reopen these candidates.
+
 ## NR-2026-12-10-06 — RD-Agent (I7): DEFERRED, discovery untested (2026-12-10)
 
 Preregistration: `rdagent-spike-preregistration-2026-12-10.md`; memo:
