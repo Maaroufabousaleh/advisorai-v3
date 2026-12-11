@@ -25,6 +25,15 @@
 # variable to "true" AFTER this file is merged to the default branch and
 # P04 has landed. The next 01:30 UTC schedule then records live. Until
 # then every live trigger fails loudly at the gate step.
+#
+# Fresh-chain guard: prior state is picked as the latest successful run,
+# which may belong to the OTHER mode (a rehearsal success on main must
+# never seed the live chain). The record script refuses a prior whose
+# report mode differs from the run mode. A genuinely new chain (e.g. the
+# first live run, when only a rehearsal success exists) is explicit:
+# dispatch with fresh_start=true, which seeds nothing and passes
+# --fresh-start. Never rely on the unfiltered latest-success lookup to
+# mean "same mode".
 on:
   schedule:
     # 01:30 UTC daily: after the 00:00 UTC close plus formation buffer.
@@ -49,6 +58,11 @@ on:
         description: "Prior run id for state continuity (default: latest)"
         required: false
         default: ""
+      fresh_start:
+        description: "Start a new chain: seed no prior state (dispatch only; schedule never sets this)"
+        required: false
+        default: false
+        type: boolean
   push:
     paths:
       - .github/shadow-rehearsal.json
@@ -93,7 +107,7 @@ jobs:
               echo "dates=${{ inputs.dates }}"
               echo "stamp_ms=${{ inputs.recorded_at_ms }}"
               echo "prior_run_id=${{ inputs.prior_run_id }}"
-              echo "fresh_chain=false"
+              echo "fresh_chain=${{ inputs.fresh_start }}"
             } >> "$GITHUB_ENV"
           fi
       - name: Download prior state (if any)
@@ -118,13 +132,15 @@ jobs:
           PYTEST_DISABLE_PLUGIN_AUTOLOAD: "1"
         run: |
           PRIOR_ARG=""
+          FRESH_ARG=""
+          [ "$fresh_chain" = "true" ] && FRESH_ARG="--fresh-start"
           [ -d /tmp/prior-state ] && PRIOR_ARG="--prior-state-dir /tmp/prior-state"
           # shellcheck disable=SC2086
           uv run --locked python scripts/run_shadow_record_day.py \
             --mode rehearsal \
             --dates "$dates" \
             --recorded-at-ms "$stamp_ms" \
-            --state-dir /tmp/shadow-state $PRIOR_ARG
+            --state-dir /tmp/shadow-state $PRIOR_ARG $FRESH_ARG
       - name: Upload evidence
         uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5
         with:
@@ -200,6 +216,7 @@ jobs:
           EOF
       - name: Resolve decision dates and record stamp
         run: |
+          echo "fresh_start=${{ inputs.fresh_start }}" >> "$GITHUB_ENV"
           if [ -n "${{ inputs.dates }}" ]; then
             echo "dates=${{ inputs.dates }}" >> "$GITHUB_ENV"
             echo "stamp_ms=${{ inputs.recorded_at_ms }}" >> "$GITHUB_ENV"
@@ -213,17 +230,25 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           PRIOR="${{ inputs.prior_run_id }}"
-          if [ -z "$PRIOR" ]; then
+          if [ "$fresh_start" = "true" ]; then
+            if [ -n "$PRIOR" ]; then
+              echo "fresh_start contradicts prior_run_id; pin one or the other"; exit 1
+            fi
+            echo "fresh_start=true; starting a new chain with no prior."
+          elif [ -z "$PRIOR" ]; then
             PRIOR=$(gh run list --workflow btc-shadow-record.yml \
               --branch "${{ github.ref_name }}" --status success --limit 1 \
               --json databaseId --jq '.[0].databaseId // empty') \
               || { echo "prior lookup failed; pin prior_run_id explicitly"; exit 1; }
-          fi
-          if [ -n "$PRIOR" ]; then
+            if [ -n "$PRIOR" ]; then
+              echo "prior_run_id=$PRIOR" >> "$GITHUB_ENV"
+              gh run download "$PRIOR" --name shadow-record-state --dir /tmp/prior-state
+            else
+              echo "No prior successful run; starting a fresh chain."
+            fi
+          else
             echo "prior_run_id=$PRIOR" >> "$GITHUB_ENV"
             gh run download "$PRIOR" --name shadow-record-state --dir /tmp/prior-state
-          else
-            echo "No prior successful run; starting a fresh chain."
           fi
       - name: Record live day
         env:
@@ -231,6 +256,8 @@ jobs:
           BTC_SHADOW_LIVE_ARMED: ${{ vars.SHADOW_LIVE_ARMED }}
         run: |
           PRIOR_ARG=""
+          FRESH_ARG=""
+          [ "$fresh_start" = "true" ] && FRESH_ARG="--fresh-start"
           [ -d /tmp/prior-state ] && PRIOR_ARG="--prior-state-dir /tmp/prior-state"
           # shellcheck disable=SC2086
           uv run --locked python scripts/run_shadow_record_day.py \
@@ -240,7 +267,7 @@ jobs:
             --snapshot-dir /tmp/btcusdt-snapshot \
             --forward-dir /tmp/btc-forward \
             --receipts /tmp/btc-forward/receipts.json \
-            --state-dir /tmp/shadow-state $PRIOR_ARG
+            --state-dir /tmp/shadow-state $PRIOR_ARG $FRESH_ARG
       - name: Upload evidence
         uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5
         with:
