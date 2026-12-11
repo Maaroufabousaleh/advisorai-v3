@@ -46,6 +46,12 @@ from .github_release import (
     VerifiedGitHubReleaseContent,
     build_github_release_clients,
 )
+from .hermes_builder import (
+    HermesBuilderResult,
+    HermesCandidate,
+    MethodPacket,
+    run_hermes_builder,
+)
 from .jobs import JobState, ResearchCoordinator, ResearchJob, ResearchRole
 from .registry import ResearchRegistry
 from .retrieval import ResearchRetrieval, RetrievalHit, librarian_search
@@ -112,4 +118,8 @@ __all__ = [
     "factor_fingerprint",
     "factor_hash",
     "parse_factor",
+    "HermesBuilderResult",
+    "HermesCandidate",
+    "MethodPacket",
+    "run_hermes_builder",
 ]
