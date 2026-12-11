@@ -50,6 +50,7 @@ from advisorai.execution import (
 )
 from advisorai.learning import PaperDecisionRecord, PaperLearningLoop, PaperOutcome
 from advisorai.ledger import LedgerEvent, LedgerNamespace, SqliteLedgers
+from advisorai.observability import StructuredTrace, TraceStore
 from advisorai.runtime import PaperRuntime, PaperRuntimeConfig
 
 from .clock import RealSessionClock, SessionClock, VirtualSessionClock
@@ -58,6 +59,7 @@ from .records import (
     DataGapResolutionRecord,
     PITSnapshotVerification,
     RecoveryMode,
+    SessionEndRecord,
     SessionOutcome,
 )
 from .supervisor import SessionRecoveryChecks, SessionStopChecks, SessionSupervisor, WorkerRegistry
@@ -359,6 +361,7 @@ class PaperOwnerApplication:
         adapters: OwnerApplicationAdapters | None = None,
         venue_profile: str = "local-simulator",
         clock: SessionClock | None = None,
+        trace_store: TraceStore | None = None,
     ) -> None:
         if venue_profile not in {
             "local-simulator",
@@ -391,6 +394,9 @@ class PaperOwnerApplication:
         self._scheduler_error: BaseException | None = None
         self._scheduler_thread: threading.Thread | None = None
         self._owner_session_id: UUID | None = None
+        self.trace_store = trace_store
+        self._trace_cycle_cutoffs: list[datetime] = []
+        self._last_checkpoint_hash: str | None = None
         self._snapshots: dict[datetime, Snapshot] = {}
         self._worker_registry = WorkerRegistry()
         self._lease_id = None
@@ -493,11 +499,12 @@ class PaperOwnerApplication:
             print(f"decision={decision}", flush=True)
         if recovery.recovery_mode is RecoveryMode.ABSTAIN:
             print("RECOVERY INCOMPLETE: paper proposals remain disabled.", flush=True)
-            self.supervisor.stop(
+            end = self.supervisor.stop(
                 outcome=SessionOutcome.UNCLEAN,
                 unfinished_work=("recovery_checks_failed",),
                 stop_checks=self._stop_checks(),
             )
+            self._emit_end_trace(end)
             return 2
         try:
             self._prepare_current_state()
@@ -553,6 +560,7 @@ class PaperOwnerApplication:
                 if not scheduler_alive:
                     self._remove_owner_record(start.session_id)
                 print(f"outcome={end.outcome.value}", flush=True)
+                self._emit_end_trace(end)
             raise
 
     def _wait_and_stop(self, session_id: UUID) -> int:
@@ -622,6 +630,7 @@ class PaperOwnerApplication:
         print(f"outcome={end.outcome.value}", flush=True)
         print(f"reconciliation={end.reconciliation_state}", flush=True)
         print(f"leases_released={end.leases_released}", flush=True)
+        self._emit_end_trace(end)
         return 0 if end.outcome is SessionOutcome.CLEAN else 2
 
     def _scheduler(self) -> None:
@@ -676,12 +685,13 @@ class PaperOwnerApplication:
                         watermarks=marks,
                     )
                     self._record_due_outcomes(cutoff)
-                    self.supervisor.checkpoint(
+                    checkpoint = self.supervisor.checkpoint(
                         artifact_ids=(snapshot.artifact_id,),
                         watermarks=marks,
                         pending_work=("paper_scheduler_active",),
                     )
                     self._last_cutoff = cutoff
+                    self._emit_cycle_trace(cutoff, checkpoint.checkpoint_hash)
                 if self.clock.wait(self.stop_requested, self.config.interval_seconds):
                     break
         except BaseException as exc:
@@ -691,6 +701,69 @@ class PaperOwnerApplication:
             self._scheduler_done.set()
             if self._shutdown_finalized.is_set() and self._owner_session_id is not None:
                 self._remove_owner_record(self._owner_session_id)
+
+    def _emit_cycle_trace(self, cutoff: datetime, checkpoint_hash: str) -> None:
+        """Record one opt-in trace row for a checkpointed cycle, if enabled."""
+        if self.trace_store is None or self._owner_session_id is None:
+            return
+        self._trace_cycle_cutoffs.append(cutoff)
+        self._last_checkpoint_hash = checkpoint_hash
+        self._write_trace(
+            StructuredTrace(
+                at=cutoff,
+                component="owner-session",
+                event="session_checkpoint",
+                severity="info",
+                fields={
+                    "session_id": str(self._owner_session_id),
+                    "cycle_cutoffs": [cutoff.isoformat()],
+                    "checkpoint_hash": checkpoint_hash,
+                    "outcome": "checkpoint",
+                },
+            )
+        )
+
+    def _emit_end_trace(self, end: SessionEndRecord) -> None:
+        """Record the opt-in end-of-session trace row, if a sink is attached."""
+        if self.trace_store is None:
+            return
+        checkpoint_hash = self._latest_checkpoint_hash(end.session_id) or self._last_checkpoint_hash
+        fields: dict[str, object] = {
+            "session_id": str(end.session_id),
+            "cycle_cutoffs": [cutoff.isoformat() for cutoff in self._trace_cycle_cutoffs],
+            "outcome": end.outcome.value,
+        }
+        if checkpoint_hash:
+            fields["checkpoint_hash"] = checkpoint_hash
+        self._write_trace(
+            StructuredTrace(
+                at=end.ended_at,
+                component="owner-session",
+                event="session_ended",
+                severity="info" if end.outcome is SessionOutcome.CLEAN else "error",
+                fields=fields,
+            )
+        )
+
+    def _write_trace(self, trace: StructuredTrace) -> None:
+        # The sink is observability-only and the ledger stays authoritative,
+        # so a trace-store failure must not fault the paper session.
+        assert self.trace_store is not None
+        try:
+            self.trace_store.write(trace)
+        except Exception:
+            return
+
+    def _latest_checkpoint_hash(self, session_id: UUID) -> str | None:
+        for event in reversed(self.ledgers.events(LedgerNamespace.MISSION)):
+            if event.event_type != "session_checkpoint":
+                continue
+            payload = event.payload.get("checkpoint")
+            if not isinstance(payload, dict) or payload.get("session_id") != str(session_id):
+                continue
+            value = payload.get("checkpoint_hash")
+            return value if isinstance(value, str) and value else None
+        return None
 
     def _prepare_current_state(self) -> None:
         """Recover OMS/account projections from the configured paper venue."""

@@ -22,8 +22,10 @@ from pathlib import Path
 
 import pytest
 
+from advisorai.api.dashboard import DashboardProjection
 from advisorai.execution import AccountState
 from advisorai.ledger import LedgerNamespace, SqliteLedgers
+from advisorai.observability import TraceStore
 from advisorai.session import VirtualSessionClock
 from advisorai.session.application import (
     OwnerApplicationAdapters,
@@ -76,6 +78,7 @@ def _owner(
     *,
     name: str,
     adapters: OwnerApplicationAdapters | None = None,
+    trace_store: TraceStore | None = None,
 ) -> tuple[PaperOwnerApplication, VirtualSessionClock]:
     clock = VirtualSessionClock(START, STEP)
     owner = PaperOwnerApplication(
@@ -92,6 +95,7 @@ def _owner(
         ),
         adapters=adapters,
         clock=clock,
+        trace_store=trace_store,
     )
     return owner, clock
 
@@ -266,3 +270,56 @@ def test_i9_stage5_virtual_clock_requires_bounded_accelerated_session(tmp_path) 
             ),
             clock=clock,
         )
+
+
+def test_i9_stage5_virtual_session_traces_project_to_dashboard(
+    tmp_path, no_resource_envelope
+) -> None:
+    """Sink attached: per-cycle + end traces round-trip through #271 projection."""
+    ledgers = SqliteLedgers(tmp_path / "stage5-traces.sqlite3")
+    trace_path = tmp_path / "traces.sqlite3"
+    store = TraceStore(trace_path)
+    owner, clock = _owner(tmp_path, ledgers, name="stage5-traces", trace_store=store)
+
+    code, _wall, _reconciliations = _run_owner(owner, clock)
+
+    assert code == 0, f"{LABEL} clean virtual session must stop clean"
+    assert len(store.recent(limit=100)) == DURATION_HOURS + 1
+
+    expected = [START + i * STEP for i in range(DURATION_HOURS)]
+    checkpoints = _checkpoints(ledgers)
+    session_id = checkpoints[0]["session_id"]
+    ledger_hashes = {cp["checkpoint_hash"] for cp in checkpoints}
+
+    views = DashboardProjection(trace_path=trace_path).session_traces()
+    assert len(views) == DURATION_HOURS + 1
+    assert {view.session_id for view in views} == {session_id}
+    assert all(view.component == "owner-session" for view in views)
+
+    cycle_views = sorted(
+        (view for view in views if view.event == "session_checkpoint"),
+        key=lambda view: view.cycle_cutoffs[0],
+    )
+    assert [view.cycle_cutoffs for view in cycle_views] == [(cutoff,) for cutoff in expected]
+    assert [view.checkpoint_hash for view in cycle_views] == [
+        cp["checkpoint_hash"] for cp in checkpoints
+    ]
+    assert {view.outcome for view in cycle_views} == {"checkpoint"}
+
+    end_views = [view for view in views if view.event == "session_ended"]
+    assert len(end_views) == 1
+    end_view = end_views[0]
+    assert end_view.outcome == "clean"
+    assert list(end_view.cycle_cutoffs) == expected
+    assert end_view.checkpoint_hash == checkpoints[-1]["checkpoint_hash"]
+    assert end_view.checkpoint_hash in ledger_hashes
+
+    filtered = DashboardProjection(trace_path=trace_path).session_traces(session_id)
+    assert len(filtered) == DURATION_HOURS + 1
+
+
+def test_i9_stage5_trace_sink_defaults_off(tmp_path) -> None:
+    """No sink injected: production behavior is unchanged (writer off)."""
+    ledgers = SqliteLedgers(tmp_path / "stage5-no-traces.sqlite3")
+    owner, _clock = _owner(tmp_path, ledgers, name="stage5-no-traces")
+    assert owner.trace_store is None
