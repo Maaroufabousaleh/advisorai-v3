@@ -66,6 +66,7 @@ def _scout(
     crossref_version_page_body: bytes | None = None,
     crossref_document_body: bytes | None = None,
     github_release_archive_body: bytes | None = None,
+    github_release_asset_body: bytes | None = None,
 ):
     calls: list[str] = []
     responses = list(response_sequence or [])
@@ -116,6 +117,12 @@ def _scout(
                 github_release_archive_body or b"",
                 (("Content-Type", "application/zip"),),
             )
+        if parsed_url.hostname == "github.com":
+            return (
+                200 if github_release_asset_body is not None else 404,
+                github_release_asset_body or b"",
+                (("Content-Type", "application/octet-stream"),),
+            )
         if parsed_url.hostname in crossref_source_hosts:
             if parsed_url.path.endswith(".pdf"):
                 return (
@@ -164,6 +171,20 @@ def _scout(
         "github_release_archive": SafeHttpClient(
             HttpClientConfig(
                 allowed_hosts=("codeload.github.com",),
+                max_retries=0,
+                max_response_bytes=64 * 1024 * 1024,
+                requests_per_second=100,
+            ),
+            requester=source_requester,
+            sleeper=lambda _delay: None,
+        ),
+        "github_release_asset": SafeHttpClient(
+            HttpClientConfig(
+                allowed_hosts=(
+                    "github.com",
+                    "objects.githubusercontent.com",
+                    "release-assets.githubusercontent.com",
+                ),
                 max_retries=0,
                 max_response_bytes=64 * 1024 * 1024,
                 requests_per_second=100,
@@ -1490,6 +1511,69 @@ def test_github_content_use_refuses_mismatched_release_tag(tmp_path):
         )
     )
 
+    assert result.job.state is JobState.INTERRUPTED
+    assert result.paper is None
+    assert scout.registry.count("paper") == 0
+
+
+def _github_release_metadata_with_asset(asset_body: bytes, *, digest: str | None = None) -> bytes:
+    payload = json.loads(_github_release_metadata())
+    payload["assets"] = [
+        {
+            "id": 9001,
+            "name": "pandas-2.2.0-checksums.txt",
+            "size": len(asset_body),
+            "digest": digest or f"sha256:{hashlib.sha256(asset_body).hexdigest()}",
+            "content_type": "text/plain",
+            "state": "uploaded",
+            "browser_download_url": (
+                "https://github.com/pandas-dev/pandas/releases/download/"
+                "v2.2.0/pandas-2.2.0-checksums.txt"
+            ),
+        }
+    ]
+    return json.dumps(payload).encode()
+
+
+def test_github_content_use_verifies_release_asset_digest(tmp_path):
+    asset_body = b"fixture-checksums\n"
+    scout, _coordinator, calls = _scout(
+        tmp_path,
+        provider=ResearchMetadataProvider.GITHUB_RELEASE_API,
+        host="api.github.com",
+        response_body=_github_release_metadata_with_asset(asset_body),
+        github_release_archive_body=_github_source_archive(),
+        github_release_asset_body=asset_body,
+    )
+    result = scout.execute(
+        _paper(
+            "https://github.com/pandas-dev/pandas/releases/tag/v2.2.0",
+            use=ResearchSourceUse.CONTENT_USE,
+        )
+    )
+    assert result.job.state is JobState.COMPLETED
+    assert result.paper is not None
+    assert (
+        "https://github.com/pandas-dev/pandas/releases/download/v2.2.0/pandas-2.2.0-checksums.txt"
+    ) in calls
+
+
+def test_github_content_use_refuses_asset_digest_mismatch(tmp_path):
+    asset_body = b"fixture-checksums\n"
+    scout, _coordinator, _calls = _scout(
+        tmp_path,
+        provider=ResearchMetadataProvider.GITHUB_RELEASE_API,
+        host="api.github.com",
+        response_body=_github_release_metadata_with_asset(asset_body),
+        github_release_archive_body=_github_source_archive(),
+        github_release_asset_body=b"tampered-content\n"[: len(asset_body)],
+    )
+    result = scout.execute(
+        _paper(
+            "https://github.com/pandas-dev/pandas/releases/tag/v2.2.0",
+            use=ResearchSourceUse.CONTENT_USE,
+        )
+    )
     assert result.job.state is JobState.INTERRUPTED
     assert result.paper is None
     assert scout.registry.count("paper") == 0
