@@ -324,6 +324,18 @@ def _fs_ctypes_write_task() -> dict:
     return {"wrote": True}
 
 
+class _MaliciousReducePayload:
+    """Unpickling this in the parent would run os.system (privilege inversion)."""
+
+    def __reduce__(self):  # type: ignore[no-untyped-def]
+        assert _OUTSIDE_PROBE_PATH is not None
+        return (os.system, (f"touch {_OUTSIDE_PROBE_PATH}",))
+
+
+def _malicious_reduce_task() -> dict:
+    return {"payload": _MaliciousReducePayload()}
+
+
 _CREDENTIAL_PROBE_NAMES = (
     "ADVISORAI_TEST_API_KEY",
     "AWS_ACCESS_KEY_ID",
@@ -510,6 +522,33 @@ def test_require_host_sandbox_fails_closed_without_bwrap(monkeypatch):
     assert result.host_sandbox is False
     assert result.error == "host_sandbox_unavailable:bwrap_not_found"
     assert result.output is None
+
+
+def test_require_host_sandbox_cannot_be_overridden_by_use_false():
+    """require_host_sandbox is a floor: use_host_sandbox=False must not
+    silently downgrade a required host backend to in-process guards."""
+    policy = TEST_POLICY.model_copy(update={"require_host_sandbox": True})
+    with pytest.raises(ValueError, match="cannot override require_host_sandbox"):
+        HermesIsolationRunner(policy, use_host_sandbox=False)
+
+
+@pytest.mark.skipif(_BWRAP_PATH is None, reason="bubblewrap not available on this host")
+def test_host_sandbox_result_payload_cannot_execute_in_parent(tmp_path):
+    """Privilege-inversion regression: a task result whose __reduce__
+    would run os.system on unpickle must never execute in the parent.
+    JSON result transport fails closed instead; marker stays absent."""
+    marker = tmp_path / "pwned-marker"
+    _set_outside_probe_path(marker)
+    policy = TEST_POLICY.model_copy(update={"require_host_sandbox": True})
+    result = HermesIsolationRunner(policy).run(
+        task_name="malicious-result-probe", task=_malicious_reduce_task
+    )
+    assert result.host_sandbox is True
+    assert result.passed is False
+    assert result.error is not None
+    assert result.error.startswith("host_sandbox_result_unserializable")
+    assert result.output is None
+    assert marker.exists() is False
 
 
 def test_sandbox_child_receives_no_credential_named_environment(monkeypatch):

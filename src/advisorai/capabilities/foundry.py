@@ -2,13 +2,13 @@
 
 from __future__ import annotations
 
+import base64
 import builtins
 import hashlib
 import io
 import json
 import multiprocessing as mp
 import os
-import pickle
 import queue as queue_module
 import shutil
 import socket
@@ -687,12 +687,42 @@ def _run_hermes_task(
 
 
 _HOST_SANDBOX_BOOTSTRAP = """\
-import pickle
+import base64
+import importlib
+import json
 from pathlib import Path
 
 sandbox = Path("/sandbox")
-with (sandbox / "task.pkl").open("rb") as handle:
-    task, overlay, allowed_hosts, read_only = pickle.load(handle)
+spec = json.loads((sandbox / "task.json").read_text(encoding="utf-8"))
+
+
+def _decode(value):
+    if isinstance(value, dict) and "__hermes_type__" in value:
+        kind = value["__hermes_type__"]
+        raw = value["value"]
+        if kind == "path":
+            return Path(raw)
+        if kind == "bytes":
+            return base64.b64decode(raw.encode("ascii"))
+        if kind == "tuple":
+            return tuple(_decode(item) for item in raw)
+        if kind == "set":
+            return {_decode(item) for item in raw}
+        if kind == "frozenset":
+            return frozenset(_decode(item) for item in raw)
+        if kind == "dict":
+            return {_decode(key): _decode(item) for key, item in raw}
+    if isinstance(value, list):
+        return [_decode(item) for item in value]
+    if isinstance(value, dict):
+        return {key: _decode(item) for key, item in value.items()}
+    return value
+
+
+task = importlib.import_module(spec["module"])
+for _part in spec["qualname"].split("."):
+    task = getattr(task, _part)
+overlay = {name: _decode(value) for name, value in spec["overlay"].items()}
 if overlay and hasattr(task, "__globals__"):
     task.__globals__.update(overlay)
 from advisorai.capabilities.foundry import _run_hermes_task
@@ -700,11 +730,27 @@ from advisorai.capabilities.foundry import _run_hermes_task
 
 class _FileQueue:
     def put(self, payload):
-        with (sandbox / "result.pkl").open("wb") as handle:
-            pickle.dump(payload, handle, protocol=4)
+        try:
+            text = json.dumps(payload)
+        except (TypeError, ValueError) as exc:
+            text = json.dumps(
+                {
+                    "passed": False,
+                    "network_access_attempted": False,
+                    "filesystem_write_attempted": False,
+                    "sensitive_path_access_attempted": False,
+                    "process_spawn_attempted": False,
+                    "output": None,
+                    "output_hash": None,
+                    "cpu_seconds": 0.0,
+                    "peak_memory_mib": 0,
+                    "error": f"host_sandbox_result_unserializable:{type(exc).__name__}",
+                }
+            )
+        (sandbox / "result.json").write_text(text, encoding="utf-8")
 
 
-_run_hermes_task(task, _FileQueue(), allowed_hosts, read_only)
+_run_hermes_task(task, _FileQueue(), tuple(spec["allowed_hosts"]), bool(spec["read_only"]))
 """
 
 
@@ -724,7 +770,7 @@ def _is_simple_task_global(value: object, depth: int = 0) -> bool:
 
 
 def _snapshot_task_globals(task: Callable[[], object]) -> dict[str, object]:
-    """Snapshot pickleable scalar/container module globals for a fresh child.
+    """Snapshot JSON-encodable scalar/container module globals for a fresh child.
 
     The in-process backend inherits fork globals (the established pattern for
     the builder packet path and denial probes); a fresh bubblewrap child
@@ -738,6 +784,29 @@ def _snapshot_task_globals(task: Callable[[], object]) -> dict[str, object]:
         for name, value in task_globals.items()
         if isinstance(name, str) and _is_simple_task_global(value)
     }
+
+
+def _encode_task_global(value: object) -> object:
+    """Encode a simple task global as plain JSON data with type tags."""
+    if value is None or isinstance(value, (str, int, float, bool)):
+        return value
+    if isinstance(value, Path):
+        return {"__hermes_type__": "path", "value": str(value)}
+    if isinstance(value, bytes):
+        return {"__hermes_type__": "bytes", "value": base64.b64encode(value).decode("ascii")}
+    if isinstance(value, tuple):
+        return {"__hermes_type__": "tuple", "value": [_encode_task_global(item) for item in value]}
+    if isinstance(value, list):
+        return [_encode_task_global(item) for item in value]
+    if isinstance(value, (set, frozenset)):
+        kind = "frozenset" if isinstance(value, frozenset) else "set"
+        return {"__hermes_type__": kind, "value": [_encode_task_global(item) for item in value]}
+    if isinstance(value, dict):
+        return {
+            "__hermes_type__": "dict",
+            "value": [[_encode_task_global(k), _encode_task_global(v)] for k, v in value.items()],
+        }
+    raise TypeError(f"unsupported task global type: {type(value).__name__}")
 
 
 def _host_sandbox_readonly_roots(task: Callable[[], object]) -> list[Path]:
@@ -896,17 +965,19 @@ class HermesIsolationRunner:
     policy: HermesSandboxPolicy
     use_host_sandbox: bool | None = None
 
+    def __post_init__(self) -> None:
+        if self.policy.require_host_sandbox and self.use_host_sandbox is False:
+            raise ValueError(
+                "use_host_sandbox=False cannot override require_host_sandbox=True"
+            )
+
     def run(self, *, task_name: str, task: Callable[[], object]) -> HermesTaskResult:
         if not task_name.strip():
             raise ValueError("Hermes task name cannot be blank")
         if not callable(task):
             raise TypeError("Hermes task must be callable")
         policy_hash = hashlib.sha256(self.policy.model_dump_json().encode()).hexdigest()
-        use_host = (
-            self.policy.require_host_sandbox
-            if self.use_host_sandbox is None
-            else self.use_host_sandbox
-        )
+        use_host = self.policy.require_host_sandbox or bool(self.use_host_sandbox)
         if use_host:
             return self._run_host_sandbox(task_name=task_name, task=task, policy_hash=policy_hash)
         context_name = "fork" if "fork" in mp.get_all_start_methods() else "spawn"
@@ -983,17 +1054,20 @@ class HermesIsolationRunner:
         if "<locals>" in qualname or getattr(task, "__name__", "") == "<lambda>":
             return unavailable("host_sandbox_task_not_importable")
         try:
-            task_blob = pickle.dumps(
-                (
-                    task,
-                    _snapshot_task_globals(task),
-                    self.policy.allowed_network_hosts,
-                    self.policy.read_only_snapshot,
-                ),
-                protocol=4,
+            task_text = json.dumps(
+                {
+                    "module": getattr(task, "__module__", "") or "",
+                    "qualname": qualname,
+                    "overlay": {
+                        name: _encode_task_global(value)
+                        for name, value in _snapshot_task_globals(task).items()
+                    },
+                    "allowed_hosts": list(self.policy.allowed_network_hosts),
+                    "read_only": self.policy.read_only_snapshot,
+                }
             )
-        except Exception as exc:  # noqa: BLE001 - fail closed on unpicklable tasks
-            return unavailable(f"host_sandbox_task_unpicklable:{type(exc).__name__}")
+        except Exception as exc:  # noqa: BLE001 - fail closed on unserializable tasks
+            return unavailable(f"host_sandbox_task_unserializable:{type(exc).__name__}")
         roots = _host_sandbox_readonly_roots(task)
         pythonpath_entries = _host_sandbox_pythonpath(task, roots)
         interpreter = (
@@ -1005,7 +1079,7 @@ class HermesIsolationRunner:
         with tempfile.TemporaryDirectory(prefix="hermes-host-sandbox-") as raw_dir:
             sandbox_dir = Path(raw_dir)
             (sandbox_dir / "home").mkdir()
-            (sandbox_dir / "task.pkl").write_bytes(task_blob)
+            (sandbox_dir / "task.json").write_text(task_text, encoding="utf-8")
             (sandbox_dir / "bootstrap.py").write_text(_HOST_SANDBOX_BOOTSTRAP, encoding="utf-8")
             command: list[str] = [
                 bwrap,
@@ -1066,14 +1140,17 @@ class HermesIsolationRunner:
             except Exception as exc:  # noqa: BLE001 - fail closed on launch errors
                 error_override = f"host_sandbox_launch_failed:{type(exc).__name__}: {exc}"
                 completed = None
-            result_path = sandbox_dir / "result.pkl"
+            result_path = sandbox_dir / "result.json"
             if not timed_out and result_path.is_file():
                 try:
-                    candidate = pickle.loads(result_path.read_bytes())
-                except Exception:  # noqa: BLE001 - corrupt child output fails closed below
+                    candidate = json.loads(result_path.read_text(encoding="utf-8"))
+                except (json.JSONDecodeError, UnicodeDecodeError, OSError) as exc:
+                    error_override = f"host_sandbox_result_invalid:{type(exc).__name__}"
                     candidate = None
                 if isinstance(candidate, dict):
                     payload = candidate
+                elif candidate is not None and error_override is None:
+                    error_override = "host_sandbox_result_invalid:not_an_object"
             if (
                 payload is None
                 and not timed_out

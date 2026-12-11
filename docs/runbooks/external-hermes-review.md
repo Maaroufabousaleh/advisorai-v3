@@ -112,6 +112,10 @@ is denied by the mount namespace under bubblewrap — the task reports
 `wrote: False` and the host target verified absent afterwards; without
 bubblewrap the probe remains a strict xfail documenting the leak.
 Credential-named environment remains absent under the host backend.
+Residual: read access to the read-only binds (system and repository
+roots) is NOT denied by this backend — only write containment is
+attested by the ctypes probe; native read exfiltration remains
+unattested and is bounded in-process only by the Python guards.
 This closes the demonstrated ctypes-write leak for the native harness
 on hosts with bubblewrap; it is not formal Hermes admission, does not
 attest universal native syscall containment, and does not change the
