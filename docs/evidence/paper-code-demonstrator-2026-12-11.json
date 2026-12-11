@@ -1,0 +1,327 @@
+{
+  "bounds": {
+    "api_max_retries": 0,
+    "hermes_wall_seconds": 600,
+    "max_turns": 4,
+    "max_upstream_calls": 15,
+    "overall_wall_seconds": 1200
+  },
+  "elapsed_seconds": 34.979,
+  "evaluation": {
+    "baseline_mom12_1": {
+      "fold_wins_vs_ew": 5,
+      "folds": {
+        "2016": {
+          "beat_ew": false,
+          "comp_net_pct": 24.03255232293411,
+          "ew_universe_net_pct": 31.05447838114861,
+          "mean_ic": -0.02334921696643494,
+          "spy_net_pct": 20.028431338079812
+        },
+        "2017": {
+          "beat_ew": true,
+          "comp_net_pct": 48.487555818966065,
+          "ew_universe_net_pct": 36.1081097093805,
+          "mean_ic": 0.06573994314755793,
+          "spy_net_pct": 22.728896957875165
+        },
+        "2018": {
+          "beat_ew": true,
+          "comp_net_pct": 4.69691853112435,
+          "ew_universe_net_pct": 1.999344400014147,
+          "mean_ic": 0.02495865054929832,
+          "spy_net_pct": -5.835478767200019
+        },
+        "2019": {
+          "beat_ew": true,
+          "comp_net_pct": 40.34529242773062,
+          "ew_universe_net_pct": 37.84442492224187,
+          "mean_ic": 0.006531486964447596,
+          "spy_net_pct": 29.168337943287327
+        },
+        "2020": {
+          "beat_ew": true,
+          "comp_net_pct": 64.53977141925245,
+          "ew_universe_net_pct": 46.607485445174504,
+          "mean_ic": 0.022981056596174405,
+          "spy_net_pct": 20.039245590354348
+        },
+        "2021": {
+          "beat_ew": false,
+          "comp_net_pct": 2.910284124592599,
+          "ew_universe_net_pct": 26.236323076986913,
+          "mean_ic": -0.03320658023828669,
+          "spy_net_pct": 24.026314212796752
+        },
+        "2022": {
+          "beat_ew": true,
+          "comp_net_pct": 12.644849677868631,
+          "ew_universe_net_pct": -14.394273905621425,
+          "mean_ic": 0.06293945676964545,
+          "spy_net_pct": -15.970262350648923
+        }
+      },
+      "gate_pass": false,
+      "n_folds": 7,
+      "pooled": {
+        "comp_gross_pct": 439.66757395404625,
+        "comp_net_pct": 417.41749929586734,
+        "cost_bps_sum": 421.0000000000007,
+        "icir": 0.06268559843960354,
+        "max_drawdown_pct": -34.84040396651555,
+        "mean_eligible": 98.25619834710744,
+        "mean_ic": 0.01785132666066609,
+        "n_days": 1753,
+        "n_ic_signals": 363,
+        "one_way_turnover": 42.10000000000003,
+        "sharpe": 1.0055668555696111,
+        "sortino": 1.2321565934040581,
+        "turnover_units_sum": 84.20000000000006
+      },
+      "pooled_ew_universe_buy_and_hold": {
+        "comp_gross_pct": 281.55396745897616,
+        "comp_net_pct": 281.363190475246,
+        "cost_bps_sum": 5.0,
+        "max_drawdown_pct": -31.80146681223235,
+        "n_days": 1753,
+        "one_way_turnover": 0.5,
+        "sharpe": 1.0748315636077368,
+        "sortino": 1.296837255721709,
+        "turnover_units_sum": 1.0
+      },
+      "pooled_spy_buy_and_hold": {
+        "comp_gross_pct": 124.93904589719862,
+        "comp_net_pct": 124.82657637424941,
+        "cost_bps_sum": 5.0,
+        "max_drawdown_pct": -32.0489609606984,
+        "n_days": 1753,
+        "one_way_turnover": 0.5,
+        "sharpe": 0.7431069397933511,
+        "sortino": 0.8589696160125893,
+        "turnover_units_sum": 1.0
+      }
+    },
+    "calendar_dev": [
+      "2010-01-04",
+      "2022-12-30",
+      3272
+    ],
+    "calendar_full_excluded_after": "2022-12-31",
+    "candidate": {
+      "fold_wins_vs_ew": 5,
+      "folds": {
+        "2016": {
+          "beat_ew": false,
+          "comp_net_pct": 20.724995567986394,
+          "ew_universe_net_pct": 31.05447838114861,
+          "mean_ic": -0.028564733679226344,
+          "spy_net_pct": 20.028431338079812
+        },
+        "2017": {
+          "beat_ew": true,
+          "comp_net_pct": 41.7324015897369,
+          "ew_universe_net_pct": 36.1081097093805,
+          "mean_ic": 0.06673028469291067,
+          "spy_net_pct": 22.728896957875165
+        },
+        "2018": {
+          "beat_ew": true,
+          "comp_net_pct": 6.408589283842159,
+          "ew_universe_net_pct": 1.999344400014147,
+          "mean_ic": 0.02714965248700573,
+          "spy_net_pct": -5.835478767200019
+        },
+        "2019": {
+          "beat_ew": true,
+          "comp_net_pct": 38.69710240046103,
+          "ew_universe_net_pct": 37.84442492224187,
+          "mean_ic": 0.002692502072637335,
+          "spy_net_pct": 29.168337943287327
+        },
+        "2020": {
+          "beat_ew": true,
+          "comp_net_pct": 51.67212552020379,
+          "ew_universe_net_pct": 46.607485445174504,
+          "mean_ic": 0.01111428161818305,
+          "spy_net_pct": 20.039245590354348
+        },
+        "2021": {
+          "beat_ew": false,
+          "comp_net_pct": 12.9180840857974,
+          "ew_universe_net_pct": 26.236323076986913,
+          "mean_ic": -0.031409491436832235,
+          "spy_net_pct": 24.026314212796752
+        },
+        "2022": {
+          "beat_ew": true,
+          "comp_net_pct": 13.449789075792573,
+          "ew_universe_net_pct": -14.394273905621425,
+          "mean_ic": 0.06018888658511301,
+          "spy_net_pct": -15.970262350648923
+        }
+      },
+      "gate_pass": false,
+      "n_folds": 7,
+      "pooled": {
+        "comp_gross_pct": 416.59672835309493,
+        "comp_net_pct": 391.6703004351975,
+        "cost_bps_sum": 494.50000000000114,
+        "icir": 0.05835823866832934,
+        "max_drawdown_pct": -29.11269666280274,
+        "mean_eligible": 98.25619834710744,
+        "mean_ic": 0.015155945978284025,
+        "n_days": 1753,
+        "n_ic_signals": 363,
+        "one_way_turnover": 49.45000000000002,
+        "sharpe": 1.1179607792011685,
+        "sortino": 1.3692316046568007,
+        "turnover_units_sum": 98.90000000000003
+      },
+      "pooled_ew_universe_buy_and_hold": {
+        "comp_gross_pct": 281.55396745897616,
+        "comp_net_pct": 281.363190475246,
+        "cost_bps_sum": 5.0,
+        "max_drawdown_pct": -31.80146681223235,
+        "n_days": 1753,
+        "one_way_turnover": 0.5,
+        "sharpe": 1.0748315636077368,
+        "sortino": 1.296837255721709,
+        "turnover_units_sum": 1.0
+      },
+      "pooled_spy_buy_and_hold": {
+        "comp_gross_pct": 124.93904589719862,
+        "comp_net_pct": 124.82657637424941,
+        "cost_bps_sum": 5.0,
+        "max_drawdown_pct": -32.0489609606984,
+        "n_days": 1753,
+        "one_way_turnover": 0.5,
+        "sharpe": 0.7431069397933511,
+        "sortino": 0.8589696160125893,
+        "turnover_units_sum": 1.0
+      }
+    },
+    "cost_bps_per_unit": 5.0,
+    "instruments": 105,
+    "manifest_verified_files": 632,
+    "n_intervals": 363,
+    "span": [
+      "2016-01-11",
+      "2022-12-27"
+    ],
+    "top_k": 20
+  },
+  "finished_at": "2026-12-11T21:08:24.441506+00:00",
+  "hermes": {
+    "artifact_sha256": "e8d2a158b45f48b3c2588fc38cb6bde70bb3618f402b61a6866d54e7440ced88",
+    "credential_source_name": "OPENROUTER_API_KEY",
+    "hermes_bwrap": {
+      "cap_drop_all": true,
+      "clearenv": true,
+      "egress_denial_attested": false,
+      "egress_note": "loopback proxy needs host net ns; file toolset only (as #294)",
+      "share_net": true,
+      "unshare_flags": [
+        "--unshare-all"
+      ]
+    },
+    "hermes_elapsed_seconds": 25.007,
+    "hermes_exit_code": 0,
+    "hermes_stderr_tail": "",
+    "hermes_stdout_tail": "done\n",
+    "hermes_timed_out": false,
+    "proxy_model_ids": [
+      "hermes-paper-code-free"
+    ],
+    "proxy_shutdown": true,
+    "secret_values_absent_from_records": true,
+    "status": "completed",
+    "upstream_calls_observed": 2,
+    "upstream_cap_breached": false,
+    "usage": {
+      "api_calls": 2,
+      "completed": true,
+      "cost_status": "unknown",
+      "estimated_cost_usd": 0.0,
+      "failed": false,
+      "input_tokens": 4096,
+      "model": "hermes-paper-code-free",
+      "output_tokens": 2642,
+      "total_tokens": 10426
+    }
+  },
+  "labels": {
+    "candidate_code": "REAL Hermes artifact, executed only in no-network bwrap",
+    "data": "REAL dev folds 2016-2022 (2023+ CONSUMED, truncated away)",
+    "model": "REAL (upstream Hermes via loopback LiteLLM proxy, free alias)",
+    "paper": "REAL (OpenAlex API fetch, no key; PDF attempted once)"
+  },
+  "outcome": "rejected",
+  "paper_fetch": {
+    "abstract": "We document significant \u201ctime series momentum\u201d in equity index, currency, commodity, and bond futures for each of the 58 liquid instruments we consider. We find persistence in returns for one to 12 months that partially reverses over longer horizons, consistent with sentiment theories of initial under-reaction and delayed over-reaction. A diversified portfolio of time series momentum strategies across all asset classes delivers substantial abnormal returns with little exposure to standard asset pricing factors and performs best during extreme markets. Examining the trading activities of speculators and hedgers, we find that speculators profit from time series momentum at the expense of hedgers.",
+    "authors": [
+      "Tobias J. Moskowitz",
+      "Yao Hua Ooi",
+      "Lasse Heje Pedersen"
+    ],
+    "doi": "10.1016/j.jfineco.2011.11.003",
+    "observed_at": "2026-12-11T21:07:49.943460+00:00",
+    "open_access": {
+      "any_repository_has_fulltext": true,
+      "is_oa": true,
+      "oa_status": "hybrid",
+      "oa_url": "https://www.sciencedirect.com/science/article/pii/S0304405X11002613/pdf"
+    },
+    "pdf_attempt": {
+      "attempted_url": "https://www.sciencedirect.com/science/article/pii/S0304405X11002613/pdf",
+      "error": "HTTPError:403",
+      "http_status": 403,
+      "is_pdf": false
+    },
+    "publication_year": 2011,
+    "raw_sha256": "b52074835539fe4322efd4c4b69a3c85e6f21dd6064d1ff4e618ed747746f1a2",
+    "raw_size_bytes": 20740,
+    "title": "Time series momentum",
+    "work_id": "https://openalex.org/W3124639629"
+  },
+  "persistence": {
+    "approved": false,
+    "ids": {
+      "experiment": "0bfa94f3-8dcd-5fad-b183-43ff8661a0ce",
+      "factor": "1b096b63-7fdb-5090-b779-34b494d6fab7",
+      "hypothesis": "80935de7-7199-5a60-a757-955f31ff6da1",
+      "paper": "b4bae5b1-3bc5-5889-af06-55e65f47e4e8",
+      "validation": "2fe35bc4-7f9c-50c3-a08d-08df31b93521"
+    },
+    "registry_counts": {
+      "experiment": 1,
+      "factor": 1,
+      "hypothesis": 1,
+      "paper": 1,
+      "validation": 1
+    },
+    "retrieval_proof": {
+      "experiment": true,
+      "factor": true,
+      "hypothesis": true,
+      "paper": true,
+      "validation": true
+    }
+  },
+  "preregistered_before_hermes_and_eval": true,
+  "sandbox_evaluation": {
+    "cap_drop_all": true,
+    "clearenv": true,
+    "exit_code": 0,
+    "sandbox_failures": 0,
+    "share_net": false,
+    "status": "completed",
+    "stderr_tail": "",
+    "stdout_tail": "ok\n",
+    "unshare_flags": [
+      "--unshare-all"
+    ]
+  },
+  "schema": "advisorai.paper-code-demonstrator/v1",
+  "started_at": "2026-12-11T21:07:49.462123+00:00",
+  "status": "completed"
+}
