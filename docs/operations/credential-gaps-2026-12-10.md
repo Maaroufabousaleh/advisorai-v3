@@ -41,7 +41,7 @@ print({s.value: r.available_names(s) for s in CredentialScope})"
 | P1 | Live LLM provider call (I2 PASS piece, I4 gateway) | `DIRECT_LLM` / `ADVISORAI_LLM_API_KEY` (+ non-secret `ADVISORAI_LLM_PROVIDER`, `ADVISORAI_LLM_MODEL`, `ADVISORAI_LLM_BASE_URL`) | SET / SET | No new key if the SET key is live for the configured route — owner confirms validity; rotate if not | Per-token provider billing only; cap the test call |
 | P2 | LiteLLM gateway route (I4 alternative) | `LITELLM` / `LITELLM_BASE_URL`, `LITELLM_MASTER_KEY`, `LITELLM_SALT_KEY`, provider keys | `LITELLM_BASE_URL` EMPTY, master/salt SET, `OPENROUTER_API_KEY` SET, other provider keys EMPTY | Only if the LiteLLM route is chosen over the direct route | $0 self-hosted proxy; provider per-token billing |
 | P3 | Binance Spot Testnet paper venue (I8 crypto) | `PAPER_VENUE` / `ADVISORAI_VENUE_*` | SET | No, if the SET values are Binance-testnet values — owner confirms which venue they belong to | $0 (testnet) |
-| P4 | IBKR Paper venue (I8 U.S. stocks/ETFs + options) | **No scope and no names exist yet** | absent | **Yes: new paper account; code must add an `IBKR_PAPER` scope first** | Paper account $0; realtime API market-data bundles are separate paid subscriptions (delayed data is the $0 choice) |
+| P4 | IBKR Paper venue (I8 U.S. stocks/ETFs + options) | `IBKR_PAPER` / `IBKR_PAPER_HOST`, `IBKR_PAPER_PORT`, `IBKR_PAPER_CLIENT_ID`, `IBKR_PAPER_MODE` (non-secret names only; added in code 2026-12-10) | absent (no values stored yet) | No secret value: new **paper account** + the four non-secret names below. Gateway login never enters `secrets.env` | Paper account $0; realtime API market-data bundles are separate paid subscriptions (delayed data is the $0 choice) |
 | P5 | Alpaca Paper fallback (I8) | **No scope and no names exist yet** | absent | Yes, only if IBKR stalls | $0 (paper) |
 | P6 | Coinbase Exchange sandbox (rehearsal venue) | `PAPER_VENUE` / `ADVISORAI_VENUE_*` (shared names) | SET | Only if P3's SET values turn out to be Binance, not Coinbase | $0 (sandbox) |
 | P7 | Deribit testnet (existing scope) | `PAPER_VENUE_DERIBIT` / `DERIBIT_API_KEY`, `DERIBIT_API_SECRET`, `DERIBIT_CLIENT_ID`, `DERIBIT_CLIENT_SECRET`; `DERIBIT_PUBLIC` / `DERIBIT_TESTNET` | keys EMPTY, `DERIBIT_TESTNET` SET | Yes, if a Deribit profile is admitted | $0 (testnet) |
@@ -125,34 +125,64 @@ print({s.value: r.available_names(s) for s in CredentialScope})"
   persists aggregate metadata only.
 - **Cost:** $0.
 
-## P4 — IBKR Paper venue (I8 U.S. stocks/ETFs and listed options) — NEW ACCOUNT + NEW SCOPE
+## P4 — IBKR Paper venue (I8 U.S. stocks/ETFs and listed options) — NEW PAPER ACCOUNT; SCOPE NOW ADDED IN CODE
 
 - **Credential/account type:** an Interactive Brokers **paper trading
   account** (separate paper username; every IBKR client may open one) with
-  API access enabled in IB Gateway/TWS-paper: enable-socket-connections,
-  trusted IP, socket port, client id. The Gateway login itself (username,
-  password, 2FA) stays **inside IB Gateway** — it is
-  never written to `secrets.env` and never resolved by AdvisorAI code.
+  API access enabled in IB Gateway/TWS-paper. The Gateway login itself
+  (username, password, 2FA) stays **inside IB Gateway** — it is never
+  written to `secrets.env` and never resolved by AdvisorAI code (the
+  `IBKR_PAPER` scope deliberately contains no secret name).
+- **Exact owner steps:**
+  1. At interactivebrokers.com, create/login to the client account and open
+     a **paper trading account** (Client Portal: paper account application;
+     choose the separate paper username/password and complete registration).
+     Do not fund or enable any live account for this packet.
+  2. Install **IB Gateway** (stable) or TWS, and log in with the **paper**
+     username/password + 2FA. Confirm the session is the paper account
+     before touching any API setting.
+  3. In Gateway: `Configure → Settings → API → Settings` — enable
+     "ActiveX and Socket EClient connection", set the socket port to the
+     paper port (**4002 for IB Gateway paper**; 7497 is TWS paper), and add
+     `127.0.0.1` to Trusted IPs. AdvisorAI will validate loopback +
+     paper-port only; live ports 4001/7496 are refused in code.
+  4. Pick the numeric **client id** AdvisorAI will use (e.g. `7101`; must be
+     unique per running AdvisorAI process against that Gateway).
+  5. Market data: take **delayed** data for qualification ($0). Do not buy a
+     realtime bundle for paper qualification; any bundle is a separate,
+     explicit Client Portal subscription decision later.
+  6. In the owner's `secrets.env`, add **only** the four non-secret names:
+     `IBKR_PAPER_HOST=127.0.0.1`, `IBKR_PAPER_PORT=4002`,
+     `IBKR_PAPER_CLIENT_ID=<chosen integer>`, `IBKR_PAPER_MODE=paper`.
+     Never add the paper username, password, 2FA seed, or any live-account
+     value.
+- **Secure location (added 2026-12-10):** `CredentialScope.IBKR_PAPER` =
+  `{IBKR_PAPER_HOST, IBKR_PAPER_PORT, IBKR_PAPER_CLIENT_ID, IBKR_PAPER_MODE}`
+  in `advisorai/config/secrets.py` (`KNOWN_ENV_NAMES` + `CREDENTIAL_SCOPES`),
+  resolved one-scope fail-closed like every other scope. Validation lives in
+  `advisorai/execution/ibkr_paper.py::IbkrPaperProfile`: loopback host only,
+  paper ports 4002/7497 only (live 4001/7496 refused), decimal client id,
+  mode exactly `paper`. The offline
+  `OfflineIbkrPaperContractDouble` in the same module is a contract-test
+  double only (no network, no order capability) — it is not an IBKR adapter.
+- **Verification (owner-run, names/profile only, no network in this step):**
+  names-only check above must list exactly the four `IBKR_PAPER_*` names
+  under `ibkr_paper` (and no other scope may gain them), then
+  `PYTHONPATH=src .venv/bin/python -c "
+  from pathlib import Path
+  from advisorai.config import CredentialResolver, CredentialScope
+  from advisorai.execution import IbkrPaperProfile
+  r = CredentialResolver.from_env_file(Path('/mnt/c/projects/advisorai-v3/secrets.env'))
+  p = IbkrPaperProfile.from_scoped_values(r.resolve(CredentialScope.IBKR_PAPER))
+  print(p.host, p.port, p.client_id, p.mode)"`
+  must print `127.0.0.1 4002 <client_id> paper`. First *network* proof still
+  requires the pinned NautilusTrader IB adapter qualification: read-only
+  account/position sync against the paper Gateway, then the I8 profile proof
+  (routing, fill, fees, reconciliation, cancel/reject, restart with zero
+  resubmissions). No such network proof exists yet.
 - **Permissions:** paper account only; API read + paper trading for the
   admitted symbols (AAPL/SPY/TLT research set, then one long single-leg
-  defined-risk option per the I8 options profile). Market-data entitlement
-  is a separate decision: API-delivered data is off-platform, so realtime
-  bundles are paid subscriptions; delayed data avoids that cost. Owner picks
-  explicitly in Client Portal — do not prepay a bundle paper qualification
-  does not need.
-- **Secure location:** **does not exist yet and must be added in code before
-  any value is stored.** Proposed reviewed addition (not present today):
-  a `CredentialScope.IBKR_PAPER` with non-secret connection names only
-  (e.g. `IBKR_PAPER_HOST`, `IBKR_PAPER_PORT`, `IBKR_PAPER_CLIENT_ID`) added
-  to `KNOWN_ENV_NAMES` + `CREDENTIAL_SCOPES`. Until that reviewed change
-  lands, there is nowhere sanctioned to put IBKR configuration, and the
-  pinned NautilusTrader IB adapter qualification (roadmap I8) cannot start.
-  This is a code-owned packet item, listed here so the owner knows the
-  account request and the code change are both required.
-- **Verification:** none runnable today (no scope, no adapter path in `src/`).
-  First proof, once scope + pinned adapter exist: read-only account/position
-  sync against the paper Gateway, then the I8 profile proof (routing, fill,
-  fees, reconciliation, cancel/reject, restart with zero resubmissions).
+  defined-risk option per the I8 options profile).
 - **Cost:** paper account $0; optional realtime market-data subscriptions
   billed monthly if the owner elects them (check current bundle prices in
   Client Portal at signup; delayed-data qualification is $0).

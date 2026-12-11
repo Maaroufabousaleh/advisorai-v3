@@ -2,6 +2,13 @@
 
 from .account import AccountLedger, AccountState, AccountStateSnapshot
 from .events import MarketEvent, NativeMarketMessageParser, RawEventSpool, ReplayEngine
+from .ibkr_paper import (
+    IBKR_PAPER_ENV_NAMES,
+    IbkrPaperContractDoubleError,
+    IbkrPaperProfile,
+    IbkrPaperProfileError,
+    OfflineIbkrPaperContractDouble,
+)
 from .native import NativeVenueAdapter, NativeVenueProjectionError
 from .nautilus import NautilusRuntimeError, NautilusTraderPipeline
 from .nautilus_backtest import NativeFill, PlannedNativeOrder, run_nautilus_backtest
@@ -28,6 +35,11 @@ __all__ = [
     "AccountState",
     "AccountLedger",
     "AccountStateSnapshot",
+    "IbkrPaperContractDoubleError",
+    "IbkrPaperProfile",
+    "IbkrPaperProfileError",
+    "IBKR_PAPER_ENV_NAMES",
+    "OfflineIbkrPaperContractDouble",
     "AmbiguousAcknowledgement",
     "KillSwitch",
     "MarketEvent",
