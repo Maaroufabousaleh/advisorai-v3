@@ -53,6 +53,7 @@ from .hermes_builder import (
     run_hermes_builder,
 )
 from .jobs import JobState, ResearchCoordinator, ResearchJob, ResearchRole
+from .local_embeddings import LocalEmbeddingProvider, ModelUnavailableError
 from .registry import ResearchRegistry
 from .retrieval import ResearchRetrieval, RetrievalHit, librarian_search
 from .scout import ResearchMetadataScout, ResearchScoutRun
@@ -104,6 +105,8 @@ __all__ = [
     "ResearchRetrieval",
     "RetrievalHit",
     "librarian_search",
+    "LocalEmbeddingProvider",
+    "ModelUnavailableError",
     "ResearchRole",
     "evaluate_factor",
     "factor_duplicates",

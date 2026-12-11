@@ -6,8 +6,26 @@ import hashlib
 import math
 import re
 from dataclasses import dataclass
+from typing import Protocol, runtime_checkable
 
 _TOKEN = re.compile(r"[\w]+", re.UNICODE)
+
+
+@runtime_checkable
+class Embedder(Protocol):
+    """Structural port shared by CPU retrieval embedders (hashing or local models).
+
+    Implementations return L2-normalized vectors of exactly ``dimension``
+    finite floats; ``similarity`` is cosine over those vectors. Retrieval
+    over these vectors is recall only, never an authority source.
+    """
+
+    dimension: int
+    version: str
+
+    def embed(self, text: str) -> tuple[float, ...]: ...
+
+    def similarity(self, left: tuple[float, ...], right: tuple[float, ...]) -> float: ...
 
 
 @dataclass(frozen=True, slots=True)
@@ -51,4 +69,4 @@ class HashingEmbedder:
         return sum(a * b for a, b in zip(left, right, strict=True))
 
 
-__all__ = ["HashingEmbedder"]
+__all__ = ["Embedder", "HashingEmbedder"]

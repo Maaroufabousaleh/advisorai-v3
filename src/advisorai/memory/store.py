@@ -12,7 +12,7 @@ from uuid import UUID, uuid4
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-from .embeddings import HashingEmbedder
+from .embeddings import Embedder, HashingEmbedder
 
 
 @dataclass(frozen=True, slots=True)
@@ -198,7 +198,7 @@ class MemoryStore:
         *,
         layer: MemoryLayer | None = None,
         limit: int = 20,
-        embedder: HashingEmbedder | None = None,
+        embedder: Embedder | None = None,
     ) -> tuple[SemanticMemoryHit, ...]:
         """Return optional recall candidates without changing memory authority."""
 
