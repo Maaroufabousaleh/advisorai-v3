@@ -98,6 +98,28 @@ def gate_verdict(pooled_mean_ic: float | None, fold_wins: int, n_folds: int) -> 
     return pooled_mean_ic >= 0.02 and fold_wins * 2 > n_folds
 
 
+def signal_dates_iso(calendar, years):
+    """Last trading day of each ISO week, chronological (D3 fix).
+
+    Groups by ISO (year, week) — not (calendar year, ISO week) — so a
+    week spanning New Year yields one signal and dates stay sorted.
+    Filter is by the signal date's calendar year.
+    """
+    from datetime import date as _date
+
+    by_week = {}
+    for d in calendar:
+        y, m, dd = (int(p) for p in d.split("-"))
+        iso = _date(y, m, dd).isocalendar()
+        by_week.setdefault((iso[0], iso[1]), []).append(d)
+    out = []
+    for dates in by_week.values():
+        last = dates[-1]
+        if int(last[:4]) in years:
+            out.append(last)
+    return sorted(out)
+
+
 # ---------------------------------------------------------------------------
 # Segment accounting (same convention as #263 D1-fixed runner)
 # ---------------------------------------------------------------------------
@@ -233,7 +255,7 @@ def main() -> None:
     opens = {s: exp.read_provider_series(provider, s, "open", calendar) for s in instruments}
     closes = {s: exp.read_provider_series(provider, s, "close", calendar) for s in instruments}
 
-    signals = exp.signal_dates(calendar, TEST_YEARS)
+    signals = signal_dates_iso(calendar, TEST_YEARS)
     exec_of = {}
     for sig in signals:
         nxt = cal_idx[sig] + 1

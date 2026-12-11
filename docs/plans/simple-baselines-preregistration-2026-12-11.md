@@ -199,3 +199,21 @@ never promotion, never an untouched-test claim.
   deterministically; all reported results are from the rerun. The
   crashed run's printed pooled lines (all four signals gate=False)
   are superseded by the rerun's evidence.
+- **D3 (2026-12-11, signal-date ordering bug found after rerun;
+  superseded runs recorded):** the first full rerun's per-fold table
+  showed entry-only costs (5.0 bps, one-way turnover 0.5) for every
+  signal in folds 2018 and 2019 — impossible for weekly rebalancing.
+  Root cause: the reused #263 `signal_dates` groups by (calendar
+  year, ISO week) and sorts by that key, so 2018-12-31 (ISO
+  2019-W01) sorts to the start of the 2018 block and the
+  Jan/Dec W01 dates of 2019 merge into one group (2019-01-04 signal
+  lost; backward intervals with end before execution). Fix: this
+  runner groups by ISO (year, week) and sorts chronologically —
+  the preregistered "last trading day of each ISO week" wording
+  (§3), unchanged in intent. Signals, folds, costs and gate
+  unchanged. Both prior runs (the D2-crashed run and the first full
+  rerun, whose pooled lines were identical) are superseded in full
+  by a deterministic rerun with the fix; only the rerun is reported.
+  Note: the same helper was used by #263's pooled runs; that
+  published result is not altered here, but its boundary-week
+  intervals carry the same ordering defect.

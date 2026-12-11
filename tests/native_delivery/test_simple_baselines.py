@@ -105,3 +105,17 @@ def test_buy_and_hold_weights_equal():
     w = sb.buy_and_hold_weights(["A", "B"], "2024-01-02")
     assert w == {"2024-01-02": {"A": 0.5, "B": 0.5}}
     assert sb.buy_and_hold_weights([], "2024-01-02") == {}
+
+
+def test_signal_dates_iso_new_year_week_chronological():
+    # ISO week 2019-W01 spans 2018-12-31..2019-01-04: one signal, on the
+    # week's last trading day, in chronological position (D3).
+    cal = [
+        "2018-12-24", "2018-12-25", "2018-12-26", "2018-12-27", "2018-12-28",
+        "2018-12-31", "2019-01-02", "2019-01-03", "2019-01-04",
+        "2019-01-07", "2019-01-08", "2019-01-09", "2019-01-10", "2019-01-11",
+        "2019-12-30", "2019-12-31", "2020-01-02", "2020-01-03",
+    ]
+    out = sb.signal_dates_iso(cal, [2018, 2019])
+    assert out == ["2018-12-28", "2019-01-04", "2019-01-11"]
+    assert out == sorted(out)
