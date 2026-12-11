@@ -1,0 +1,64 @@
+# Negative-results log (permanent)
+
+Durable record of rejected candidates and null results. A candidate listed
+here is **REJECTED FOR PROMOTION** for the stated scope; it may be reopened
+only on the stated evidence. Entries are append-only: corrections are new
+dated notes, never edits that erase a prior verdict. Research results
+only — nothing here is trading authority or forward evidence.
+
+## NR-2026-12-10-01 — Quant-quality study: no candidate passes (2026-12-10)
+
+Preregistration: `quant-quality-preregistration-2026-12-10.md` (committed
+before any run; two deviations logged in-doc, incl. one discarded buggy
+run). Runner: `scripts/run_quant_quality.py`; module
+`advisorai.research.quant_quality`. Datasets: synthetic fixture
+(SYNTHETIC, `4d30faa6…35dad`) and private Yahoo snapshot (REAL PRIVATE,
+READ-ONLY, aggregates only, `86183246…1e3`). 120 paired month-end cutoffs
+per symbol/dataset; windows screen 2015–2019 / validation 2020–2022 /
+holdout 2023–2025; horizons 1/5/21; costs SPY 4, TLT 5 bps.
+
+**Private holdout, h=21 (primary):**
+
+| Model | SPY MAE | TLT MAE | SPY net | TLT net |
+|---|---:|---:|---:|---:|
+| naive_zero | 309.73 | 329.37 | 0.00 | 0.00 |
+| momentum_drift | 285.53 | 340.90 | 5136.45 | −907.61 |
+| ewma63 | 279.93 | 354.50 | 3641.80 | −3738.78 |
+| ridge | 291.69 | 337.19 | 3139.88 | −2288.08 |
+| lightgbm | 291.95 | 367.89 | 5864.79 | −3221.08 |
+| buy-and-hold | — | — | 5327.27 | −1571.58 |
+
+MAE/net in bps. Validation pooled h=21 MAE: every model 459.7–466.9 vs
+naive 457.38. **Gate C1/C2/C3 (preregistered): all four candidates fail
+all three criteria → REJECTED FOR PROMOTION.** Honest positives, both
+single-symbol/single-window: LightGBM SPY holdout net beats buy-and-hold
+(5864.79 > 5327.27) and all models beat naive MAE on SPY holdout (drift).
+Neither survives the both-symbols gate (TLT: every model worse than naive
+MAE and worse than buy-and-hold net except momentum on net-vs-zero).
+
+Hypothesis verdicts: H1 supported with drift caveat (synthetic daily-return
+autocorr |r| ≤ 0.015 at lags 1/5/21 both symbols; ridge's synthetic-SPY
+edge is its intercept absorbing the fixture's 3 bps/day drift — on
+zero-drift synthetic TLT every model loses to naive in holdout). H2
+supported (private SPY gains are drift-shaped; TLT has none to harvest).
+H3 supported on real data (high-vol tercile MAE largest for all models;
+on TLT every model is worse than naive there), not on the i.i.d. synthetic
+fixture. H4 unfalsified by scope (foundation models not rerun; their
+n=1-window status unchanged). H5 partially supported (LightGBM turnover
+drag 52–155 bps/window is real but small vs gross shortfalls of thousands
+of bps — wrong direction, not costs, is the root cause).
+
+Reproducibility: payload sha256 `91b98fd512797e8599d14d35389242ca9175d51528d71ce2d3970474f7e0977e`;
+two independent runs byte-identical; CPU elapsed ~35 s, peak RSS ~427 MiB.
+Reopen trigger: forward (post-2025) paper evidence under a new
+preregistration — historical holdout evidence cannot reopen a candidate.
+
+## NR-2026-12-10-02 — PR #240 foundation/TTM/Kronos/LightGBM (2026-12-10)
+
+Source: PR #240 (I4 model fabric, synthetic fixture only). LightGBM shadow
+net 6972.87 < buy-and-hold 7185.51 bps → no marginal value (already
+recorded `adds_marginal_value=false`). TTM-R2 single-window MAE 153.16 and
+Kronos-small 178.38 vs naive 107.83 bps → worse than naive on the only
+window run. Chronos-2-small 107.43 vs 107.83 bps (n=1 window) → INCONCLUSIVE,
+not a pass. Scope: synthetic single-window evidence; no promotion claimed
+by the source PR and none granted here.
