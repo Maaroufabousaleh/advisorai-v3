@@ -22,8 +22,10 @@ from pathlib import Path
 
 import pytest
 
+from advisorai.api.dashboard import DashboardProjection
 from advisorai.execution import AccountState
 from advisorai.ledger import LedgerNamespace, SqliteLedgers
+from advisorai.observability import TraceStore
 from advisorai.session import VirtualSessionClock
 from advisorai.session.application import (
     OwnerApplicationAdapters,
@@ -70,12 +72,24 @@ class _FaultAtDataAdapter:
         return self.delegate.verify_gap_coverage(ledgers, gap, resolution)
 
 
+class _FailingTraceStore:
+    """Trace sink whose every write raises (observability must not fault)."""
+
+    def __init__(self) -> None:
+        self.attempts: list = []
+
+    def write(self, trace) -> None:
+        self.attempts.append(trace)
+        raise RuntimeError("synthetic trace sink failure")
+
+
 def _owner(
     tmp_path: Path,
     ledgers: SqliteLedgers,
     *,
     name: str,
     adapters: OwnerApplicationAdapters | None = None,
+    trace_store: TraceStore | None = None,
 ) -> tuple[PaperOwnerApplication, VirtualSessionClock]:
     clock = VirtualSessionClock(START, STEP)
     owner = PaperOwnerApplication(
@@ -92,6 +106,7 @@ def _owner(
         ),
         adapters=adapters,
         clock=clock,
+        trace_store=trace_store,
     )
     return owner, clock
 
@@ -266,3 +281,202 @@ def test_i9_stage5_virtual_clock_requires_bounded_accelerated_session(tmp_path) 
             ),
             clock=clock,
         )
+
+
+def test_i9_stage5_virtual_session_traces_project_to_dashboard(
+    tmp_path, no_resource_envelope
+) -> None:
+    """Sink attached: per-cycle + end traces round-trip through #271 projection."""
+    ledgers = SqliteLedgers(tmp_path / "stage5-traces.sqlite3")
+    trace_path = tmp_path / "traces.sqlite3"
+    store = TraceStore(trace_path)
+    owner, clock = _owner(tmp_path, ledgers, name="stage5-traces", trace_store=store)
+
+    code, _wall, _reconciliations = _run_owner(owner, clock)
+
+    assert code == 0, f"{LABEL} clean virtual session must stop clean"
+    assert len(store.recent(limit=100)) == DURATION_HOURS + 1
+
+    expected = [START + i * STEP for i in range(DURATION_HOURS)]
+    checkpoints = _checkpoints(ledgers)
+    session_id = checkpoints[0]["session_id"]
+    ledger_hashes = {cp["checkpoint_hash"] for cp in checkpoints}
+
+    views = DashboardProjection(trace_path=trace_path).session_traces()
+    assert len(views) == DURATION_HOURS + 1
+    assert {view.session_id for view in views} == {session_id}
+    assert all(view.component == "owner-session" for view in views)
+
+    cycle_views = sorted(
+        (view for view in views if view.event == "session_checkpoint"),
+        key=lambda view: view.cycle_cutoffs[0],
+    )
+    assert [view.cycle_cutoffs for view in cycle_views] == [(cutoff,) for cutoff in expected]
+    assert [view.checkpoint_hash for view in cycle_views] == [
+        cp["checkpoint_hash"] for cp in checkpoints
+    ]
+    assert {view.outcome for view in cycle_views} == {"checkpoint"}
+
+    end_views = [view for view in views if view.event == "session_ended"]
+    assert len(end_views) == 1
+    end_view = end_views[0]
+    assert end_view.outcome == "clean"
+    assert list(end_view.cycle_cutoffs) == expected
+    assert end_view.checkpoint_hash == checkpoints[-1]["checkpoint_hash"]
+    assert end_view.checkpoint_hash in ledger_hashes
+
+    filtered = DashboardProjection(trace_path=trace_path).session_traces(session_id)
+    assert len(filtered) == DURATION_HOURS + 1
+
+
+def test_i9_stage5_trace_sink_defaults_off(tmp_path) -> None:
+    """No sink injected: production behavior is unchanged (writer off)."""
+    ledgers = SqliteLedgers(tmp_path / "stage5-no-traces.sqlite3")
+    owner, _clock = _owner(tmp_path, ledgers, name="stage5-no-traces")
+    assert owner.trace_store is None
+
+
+def _only_end_view(trace_path: Path):
+    views = DashboardProjection(trace_path=trace_path).session_traces()
+    ends = [view for view in views if view.event == "session_ended"]
+    assert len(ends) == 1
+    return views, ends[0]
+
+
+def test_i9_stage5_failing_trace_sink_never_faults_session(tmp_path, no_resource_envelope) -> None:
+    """Every sink write raises: cycles and end still complete cleanly."""
+    ledgers = SqliteLedgers(tmp_path / "stage5-failing-sink.sqlite3")
+    sink = _FailingTraceStore()
+    owner, clock = _owner(
+        tmp_path,
+        ledgers,
+        name="stage5-failing-sink",
+        trace_store=sink,  # type: ignore[arg-type]
+    )
+
+    code, _wall, _reconciliations = _run_owner(owner, clock)
+
+    assert code == 0, f"{LABEL} trace failures must not fault the session"
+    assert [trace.event for trace in sink.attempts] == (
+        ["session_checkpoint"] * DURATION_HOURS + ["session_ended"]
+    )
+    expected = [START + i * STEP for i in range(DURATION_HOURS)]
+    assert _checkpoint_cutoffs(ledgers) == expected
+    assert _session_end(ledgers)["outcome"] == "clean"
+
+
+def test_i9_stage5_end_trace_lookup_failure_falls_back_to_last_cycle_hash(
+    tmp_path, no_resource_envelope, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Ledger read inside the end-trace lookup fails: fall back, never propagate."""
+    ledgers = SqliteLedgers(tmp_path / "stage5-lookup-failure.sqlite3")
+    trace_path = tmp_path / "traces-lookup-failure.sqlite3"
+    owner, clock = _owner(
+        tmp_path, ledgers, name="stage5-lookup-failure", trace_store=TraceStore(trace_path)
+    )
+
+    def broken_lookup(_session_id) -> str | None:
+        raise RuntimeError("synthetic trace-path ledger read failure")
+
+    monkeypatch.setattr(owner, "_latest_checkpoint_hash", broken_lookup)
+
+    code, _wall, _reconciliations = _run_owner(owner, clock)
+
+    assert code == 0, f"{LABEL} end-trace lookup failure must not fault the session"
+    _views, end_view = _only_end_view(trace_path)
+    assert end_view.outcome == "clean"
+    assert end_view.checkpoint_hash == _checkpoints(ledgers)[-1]["checkpoint_hash"]
+
+
+def test_i9_stage5_fault_session_end_trace_is_unclean(tmp_path, no_resource_envelope) -> None:
+    """Fault halt: end trace records unclean with only the pre-fault cutoffs."""
+    ledgers = SqliteLedgers(tmp_path / "stage5-fault-trace.sqlite3")
+    trace_path = tmp_path / "traces-fault.sqlite3"
+    fixture, _fixture_clock = _owner(tmp_path, ledgers, name="stage5-trace-fixture")
+    adapters = OwnerApplicationAdapters(
+        data=_FaultAtDataAdapter(fixture.adapters.data, FAULT_AT),
+        evidence_council=fixture.adapters.evidence_council,
+        decision_model_factory=fixture.adapters.decision_model_factory,
+        paper_venue=fixture.adapters.paper_venue,
+        outcome_adapter=fixture.adapters.outcome_adapter,
+        initial_account=AccountState(
+            cash=Decimal("100000"),
+            marks={"BTC": Decimal("50000")},
+            as_of=datetime(1970, 1, 1, tzinfo=UTC),
+        ),
+    )
+    owner, clock = _owner(
+        tmp_path,
+        ledgers,
+        name="stage5-fault-trace",
+        adapters=adapters,
+        trace_store=TraceStore(trace_path),
+    )
+
+    code, _wall, _reconciliations = _run_owner(owner, clock)
+
+    assert code == 2, f"{LABEL} faulted virtual session must halt unclean"
+    views, end_view = _only_end_view(trace_path)
+    assert len(views) == 4
+    end = _session_end(ledgers)
+    assert end_view.outcome == "unclean"
+    assert end_view.session_id == end["session_id"]
+    assert list(end_view.cycle_cutoffs) == [START, START + STEP, START + 2 * STEP]
+    assert end_view.checkpoint_hash == _checkpoints(ledgers)[-1]["checkpoint_hash"]
+
+
+def test_i9_stage5_abstain_session_end_trace(
+    tmp_path, no_resource_envelope, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Recovery abstain at start: one unclean end trace, no cycle traces."""
+    ledgers = SqliteLedgers(tmp_path / "stage5-abstain-trace.sqlite3")
+    trace_path = tmp_path / "traces-abstain.sqlite3"
+    owner, _clock = _owner(
+        tmp_path, ledgers, name="stage5-abstain", trace_store=TraceStore(trace_path)
+    )
+    monkeypatch.setattr(owner, "_prepare_current_state_result", lambda: False)
+
+    assert owner.run() == 2
+
+    views, end_view = _only_end_view(trace_path)
+    assert len(views) == 1
+    end = _session_end(ledgers)
+    assert end["outcome"] == "unclean"
+    assert end_view.outcome == "unclean"
+    assert end_view.session_id == end["session_id"]
+    assert end_view.cycle_cutoffs == ()
+    assert end_view.checkpoint_hash == _checkpoints(ledgers)[-1]["checkpoint_hash"]
+
+
+def test_i9_stage5_startup_error_end_trace_not_masked(
+    tmp_path, no_resource_envelope, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Startup failure after recovery: original error surfaces, end trace emitted."""
+    ledgers = SqliteLedgers(tmp_path / "stage5-startup-error-trace.sqlite3")
+    trace_path = tmp_path / "traces-startup-error.sqlite3"
+    owner, _clock = _owner(
+        tmp_path, ledgers, name="stage5-startup-error", trace_store=TraceStore(trace_path)
+    )
+    original_prepare = owner._prepare_current_state
+    prepare_calls: list[int] = []
+
+    def fail_after_recovery() -> None:
+        prepare_calls.append(1)
+        if len(prepare_calls) == 1:
+            original_prepare()
+            return
+        raise RuntimeError("synthetic startup failure")
+
+    monkeypatch.setattr(owner, "_prepare_current_state", fail_after_recovery)
+
+    with pytest.raises(RuntimeError, match="synthetic startup failure"):
+        owner.run()
+
+    views, end_view = _only_end_view(trace_path)
+    assert len(views) == 1
+    end = _session_end(ledgers)
+    assert end["outcome"] == "unclean"
+    assert end_view.outcome == "unclean"
+    assert end_view.session_id == end["session_id"]
+    assert end_view.cycle_cutoffs == ()
+    assert end_view.checkpoint_hash == _checkpoints(ledgers)[-1]["checkpoint_hash"]
