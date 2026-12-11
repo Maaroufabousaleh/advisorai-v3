@@ -26,11 +26,17 @@ the composition glue, no parallel implementations):
    DSL candidate; the parent replay scores that builder-emitted DSL
    over the SEC as-of series (close = fact value, open = lagged close)
    against the opposite-transform baseline; verdict stored in registry.
-5. Optimizer -- CVXPY ``solve_mean_variance(enabled=True)``; the problem's
-   ``snapshot_id`` embeds the SEC hash, council proposal id and DSL hash.
-   Disabled-by-default scope is exercised in the test.
-6. RiskKernel + Nautilus -- order quantity derived from the optimizer
-   weight; ``RiskKernel.check_order`` gates submission to the real
+5. Optimizer -- production replay gate ``solve_if_replay_accepted``:
+   only an accepted DSL verdict invokes CVXPY ``solve_mean_variance``;
+   a rejected verdict returns a typed no-trade with the solver never
+   called.  The problem's ``snapshot_id`` embeds SEC hash, council
+   proposal id and DSL hash.  Disabled-by-default scope is exercised
+   in the test.
+6. Sizing + RiskKernel + Nautilus -- optimizer weights are sized by the
+   production join ``sized_targets_from_weights`` +
+   ``TargetPortfolioBuilder`` under ``PortfolioConstraints`` risk
+   limits (no weight arithmetic in this script);
+   ``RiskKernel.check_order`` gates submission to the real
    NautilusTrader 1.231.0 ``BacktestEngine`` (qualified BTCUSDT snapshot
    when present, else a labeled deterministic fixture through the same
    ``build_snapshot`` tooling).  An oversized probe order exercises the
@@ -42,14 +48,14 @@ the composition glue, no parallel implementations):
    stored in ``ResearchRegistry`` with every upstream id in metrics and
    lineage; retrievable via the existing record chain.
 
-Honest gaps (see roadmap I9 presentation): the Hamilton->packet join is
-now production code (``pit_features_packet_source``); DSL verdicts into
-optimizer gating and optimizer weights into order sizing still live
-only in this demo glue.  The council text sources beyond the SEC packet
-entry remain the I2 frozen packet (FunctionModel, no live LLM); the DSL
-series and BTC bars may be labeled fixtures; the Hermes Phase 8 gate is
-admitted with LOCAL_TEST fixture evidence (same pattern as I6 tests),
-and no venue or PAPER admission is claimed.
+Honest gaps (see roadmap I9 presentation): all three joins are now
+production code (``pit_features_packet_source``,
+``solve_if_replay_accepted``, ``sized_targets_from_weights`` +
+``TargetPortfolioBuilder``).  The council text sources beyond the SEC
+packet entry remain the I2 frozen packet (FunctionModel, no live LLM);
+the DSL series and BTC bars may be labeled fixtures; the Hermes Phase 8
+gate is admitted with LOCAL_TEST fixture evidence (same pattern as I6
+tests), and no venue or PAPER admission is claimed.
 
 Usage:
     PYTHONPATH=src .venv/bin/python scripts/run_i9_e2e.py --work-dir /tmp/i9-evidence
@@ -103,6 +109,11 @@ from advisorai.execution.nautilus_backtest import (  # noqa: E402
 )
 from advisorai.execution.oms import OrderManager  # noqa: E402
 from advisorai.execution.paper import PaperVenueAdapter  # noqa: E402
+from advisorai.execution.portfolio import (  # noqa: E402
+    PortfolioConstraints,
+    TargetPortfolioBuilder,
+    sized_targets_from_weights,
+)
 from advisorai.execution.reconciliation import (  # noqa: E402
     ReconciliationService,
     VenueAccountSnapshot,
@@ -128,7 +139,7 @@ from advisorai.portfolio.optimizer import (  # noqa: E402
     OptimizerInput,
     problem_hash,
     recheck_candidate,
-    solve_mean_variance,
+    solve_if_replay_accepted,
 )
 from advisorai.research import factors as dsl  # noqa: E402
 from advisorai.research.cards import (  # noqa: E402
@@ -273,15 +284,20 @@ def _council(snap: Snapshot, packet, specs):
                                 packet=packet, specs=specs)
 
 
-def planned_orders_for(*, proposal, weight: Decimal, trigger_price: Decimal,
+def planned_orders_for(*, proposal, quantity: Decimal | None,
                        main_order_id: UUID) -> tuple[PlannedNativeOrder, ...]:
-    """Join: ABSTAIN/non-LONG -> zero orders; LONG -> weight-sized buy."""
-    if proposal is None or proposal.abstained or proposal.stance is not DecisionStance.LONG:
+    """Join: ABSTAIN/non-LONG or unsized (None/zero) -> zero orders.
+
+    Quantity comes from the production sizing join
+    (``sized_targets_from_weights`` + ``TargetPortfolioBuilder``), never
+    from weight arithmetic in this script.
+    """
+    if (proposal is None or proposal.abstained
+            or proposal.stance is not DecisionStance.LONG
+            or quantity is None or quantity <= 0):
         return ()
-    qty = (weight * STARTING_CASH / trigger_price).quantize(Decimal("0.0001"), rounding=ROUND_DOWN)
-    qty = max(qty, Decimal("0.001"))
     return (PlannedNativeOrder(advisor_order_id=main_order_id, side="buy",
-                               quantity=qty, trigger_bar_index=10),)
+                               quantity=quantity, trigger_bar_index=10),)
 
 
 # ---------------------------------------------------------------- stage 5
@@ -434,14 +450,16 @@ def run_i9(work_dir: Path, *, sec_dir: Path | None = None, btc_dir: Path | None 
     assert dsl_hash == dsl.canonical_hash(dsl.parse(hermes_candidate.dsl_source))
     dsl_approved = cand_rate >= 0.6 and cand_rate > base_rate
 
-    # 5. Optimizer (explicit scope enable; disabled path tested separately)
+    # 5. Optimizer through the production replay gate: a rejected DSL
+    # verdict returns a typed no-trade and the solver is never called.
     opt_snapshot_id = f"i9:{run_key}:{proposal.artifact_id}:{dsl_hash}"
     problem = build_optimizer_problem(ticker=sec["ticker"], features=features,
                                       snapshot_id=opt_snapshot_id, as_of=sec["as_of"])
-    candidate = solve_mean_variance(problem, enabled=True)
-    recheck = recheck_candidate(candidate, problem)
+    gated = solve_if_replay_accepted(
+        problem, enabled=True, replay_approved=dsl_approved, replay_hash=dsl_hash)
+    candidate = gated.candidate
+    recheck = recheck_candidate(candidate, problem) if candidate is not None else ()
     assert not recheck, recheck
-    weight = Decimal(str(candidate.weights[0]))
 
     # 6. RiskKernel-gated Nautilus backtest (main buy + oversized probe)
     window, bars_hash, bars_label = _btc_window(work_dir, btc_dir)
@@ -454,34 +472,58 @@ def run_i9(work_dir: Path, *, sec_dir: Path | None = None, btc_dir: Path | None 
     def _prior_close(trigger: int) -> Decimal:
         return Decimal(str(window[trigger - 1]["adj_close"])).quantize(Decimal("0.01"))
 
-    planned_main = planned_orders_for(proposal=proposal, weight=weight,
-                                      trigger_price=_prior_close(10), main_order_id=main_oid)
-    # Real-code abstention path: the typed ABSTAIN proposal goes through the
-    # same planned_orders_for join with the same weight/trigger as the main
-    # order, and must produce zero planned orders.
+    # Production sizing join: optimizer weights -> sized targets ->
+    # TargetPortfolioBuilder under PortfolioConstraints risk limits.
+    # No weight arithmetic lives in this script.  A gated no-trade
+    # (replay rejected) sizes nothing and plans zero main orders.
+    sized_quantity: Decimal | None = None
+    target_portfolio_id: UUID | None = None
+    if candidate is not None:
+        trigger_price = _prior_close(10)
+        portfolio_builder = TargetPortfolioBuilder()
+        targets = sized_targets_from_weights(
+            weights={instrument: Decimal(str(candidate.weights[0]))},
+            equity=STARTING_CASH, marks={INSTRUMENT_ID: trigger_price},
+            cost_bps=(portfolio_builder.fee_bps + portfolio_builder.spread_bps
+                      + portfolio_builder.impact_bps))
+        built_portfolio = portfolio_builder.build(
+            snapshot=snap,
+            account=AccountState(cash=STARTING_CASH, as_of=window[9]["_close_dt"]),
+            targets=targets, marks={INSTRUMENT_ID: trigger_price},
+            constraints=PortfolioConstraints(
+                max_position_notional=MAX_ORDER_NOTIONAL,
+                max_gross_notional=MAX_ORDER_NOTIONAL),
+            construction_method="i9-optimizer-weights-v1",
+            risk_constraints_version="risk-v1")
+        target_portfolio_id = built_portfolio.artifact_id
+        sized_quantity = built_portfolio.positions[0].target_quantity
+    planned_main = planned_orders_for(
+        proposal=proposal, quantity=sized_quantity, main_order_id=main_oid)
+    # Real-code abstention path: the typed ABSTAIN proposal goes through
+    # the same planned_orders_for join with a nonzero quantity and must
+    # still produce zero planned orders.
     abstain_planned = planned_orders_for(
-        proposal=abstain.proposal, weight=weight,
-        trigger_price=_prior_close(10), main_order_id=main_oid)
+        proposal=abstain.proposal, quantity=Decimal("1"), main_order_id=main_oid)
     assert not abstain_planned, "abstained proposal must plan zero native orders"
-    if not planned_main:
+    if candidate is not None and not planned_main:
         raise RuntimeError(
-            "I9 demo cannot size its main order: planned_orders_for returned "
-            f"no orders for proposal stance={proposal.stance.value} "
-            f"abstained={proposal.abstained} (weight={weight}); refusing to "
-            "index an empty plan — a LONG, non-abstained proposal is required"
-        )
+            "I9 demo sized an order but planned_orders_for returned none: "
+            f"proposal stance={proposal.stance.value} abstained={proposal.abstained} "
+            f"sized_quantity={sized_quantity}; refusing to index an empty plan")
     probe_price = _prior_close(20)
     probe_qty = ((MAX_ORDER_NOTIONAL * 3) / probe_price).quantize(Decimal("0.0001"), rounding=ROUND_DOWN)
     planned_probe = PlannedNativeOrder(advisor_order_id=probe_oid, side="buy",
                                        quantity=probe_qty, trigger_bar_index=20)
     planned = (*planned_main, planned_probe)
     orders = {
-        main_oid: _make_order(oid=main_oid, run_key=run_key, side="buy",
-                              qty=planned_main[0].quantity, price=_prior_close(10),
-                              ts=window[9]["_close_dt"], instrument=instrument),
         probe_oid: _make_order(oid=probe_oid, run_key=run_key, side="buy", qty=probe_qty,
                                price=probe_price, ts=window[19]["_close_dt"], instrument=instrument),
     }
+    if planned_main:
+        orders[main_oid] = _make_order(
+            oid=main_oid, run_key=run_key, side="buy",
+            qty=planned_main[0].quantity, price=_prior_close(10),
+            ts=window[9]["_close_dt"], instrument=instrument)
 
     ledgers = SqliteLedgers(work_dir / "ledgers.sqlite3")
     oms = OrderManager(ledgers, PaperVenueAdapter())
@@ -564,7 +606,7 @@ def run_i9(work_dir: Path, *, sec_dir: Path | None = None, btc_dir: Path | None 
         universe=f"SEC:{sec['ticker']}", hypothesis_card_id=hyp_id,
         status=ArtifactStatus.PROPOSED), record_type="factor")
     registry.link(hyp_id, factor_id, "hypothesis_proposes_factor")
-    env_hash = _sha256(f"i9:{candidate.cvxpy_version}:{result.nautilus_version}".encode())
+    env_hash = _sha256(f"i9:{result.nautilus_version}:{gated.invoked}".encode())
     stage_labels = {"sec": sec["label"], "btc_bars": bars_label,
                     "dsl_series": "SEC_ASOF_SERIES", "council_model": council.model_kind,
                     "hermes": BUILDER_KIND, "hermes_gate": "PHASE8_LOCAL_TEST_FIXTURE"}
@@ -585,8 +627,12 @@ def run_i9(work_dir: Path, *, sec_dir: Path | None = None, btc_dir: Path | None 
             "hermes_transform": transform,
             "hermes_policy_hash": hermes.policy_hash,
             "candidate_hit_rate": f"{cand_rate:.4f}", "baseline_hit_rate": f"{base_rate:.4f}",
-            "optimizer_input_hash": candidate.input_hash,
-            "optimizer_weights": ",".join(f"{w:.8f}" for w in candidate.weights),
+            "optimizer_invoked": str(gated.invoked),
+            "optimizer_no_trade_reason": gated.no_trade_reason or "",
+            "optimizer_input_hash": candidate.input_hash if candidate else "none-replay-rejected",
+            "optimizer_weights": (",".join(f"{w:.8f}" for w in candidate.weights)
+                                  if candidate else "none-replay-rejected"),
+            "sized_target_portfolio_id": str(target_portfolio_id or "none"),
             "optimizer_snapshot_id": opt_snapshot_id,
             "main_order_id": str(main_oid), "risk_probe_order_id": str(probe_oid),
             "risk_main_approved": str(gate.get(main_oid)),
@@ -654,10 +700,19 @@ def run_i9(work_dir: Path, *, sec_dir: Path | None = None, btc_dir: Path | None 
                                        "process_spawn": hermes.process_spawn_attempted},
                    "gate": "PHASE8_LOCAL_TEST_FIXTURE",
                    "policy_memory_mib": hermes_policy.memory_mib},
-        "optimizer": {"input_hash": candidate.input_hash, "problem_hash": problem_hash(problem),
-                      "snapshot_id": opt_snapshot_id, "weights": list(candidate.weights),
-                      "solver": candidate.solver, "solver_status": candidate.solver_status,
-                      "cvxpy_version": candidate.cvxpy_version, "recheck": list(recheck)},
+        "optimizer": {
+            "invoked": gated.invoked, "replay_approved": gated.replay_approved,
+            "replay_hash": gated.replay_hash, "no_trade_reason": gated.no_trade_reason,
+            "input_hash": candidate.input_hash if candidate else None,
+            "problem_hash": problem_hash(problem),
+            "snapshot_id": opt_snapshot_id,
+            "weights": list(candidate.weights) if candidate else None,
+            "solver": candidate.solver if candidate else None,
+            "solver_status": candidate.solver_status if candidate else None,
+            "cvxpy_version": candidate.cvxpy_version if candidate else _ver("cvxpy"),
+            "recheck": list(recheck),
+            "sized_quantity": str(sized_quantity) if sized_quantity is not None else None,
+            "target_portfolio_id": str(target_portfolio_id) if target_portfolio_id else None},
         "execution": {
             "nautilus_version": result.nautilus_version, "engine_class": result.engine_class,
             "bars_hash": bars_hash, "bars_processed": result.bars_processed,
@@ -683,13 +738,11 @@ def run_i9(work_dir: Path, *, sec_dir: Path | None = None, btc_dir: Path | None 
         "registry": {"hypothesis_id": str(hyp_id), "factor_id": str(factor_id),
                      "experiment_id": str(exp_id), "validation_id": str(val_id),
                      "validation_approved": approved, "token": token},
-        "versions": {"cvxpy": candidate.cvxpy_version, "nautilus_trader": result.nautilus_version,
+        "versions": {"cvxpy": _ver("cvxpy"), "nautilus_trader": result.nautilus_version,
                      "pydantic_ai": _ver("pydantic-ai"), "sf-hamilton": _ver("sf-hamilton")},
         "resources": {"elapsed_s": round(time.perf_counter() - started, 3),
                       "max_rss_kb": resource.getrusage(resource.RUSAGE_SELF).ru_maxrss},
         "gaps": [
-            "no production join DSL verdict -> optimizer gating (verdict carried as metadata)",
-            "no production join optimizer weights -> order sizing (demo glue only)",
             "council non-SEC sources remain I2 frozen packet; FunctionModel, no live LLM",
             "Hermes Phase 8 gate admitted with LOCAL_TEST fixture evidence; CI-safe 1536MiB sandbox policy (not production POLICY)",
             "Nautilus venue is simulated exchange on labeled BTC bars; no venue/paper admission",

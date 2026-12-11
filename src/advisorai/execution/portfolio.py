@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass, field
-from decimal import Decimal
+from decimal import ROUND_FLOOR, Decimal
 
 from advisorai.contracts import InstrumentIdentity, Snapshot, TargetPortfolio, TargetPosition
 from advisorai.execution.account import AccountState
@@ -227,3 +227,53 @@ class TargetPortfolioBuilder:
                     raise ValueError(
                         f"target portfolio exceeds liquidity participation for {instrument}"
                     )
+
+
+def sized_targets_from_weights(
+    *,
+    weights: Mapping[InstrumentIdentity, Decimal],
+    equity: Decimal,
+    marks: Mapping[str, Decimal],
+    quantity_quantum: Decimal = Decimal("0.0001"),
+    cost_bps: Decimal = Decimal("10"),
+) -> dict[InstrumentIdentity, Decimal]:
+    """Production weights->sizing join (promoted from the I9 demo glue).
+
+    Converts fully-invested long-only optimizer weights into target
+    quantities, cost-aware scaled so gross target notional plus the
+    estimated execution costs reserved at ``cost_bps`` (combined
+    fee/spread/impact, matching ``TargetPortfolioBuilder`` defaults)
+    never exceeds equity: sizing uses ``equity / (1 + cost_bps/10000)``.
+    On an all-cash account the builder charges costs on the traded
+    delta (= gross), so this scaling keeps ``cash_target >= 0`` for
+    weights summing to one; the builder/RiskKernel remain final
+    validators for residual cases (e.g. large pre-existing positions).
+
+    ``quantity_quantum`` is an *increment*, not a decimal-place count:
+    quantities floor to a multiple of the quantum (raw 0.535 at quantum
+    0.05 sizes to 0.50, never 0.53). Fail closed on non-positive/
+    non-finite equity or marks, negative weights, weights summing
+    above one, or invalid quantum/cost inputs.
+    """
+    if not equity.is_finite() or equity <= 0:
+        raise ValueError("sizing equity must be positive and finite")
+    if not quantity_quantum.is_finite() or quantity_quantum <= 0:
+        raise ValueError("quantity quantum must be positive and finite")
+    if not cost_bps.is_finite() or cost_bps < 0:
+        raise ValueError("cost_bps must be finite and non-negative")
+    effective_equity = equity / (Decimal("1") + cost_bps / Decimal("10000"))
+    total = Decimal("0")
+    targets: dict[InstrumentIdentity, Decimal] = {}
+    for instrument, weight in weights.items():
+        if not weight.is_finite() or weight < 0:
+            raise ValueError(f"weight for {instrument.canonical_id} must be finite and non-negative")
+        mark = marks.get(instrument.canonical_id)
+        if mark is None or not mark.is_finite() or mark <= 0:
+            raise ValueError(f"missing positive mark for {instrument.canonical_id}")
+        total += weight
+        raw_quantity = effective_equity * weight / mark
+        units = (raw_quantity / quantity_quantum).to_integral_value(rounding=ROUND_FLOOR)
+        targets[instrument] = units * quantity_quantum
+    if total > 1:
+        raise ValueError(f"weights sum to {total}, above the fully-invested long-only bound of 1")
+    return targets
