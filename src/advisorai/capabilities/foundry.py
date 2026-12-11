@@ -810,7 +810,17 @@ def _encode_task_global(value: object) -> object:
 
 
 def _host_sandbox_readonly_roots(task: Callable[[], object]) -> list[Path]:
-    candidates = [Path("/usr"), Path("/lib"), Path("/lib64"), Path("/etc"), Path(sys.prefix)]
+    candidates = [
+        Path("/usr"),
+        Path("/lib"),
+        Path("/lib64"),
+        Path("/etc"),
+        Path(sys.prefix),
+        Path(sys.base_prefix),
+    ]
+    # A venv interpreter symlink (e.g. uv-managed CPython) may resolve
+    # outside sys.prefix/sys.base_prefix roots; bind its install root too.
+    candidates.append(Path(sys.executable).resolve().parents[1])
     candidates.append(Path(__file__).resolve().parents[2])
     candidates.append(Path.cwd().resolve())
     module = sys.modules.get(getattr(task, "__module__", "") or "")

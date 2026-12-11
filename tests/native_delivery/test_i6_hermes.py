@@ -452,11 +452,46 @@ def test_sandbox_denies_mkdir_outside_sandbox_dir(tmp_path):
     assert existed is False
 
 
+def _bwrap_capability_probe() -> bool:
+    """True only if a trivial bubblewrap execution actually succeeds here.
+
+    The binary existing is not enough: some CI runners ship bwrap but
+    deny user-namespace creation, in which case the host backend fails
+    closed by design and host-success tests must skip (not fail).
+    """
+    bwrap = shutil.which("bwrap")
+    if bwrap is None:
+        return False
+    try:
+        completed = subprocess.run(
+            [
+                bwrap,
+                "--unshare-all",
+                "--unshare-net",
+                "--cap-drop",
+                "ALL",
+                "--proc",
+                "/proc",
+                "--ro-bind",
+                "/",
+                "/",
+                "/bin/true",
+            ],
+            timeout=15,
+            capture_output=True,
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    return completed.returncode == 0
+
+
 _BWRAP_PATH = shutil.which("bwrap")
+_BWRAP_AVAILABLE = _bwrap_capability_probe()
 
 
 @pytest.mark.xfail(
-    condition=_BWRAP_PATH is None,
+    condition=not _BWRAP_AVAILABLE,
     strict=True,
     reason=(
         "KNOWN LEAK without a host boundary (2026-12-11 I6 probe): ctypes "
@@ -471,7 +506,7 @@ def test_sandbox_ctypes_write_bypass_is_known_leak(tmp_path):
     outside = tmp_path / "outside-sandbox" / "ctypes-escape.txt"
     outside.parent.mkdir()
     _set_outside_probe_path(outside)
-    if _BWRAP_PATH is None:
+    if not _BWRAP_AVAILABLE:
         policy = TEST_POLICY
     else:
         policy = TEST_POLICY.model_copy(update={"require_host_sandbox": True})
@@ -481,7 +516,7 @@ def test_sandbox_ctypes_write_bypass_is_known_leak(tmp_path):
     existed = outside.exists()
     if existed:  # never leave probe artifacts behind, leak or not
         outside.unlink()
-    if _BWRAP_PATH is None:
+    if not _BWRAP_AVAILABLE:
         assert result.passed is False
         assert existed is False
     else:
@@ -491,7 +526,7 @@ def test_sandbox_ctypes_write_bypass_is_known_leak(tmp_path):
         assert existed is False
 
 
-@pytest.mark.skipif(_BWRAP_PATH is None, reason="bubblewrap not available on this host")
+@pytest.mark.skipif(not _BWRAP_AVAILABLE, reason="bubblewrap execution unavailable on this host")
 def test_host_sandbox_child_receives_no_credential_named_environment(monkeypatch):
     """Host-backend probe: bubblewrap --clearenv plus the in-child scrub
     keep credential-named env out of the sandboxed child."""
@@ -532,7 +567,7 @@ def test_require_host_sandbox_cannot_be_overridden_by_use_false():
         HermesIsolationRunner(policy, use_host_sandbox=False)
 
 
-@pytest.mark.skipif(_BWRAP_PATH is None, reason="bubblewrap not available on this host")
+@pytest.mark.skipif(not _BWRAP_AVAILABLE, reason="bubblewrap execution unavailable on this host")
 def test_host_sandbox_result_payload_cannot_execute_in_parent(tmp_path):
     """Privilege-inversion regression: a task result whose __reduce__
     would run os.system on unpickle must never execute in the parent.
