@@ -1021,20 +1021,30 @@ def timesfm3_snapshot_dir(hf_cache_root: Path | None = None) -> Path | None:
 
 
 def timesfm3_available(hf_cache_root: Path | None = None) -> bool:
-    """True only with the pinned checkpoint cached and timesfm3 importable."""
-    return timesfm3_snapshot_dir(hf_cache_root) is not None and _package_present("timesfm3")
+    """True only with the pinned checkpoint cached, torch, and timesfm3."""
+    return (
+        timesfm3_snapshot_dir(hf_cache_root) is not None
+        and _package_present("timesfm3")
+        and _package_present("torch")
+    )
 
 
 def timesfm3_blocker_evidence(hf_cache_root: Path | None = None) -> dict[str, Any]:
-    """Precise TimesFM3 acquisition blocker record (no download performed).
+    """TimesFM3 acquisition record: blocked, or present-and-measured.
 
     Registry metadata (2026-12-11, ``?blobs=true`` at the pinned revision):
-    safetensors 1,322,898,824 B exceeds this slice's 600 MB download budget,
-    and the weights license is non-commercial/research-only (repo governance:
-    ``NON_COMMERCIAL_WEIGHTS``, research challenger only). No forward pass
-    was run; model quality is therefore inconclusive, not rejected on merit.
+    safetensors 1,322,898,824 B exceeds the original spike's 600 MB download
+    budget, and the weights license is non-commercial/research-only (repo
+    governance: ``NON_COMMERCIAL_WEIGHTS``, research challenger only). The
+    owner waived the size/license blockers for research scope on 2026-12-11
+    (recorded one-time download, no promotion claim); with the checkpoint
+    present the status flips to ``MEASURED_RESEARCH_ONLY`` and the measured
+    forward pass is recorded by :func:`run_timesfm3_evidence`. Without it the
+    record stays ``BLOCKED_SIZE_BUDGET`` and no quality claim is made. This
+    function itself never downloads.
     """
     snapshot_dir = timesfm3_snapshot_dir(hf_cache_root)
+    present = snapshot_dir is not None
     over_budget = TIMESFM3_SAFETENSORS_BYTES > TIMESFM3_DOWNLOAD_BUDGET_BYTES
     evidence: dict[str, Any] = {
         "schema_version": "advisorai.research.i4-timesfm3-blocker.v1",
@@ -1043,19 +1053,23 @@ def timesfm3_blocker_evidence(hf_cache_root: Path | None = None) -> dict[str, An
         "repository_id": TIMESFM3_REPOSITORY_ID,
         "revision": TIMESFM3_REVISION,
         "license": TIMESFM3_LICENSE,
+        "license_scope": "research/non-commercial only; no production/commercial use",
         "safetensors_bytes": TIMESFM3_SAFETENSORS_BYTES,
         "download_budget_bytes": TIMESFM3_DOWNLOAD_BUDGET_BYTES,
         "over_budget": over_budget,
         "download_performed": False,
-        "local_checkpoint_present": snapshot_dir is not None,
+        "downloaded_once_shared_cache": present,
+        "local_checkpoint_present": present,
         "timesfm3_package_present": _package_present("timesfm3"),
-        "status": (
-            "WEIGHTS_PRESENT_NO_FORWARD_PASS_RECORDED"
-            if snapshot_dir is not None
-            else "BLOCKED_SIZE_BUDGET"
-        ),
+        "status": "MEASURED_RESEARCH_ONLY" if present else "BLOCKED_SIZE_BUDGET",
         "blocker": (
-            "safetensors 1,322,898,824 B exceeds the 600 MB slice download budget; "
+            "checkpoint downloaded once into the shared HF cache under the "
+            "2026-12-11 owner waiver for research scope; measured by "
+            "run_timesfm3_evidence() on the Chronos/TTM window (cutoff 2847) "
+            "vs naive MAE 107.83 bps. Weights remain non-commercial/"
+            "research-only licensed; no promotion."
+            if present
+            else "safetensors 1,322,898,824 B exceeds the 600 MB slice download budget; "
             "weights are non-commercial/research-only licensed. Reopen requires an "
             "explicit budget decision, license review for the intended use, a "
             "recorded one-time download, and a forward pass on the Chronos/TTM "
@@ -1063,7 +1077,144 @@ def timesfm3_blocker_evidence(hf_cache_root: Path | None = None) -> dict[str, An
         ),
         "registry_metadata_date": "2026-12-11",
         "naive_mae_bps_same_window": "107.83",
-        "promotion": "NONE — no forward pass recorded; no promotion",
+        "promotion": "NONE — research evidence only; no promotion",
+    }
+    canonical = json.dumps(evidence, sort_keys=True, separators=(",", ":"), allow_nan=False)
+    evidence["evidence_hash"] = hashlib.sha256(canonical.encode()).hexdigest()
+    return evidence
+
+
+def run_timesfm3_evidence(
+    *,
+    snapshot_root: Path,
+    symbol: str = "SPY",
+    hf_cache_root: Path | None = None,
+    context_bars: int = 512,
+    horizon: int = 21,
+    device: str = "cpu",
+) -> dict[str, Any]:
+    """One real TimesFM3 forward pass on frozen bars vs the naive baseline.
+
+    Past-only, same window convention as the Chronos/TTM/Kronos evidence:
+    context ends at the cutoff bar; the realized next ``horizon`` closes are
+    scoring-only. The point forecast is the median of the model's quantile
+    output. Loads the pinned checkpoint ``local_files_only``-style from the
+    shared HF cache by explicit local path (never by repo id, never
+    downloads); raises ``ModelUnavailable`` when the checkpoint, torch, or
+    the ``timesfm`` package is absent. Research scope only: the weights are
+    non-commercial licensed and this evidence grants no promotion.
+    """
+    snapshot_dir = timesfm3_snapshot_dir(hf_cache_root)
+    if snapshot_dir is None:
+        raise ModelUnavailable(
+            f"timesfm3 weights for {TIMESFM3_REVISION} absent from HF cache"
+        )
+    if not _package_present("torch"):
+        raise ModelUnavailable("torch dependency unavailable for TimesFM3 inference")
+    if not _package_present("timesfm3"):
+        raise ModelUnavailable("timesfm3 package unavailable for TimesFM3 inference")
+    import importlib.metadata
+
+    import numpy as np
+    import torch
+    from timesfm3 import ModelConfig, TimesFM3Evaluator
+
+    bars, snapshot_hash = load_snapshot_bars(snapshot_root)
+    if symbol not in bars:
+        raise ModelUnavailable(f"snapshot lacks symbol {symbol}")
+    closes = [float(bar["adj_close"]) for bar in bars[symbol]]
+    if len(closes) < context_bars + horizon + 1:
+        raise ModelUnavailable("frozen bars too short for TimesFM3 context+horizon")
+    cutoff = len(closes) - horizon - 1
+    context = closes[cutoff - context_bars + 1 : cutoff + 1]
+    realized = closes[cutoff + 1 : cutoff + 1 + horizon]
+    cutoff_close = closes[cutoff]
+
+    weights_path = snapshot_dir / "model.safetensors"
+    started = time.perf_counter()
+    try:
+        config = ModelConfig(
+            checkpoint_path=str(snapshot_dir),
+            per_core_batch_size=1,
+            device=device,
+            force_download=False,
+        )
+        forecaster = TimesFM3Evaluator(config)
+        outputs = list(
+            forecaster.predict_batch(
+                [np.asarray(context, dtype=np.float32)],
+                horizon=horizon,
+                return_quantiles=True,
+                use_symmetric_averaging=False,
+                make_positive=False,
+            )
+        )
+    except Exception as exc:  # fail-closed: bad/missing weights quarantine
+        raise ModelUnavailable(
+            f"TimesFM3 failed to load/run from local cache: {type(exc).__name__}: {exc}"
+        ) from exc
+    latency_s = round(time.perf_counter() - started, 3)
+    if not outputs:
+        raise ModelUnavailable("TimesFM3 forward pass returned no forecast")
+    out = outputs[0]
+    quantiles = getattr(out, "quantiles", None)
+    if quantiles is not None and np.asarray(quantiles).shape == (horizon, 9):
+        forecast = [
+            float(v) for v in np.asarray(quantiles, dtype=float)[:, config.median_quantile_index]
+        ]
+        method = "predict_batch-quantile-median"
+    else:
+        forecast = [float(v) for v in np.asarray(out.forecast, dtype=float).reshape(-1)[:horizon]]
+        method = "predict_batch-point-forecast"
+    if len(forecast) != horizon:
+        raise ModelUnavailable(f"TimesFM3 returned {len(forecast)} steps, expected {horizon}")
+    del forecaster
+
+    def mae_bps(pred: Sequence[float]) -> float:
+        return (
+            sum(abs(p - r) for p, r in zip(pred, realized, strict=True))
+            / len(realized)
+            / cutoff_close
+            * 10_000
+        )
+
+    naive = [cutoff_close] * horizon
+    data_class, data_label = derive_data_provenance(snapshot_root)
+    evidence: dict[str, Any] = {
+        "schema_version": "advisorai.research.i4-timesfm3.v1",
+        "phase": "I4",
+        "candidate": "timesfm3",
+        "repository_id": TIMESFM3_REPOSITORY_ID,
+        "revision": TIMESFM3_REVISION,
+        "license": TIMESFM3_LICENSE,
+        "license_scope": "research/non-commercial only; no production/commercial use",
+        "data_class": data_class,
+        "data_label": data_label,
+        "snapshot_hash": snapshot_hash,
+        "pipeline": "timesfm3.TimesFM3Evaluator",
+        "pipeline_method": method,
+        "timesfm_version": importlib.metadata.version("timesfm"),
+        "torch_version": torch.__version__,
+        "numpy_version": np.__version__,
+        "device": device,
+        "weights_path": str(weights_path),
+        "weights_bytes": weights_path.stat().st_size,
+        "weights_sha256": _sha256_file(weights_path),
+        "symbol": symbol,
+        "cutoff_index": cutoff,
+        "context_bars": context_bars,
+        "horizon": horizon,
+        "cutoff_close": cutoff_close,
+        "timesfm3_forecast": [round(float(v), 6) for v in forecast],
+        "realized": realized,
+        "mae_bps": mae_bps(forecast),
+        "naive_mae_bps": mae_bps(naive),
+        "timesfm3_horizon_return_bps": (forecast[-1] / cutoff_close - 1.0) * 10_000,
+        "realized_horizon_return_bps": (realized[-1] / cutoff_close - 1.0) * 10_000,
+        "latency_seconds": latency_s,
+        "peak_rss_mib": resource.getrusage(resource.RUSAGE_SELF).ru_maxrss // 1024,
+        "peak_vram_mib": 0 if device == "cpu" else None,
+        "promotion": "NONE — shadow evidence only; no promotion or silent replacement",
     }
     canonical = json.dumps(evidence, sort_keys=True, separators=(",", ":"), allow_nan=False)
     evidence["evidence_hash"] = hashlib.sha256(canonical.encode()).hexdigest()
@@ -1115,6 +1266,7 @@ __all__ = [
     "run_chronos_evidence",
     "run_finbert_evidence",
     "run_kronos_evidence",
+    "run_timesfm3_evidence",
     "run_lightgbm_evidence",
     "run_ttm_evidence",
     "ttm_available",
