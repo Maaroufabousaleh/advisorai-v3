@@ -195,6 +195,45 @@ fail-closed with no key, env gate).
   **IN PROGRESS** pending one successful credentialed live call with
   real token/cost recorded.
 
+## Attempt 5 (authorized FINAL backoff retry, 2026-12-11) — ONE real specialist call achieved
+
+Attempts 1–4 above are preserved verbatim. Attempt 5 was authorized as
+the FINAL attempt: byte-identical TEXT-mode script to attempt 4 (no
+script/model changes; sha256 of `scripts/run_i2_smoke.py` at dispatch
+recorded in the run log), ONE call after a ≥10-minute backoff from
+attempt 4 (attempt 4 recorded 16:14:55Z; attempt 5 dispatched after a
+490s sleep, recorded 16:25:37Z), same bounds (ONE `data_verifier` call,
+`retries=0`, synthetic PUBLIC packet, US$0.10 caps, 90s/120s, env-gated,
+`DIRECT_LLM` scope only, zero secret values). Hypothesis under test:
+attempt 4's 429 was transient provider free-tier admission, curable by
+backoff alone.
+
+- Recorded at `2026-12-11T16:25:37Z`: status `passed` (exit 0), model
+  calls / network attempts 1 / 1, elapsed 6896 ms (gateway latency
+  6497 ms; 120s overall bound not exceeded), requested gateway
+  `openrouter`, actual gateway `openrouter`, actual provider `Nvidia`,
+  actual model `nvidia/nemotron-3.5-super-vl-20261015:free`,
+  `finish_reason="stop"`, `reasoning_tokens=640`, input tokens 165,
+  output tokens 747, estimated/billed cost US$0.00, endpoint selected,
+  provider request id recorded in the script output JSON (sanitized
+  metadata only; no secret values, no base URL).
+- Typed `SpecialistOutput` validated in-script and by the `Agent`:
+  stance `support`, source_family `venue_market_data`, origin
+  `approved-venue`, uncertainty 0.1, dissent `[]`, unresolved `false`
+  (claim text is the model's synthetic-tape sentence, recorded in the
+  run output; not reproduced as evidence of anything beyond the call).
+- **Label exactly: ONE real specialist call achieved.** This is still
+  not a multi-role council run and not an I2/I2.1 PASS — the council
+  (≥3 roles, retained dissent/abstention through the full path) remains
+  pending. Roadmap I2 stays **IN PROGRESS** on that basis; the missing
+  live-call piece for I2.1's single-call criterion is now satisfied at
+  smoke scope only.
+- Had attempt 5 returned 429 again, the blocker would have been
+  recorded as provider free-tier admission with a paid-cap option as the
+  owner's lever; that branch did not occur. No further attempt is
+  authorized or needed at smoke scope. No trading authority exercised;
+  no orders, OMS, or RiskKernel state touched.
+
 ## Tests (offline, no network in CI)
 
 `tests/native_delivery/test_i2_smoke.py` (4 tests): one-call synthetic
