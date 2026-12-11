@@ -170,6 +170,7 @@ def run_hermes_builder(
     gate_registry: PhaseGateRegistry,
     paper_card_id: UUID,
     hypothesis_card_id: UUID,
+    policy: HermesSandboxPolicy = POLICY,
 ) -> HermesBuilderResult:
     """Run the ONE bounded builder task; Phase 8 admission gates execution.
 
@@ -182,7 +183,7 @@ def run_hermes_builder(
     packet_path = workdir / "method-packet.json"
     packet_path.write_text(packet.model_dump_json(), encoding="utf-8")
     set_hermes_packet_path(packet_path)
-    result = HermesIsolationRunner(POLICY).run(
+    result = HermesIsolationRunner(policy).run(
         task_name=HERMES_BUILDER_TASK_NAME, task=build_candidate_task
     )
     base = HermesBuilderResult(

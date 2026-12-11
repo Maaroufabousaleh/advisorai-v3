@@ -69,6 +69,17 @@ FIXED_TIME = datetime(2026, 12, 10, tzinfo=UTC)
 NS = "i6-hermes-native-v1"
 TOKEN = "hermesbuilderi6"
 
+# CI-safe test policy: the forked child imports the advisorai stack and
+# peaks ~485 MiB there (256 MiB production POLICY failed closed in CI).
+# Production POLICY/foundry defaults are unchanged; the tiny-budget
+# negative test below proves the memory gate still fails closed.
+TEST_POLICY = HermesSandboxPolicy(
+    mode="builder",
+    cpu_seconds=30,
+    memory_mib=1536,
+    wall_time_seconds=30,
+)
+
 _OPENALEX_BODY = json.dumps(
     {
         "title": "Short-horizon mean reversion after liquidity shocks",
@@ -220,6 +231,7 @@ def test_builder_policy_is_default_deny_no_credentials_no_trading():
     assert POLICY.allowed_network_hosts == ()
     assert POLICY.allowed_secrets == ()
     assert POLICY.read_only_snapshot is True
+    assert TEST_POLICY.memory_mib == 1536
     for forbidden in ("submit_order", "change_risk_limit", "live_deploy", "broker_credentials"):
         assert forbidden in POLICY.forbidden_actions
 
@@ -238,7 +250,7 @@ def test_builder_policy_is_default_deny_no_credentials_no_trading():
     ],
 )
 def test_sandbox_escape_attempts_fail_closed(task, flag, error):
-    result = HermesIsolationRunner(POLICY).run(task_name="escape-probe", task=task)
+    result = HermesIsolationRunner(TEST_POLICY).run(task_name="escape-probe", task=task)
     assert result.passed is False
     assert getattr(result, flag) is True
     assert result.error == error
@@ -247,15 +259,31 @@ def test_sandbox_escape_attempts_fail_closed(task, flag, error):
 
 def test_sandbox_child_receives_no_credential_environment(monkeypatch):
     monkeypatch.setenv("ADVISORAI_TEST_API_KEY", "synthetic-secret-must-not-leak")
-    result = HermesIsolationRunner(POLICY).run(task_name="env-probe", task=_credential_env_task)
+    result = HermesIsolationRunner(TEST_POLICY).run(task_name="env-probe", task=_credential_env_task)
     assert result.passed is True
     assert result.output == {"present": False, "leaked": ""}
 
 
 def test_sandbox_wall_time_budget_bounds_task():
-    policy = HermesSandboxPolicy(mode="builder", cpu_seconds=5, memory_mib=256, wall_time_seconds=1)
+    policy = HermesSandboxPolicy(mode="builder", cpu_seconds=5, memory_mib=1536, wall_time_seconds=1)
     result = HermesIsolationRunner(policy).run(task_name="slow-probe", task=_slow_task)
     assert result.passed is False and result.timed_out is True
+
+
+def test_sandbox_tiny_memory_budget_still_fails_closed(tmp_path):
+    gates = _admitted_gates(tmp_path)
+    tiny = HermesSandboxPolicy(mode="builder", cpu_seconds=30, memory_mib=32, wall_time_seconds=30)
+    result = run_hermes_builder(
+        packet=MethodPacket(method_id="reversion-1bar", transform="negate_delta"),
+        workdir=tmp_path / "builder-tiny",
+        gate_registry=gates,
+        paper_card_id=_uid("paper"),
+        hypothesis_card_id=_uid("hypothesis"),
+        policy=tiny,
+    )
+    assert result.passed is False and result.candidate is None
+    assert result.error == "memory_budget_exceeded"
+    assert result.peak_memory_mib > 32
 
 
 def test_builder_requires_phase8_admission(tmp_path):
@@ -287,6 +315,7 @@ def test_sandboxed_builder_emits_typed_candidate(tmp_path):
         gate_registry=gates,
         paper_card_id=_uid("paper"),
         hypothesis_card_id=_uid("hypothesis"),
+        policy=TEST_POLICY,
     )
     assert result.passed is True and result.candidate is not None
     assert result.error is None
@@ -347,6 +376,7 @@ def _run_full_loop(tmp_path: Path) -> tuple[ResearchRegistry, dict[str, UUID]]:
             gate_registry=gates,
             paper_card_id=paper.artifact_id,
             hypothesis_card_id=hyp_id,
+            policy=TEST_POLICY,
         )
         assert built.passed and built.candidate is not None
         cand = built.candidate
@@ -480,6 +510,7 @@ def test_full_loop_survives_restart_and_builder_is_deterministic(tmp_path):
         gate_registry=gates,
         paper_card_id=ids["paper"],
         hypothesis_card_id=ids["hypothesis"],
+        policy=TEST_POLICY,
     )
     assert again.passed and again.candidate is not None
     assert again.candidate.dsl_ast_hash == reopened.get(ids["accepted"]).dsl_ast_hash
