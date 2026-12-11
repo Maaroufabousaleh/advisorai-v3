@@ -98,6 +98,7 @@ does not itself grant operational admission. See:
 - [gate matrix](gate-matrix.md) for the current policy interpretation and preserved evidence state;
 - [status dossier](status.md) for dated evidence records;
 - [continuation checkpoint](continuation-checkpoint.md) for append-only handoff history.
+- [owner configuration packet](owner-configuration-packet-2026-12-11.md) for the consolidated external-blocker decisions (shared ModelGateway route, P06 arming, venues, provider credentials, optional subsystems) — arms/authorizes nothing.
 
 The secure operator console is specified in
 [`secure-operator-dashboard.md`](secure-operator-dashboard.md); it is a
