@@ -2,12 +2,20 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
+from pathlib import Path
+from typing import Any
 from urllib.parse import urlsplit
 
 from pydantic import SecretStr
 
 from advisorai.config.secrets import SecretSettings
-from advisorai.gateway import GatewayPolicyConfig, PolicyGateway, RouteProfile
+from advisorai.gateway import (
+    FreeFirstGatewayAdapter,
+    GatewayPolicyConfig,
+    PolicyGateway,
+    RouteProfile,
+)
 from advisorai.gateway.core import GatewayRecorder
 from advisorai.ports import GatewayRoute, ModelGatewayPort
 
@@ -112,6 +120,46 @@ def build_paper_venue_transport(
     )
 
 
+def build_free_first_gateway(
+    settings: SecretSettings,
+    route_template: GatewayRoute,
+    *,
+    allowed_hosts: tuple[str, ...] | None = None,
+    candidate_models: Sequence[str] | None = None,
+    pinned_model: str | None = None,
+    daily_budget_path: str | Path | None = None,
+    catalogue_file_cache_path: str | Path | None = None,
+    **free_first_options: Any,
+) -> FreeFirstGatewayAdapter:
+    """Bind a free-first adapter whose per-model delegates share one client.
+
+    The template route is validated exactly like ``build_direct_gateway``
+    (configured provider/model names only); catalogue zero-price
+    verification and rotation live in ``FreeFirstGatewayAdapter`` and fail
+    closed — no priced model is ever constructed as a fallback delegate
+    unless the live catalogue proves it free.
+    """
+
+    template = build_direct_gateway(
+        settings,
+        route_template,
+        allowed_hosts=allowed_hosts,
+        input_price_per_million=0.0,
+        output_price_per_million=0.0,
+        request_price_usd=0.0,
+    )
+    return FreeFirstGatewayAdapter(
+        route=route_template,
+        adapter_factory=template.for_route,
+        catalogue=template.get_models_catalogue,
+        candidate_models=candidate_models,
+        pinned_model=pinned_model,
+        daily_budget_path=daily_budget_path,
+        catalogue_file_cache_path=catalogue_file_cache_path,
+        **free_first_options,
+    )
+
+
 def build_policy_gateway(
     *,
     contributor: ModelGatewayPort | None,
@@ -141,4 +189,5 @@ __all__ = [
     "build_direct_gateway",
     "build_paper_venue_transport",
     "build_policy_gateway",
+    "build_free_first_gateway",
 ]

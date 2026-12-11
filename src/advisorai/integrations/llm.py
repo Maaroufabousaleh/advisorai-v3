@@ -1240,6 +1240,7 @@ class OpenAICompatibleGatewayAdapter(TypedGatewayAdapter):
             *(source.get("is_byok") for source in metadata_sources),
         )
         retry_after = cls._retry_after_seconds(error.response_headers)
+        ratelimit = cls._ratelimit_metadata(error.response_headers)
         metadata: dict[str, object] = {
             "http_status": error.status_code,
             "status_code": error.status_code,
@@ -1255,6 +1256,7 @@ class OpenAICompatibleGatewayAdapter(TypedGatewayAdapter):
             "attempt": route_attempt or attempt_number,
             "retry_after": retry_after,
             "retry_after_seconds": retry_after,
+            **ratelimit,
             "attempted_endpoints": attempted,
             "requested_provider_selector": request.route.provider,
             "requested_model": request.route.model,
@@ -1283,6 +1285,28 @@ class OpenAICompatibleGatewayAdapter(TypedGatewayAdapter):
         return None
 
     @staticmethod
+    def _ratelimit_metadata(headers: Sequence[tuple[str, str]]) -> dict[str, object]:
+        """Whitelist numeric X-RateLimit-* headers (never raw headers/bodies)."""
+
+        fields = {
+            "x-ratelimit-limit": "x_ratelimit_limit",
+            "x-ratelimit-remaining": "x_ratelimit_remaining",
+            "x-ratelimit-reset": "x_ratelimit_reset",
+        }
+        result: dict[str, object] = {}
+        for key, value in headers:
+            field = fields.get(key.strip().lower())
+            if field is None:
+                continue
+            try:
+                number = float(value.strip())
+            except (TypeError, ValueError):
+                continue
+            if isfinite(number):
+                result[field] = int(number) if float(number).is_integer() else number
+        return result
+
+    @staticmethod
     def _retry_after_seconds(headers: Sequence[tuple[str, str]]) -> float | None:
         value = next((v for k, v in headers if k.lower() == "retry-after"), None)
         if value is None:
@@ -1290,7 +1314,7 @@ class OpenAICompatibleGatewayAdapter(TypedGatewayAdapter):
         try:
             seconds = float(value.strip())
             if isfinite(seconds) and seconds >= 0:
-                return min(seconds, 60.0)
+                return min(seconds, 86_400.0)
         except ValueError:
             pass
         try:
@@ -1298,7 +1322,7 @@ class OpenAICompatibleGatewayAdapter(TypedGatewayAdapter):
             if target.tzinfo is None:
                 target = target.replace(tzinfo=UTC)
             seconds = target.timestamp() - time.time()
-            return min(max(0.0, seconds), 60.0)
+            return min(max(0.0, seconds), 86_400.0)
         except (TypeError, ValueError, OverflowError):
             return None
 
@@ -1306,10 +1330,61 @@ class OpenAICompatibleGatewayAdapter(TypedGatewayAdapter):
         retry_after = failure.get("retry_after_seconds")
         base = min(0.25 * (2 ** (attempt_number - 1)), 8.0)
         if isinstance(retry_after, (int, float)) and not isinstance(retry_after, bool):
-            delay = max(0.0, min(float(retry_after), 60.0))
+            delay = max(0.0, min(float(retry_after), 86_400.0))
         else:
             delay = base + max(0.0, min(float(self._retry_jitter(base * 0.25)), base * 0.25))
         return delay
+
+    def for_route(self, route: GatewayRoute) -> OpenAICompatibleGatewayAdapter:
+        """Clone this adapter for another model route on the same client/key."""
+
+        return type(self)(
+            route,
+            self.client,
+            api_key=self._api_key,
+            endpoint_path=self.endpoint_path,
+            input_price_per_million=self._input_price_per_million,
+            output_price_per_million=self._output_price_per_million,
+            request_price_usd=self._request_price_usd,
+            retry_sleeper=self._retry_sleeper,
+            retry_jitter=self._retry_jitter,
+            clock=self._clock,
+            reviewed_token_counter=self._reviewed_token_counter,
+        )
+
+    def get_models_catalogue(self, *, path: str = "/models") -> Mapping[str, object]:
+        """Fetch the model catalogue through the existing transport (GET)."""
+
+        if path != "/models":
+            raise GatewayTransportError("model catalogue path is not admitted")
+        headers = {
+            "Authorization": f"Bearer {self._api_key}",
+            "Accept": "application/json",
+        }
+        try:
+            response = self.client.get(self._endpoint_url(path), headers=headers, max_retries=0)
+        except HttpTransportError as exc:
+            raise GatewayTransportError(
+                "direct model catalogue request failed",
+                status_code=exc.status_code,
+                failure_metadata={
+                    "error_type": exc.error_type or "catalogue_unavailable",
+                    **self._ratelimit_metadata(exc.response_headers),
+                },
+            ) from exc
+        try:
+            decoded = json.loads(response.body)
+        except (TypeError, ValueError) as exc:
+            raise GatewayTransportError(
+                "direct model catalogue returned invalid JSON",
+                failure_metadata={"error_type": "invalid_response"},
+            ) from exc
+        if not isinstance(decoded, Mapping):
+            raise GatewayTransportError(
+                "direct model catalogue returned a non-object response",
+                failure_metadata={"error_type": "invalid_response"},
+            )
+        return decoded
 
     def _endpoint_url(self, path: str) -> str:
         if not isinstance(getattr(self.client, "base_url", None), str):
