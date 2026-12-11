@@ -615,3 +615,27 @@ Credentials and raw private data never enter this log.
   OPEN; packet `docs/plans/p06-owner-arming-packet.md` is the exact
   owner arm procedure (fresh_start first dispatch only). Nothing armed
   by agents. I3 = PASS (INTEGRATION) on roadmap board (not a PAPER-V1 row).
+
+## 2026-12-11 — Qlib requalification + I9 stages 3–4 (#259–#266)
+
+- Qlib audit (#259): original 2-asset experiment reproduced bit-identically;
+  arithmetic-vs-compounded mismatch CONFIRMED (corrected net +1841.30 vs
+  SPY BH +8767.23 bps), optimistic close-t timing CONFIRMED, adjusted-mixing
+  REFUTED, VWAP substitution immaterial, concentration/degeneracy CONFIRMED.
+  Framework PASS (engineering spike) / strategy REJECTED separated (NR-03).
+- Universe (#262): 105-ticker PIT-labeled dataset, price basis corrected
+  (split-adj/dividend-unadj vs total-return kept separate); 0 delisted
+  coverage — HIGH survivorship bias explicit (NR-04 data-route rejection).
+- Corrected experiment (#263): preregistered Top20 weekly next-open —
+  all strategies REJECTED at gate (momentum baseline strongest; NR-05).
+  CVXPY-in-loop (#264): gate FAIL all legs (+378.64% vs eq +860.49%);
+  rejected, NR-07. No promotion anywhere; 2023–2025 window remains VIEWED.
+- RD-Agent (#260): DEFER — core loop needs credentialed LLM (1.6 GiB,
+  version skew); credential-free evaluators matched manual loop (NR-06).
+- OpenBB (#265): prior rejection was use-case-only (paper FRED-gap eval);
+  framework INTEGRATES keyless (SEC identical to direct path), runtime
+  DEFER with caveats recorded. TimesFM (#266): 1.32 GB + non-commercial
+  license → blocked, quality inconclusive (NR-08).
+- I9 stages 3–4 (#257/#261): production DSL→optimizer gate + cost-aware
+  sizing joins; synthetic ACCEPTED path driven through Nautilus fills +
+  simulated-interruption fault leg. PAPER-V1 still 6/10 NOT READY.
