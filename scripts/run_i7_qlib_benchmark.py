@@ -11,10 +11,14 @@ return earned holding t -> t+1. Train/valid sample dates end 1 trading day
 before the next split starts, so every train/valid label is observed before
 the following split begins (no label leakage across splits).
 
-Price fields: bars carry raw open/high/low and adj_close. Qlib `close` and
-`vwap` are set to adj_close (total-return coherent); open/high/low are used
-as stored. This is a spike-grade approximation, disclosed here and in the
-roadmap doc -- not execution-grade data.
+Price fields: Qlib `close` and `vwap` are set to adj_close from bars;
+open/high/low are used as stored. (Audit correction 2026-12-10: the stored
+OHLC in this snapshot are adjustment-consistent with adj_close -- yearly
+mean open/adj_close 0.9993-1.0008 and adj_close inside [low, high] on every
+bar -- so the earlier "raw OHLC" description was wrong; see
+docs/plans/i7-qlib-audit-2026-12-10.md.) The `vwap` := adj_close
+substitution makes Alpha158's only vwap feature, VWAP0 = $vwap/$close,
+identically 1.0. Spike-grade, not execution-grade data.
 
 Private snapshot data never leaves the machine: the Qlib provider dir and
 evidence JSON are written under --workdir (default under /tmp), and only
@@ -138,6 +142,92 @@ def evaluate_top1(
         "turnover_units_sum": turnover,
         "buy_hold_bps": bh,
         "span": [span[0], span[-1]] if span else [],
+    }
+
+
+def compounded_totals(daily_gross: list[float], daily_costs: list[float]) -> dict:
+    """Compound daily gross returns and costs (fractions, not bps).
+
+    Cost on day t is a fraction of equity at the trade (close t), before
+    that day's holding return, so the daily net factor is
+    ``(1 - cost_t) * (1 + gross_t)``. Returns compounded totals in bps.
+    """
+    if len(daily_gross) != len(daily_costs):
+        raise ValueError("daily_gross and daily_costs must have equal length")
+    gross_factor = 1.0
+    net_factor = 1.0
+    for gross_t, cost_t in zip(daily_gross, daily_costs, strict=True):
+        gross_factor *= 1.0 + gross_t
+        net_factor *= (1.0 - cost_t) * (1.0 + gross_t)
+    return {
+        "gross_compounded_bps": (gross_factor - 1.0) * 10000.0,
+        "net_compounded_bps": (net_factor - 1.0) * 10000.0,
+    }
+
+
+def evaluate_top1_compounded(
+    preds: dict[str, dict[str, float]], bars: dict[str, list[dict]], dates: list[str]
+) -> dict:
+    """Corrected-accounting companion to ``evaluate_top1`` (added 2026-12-10).
+
+    Same top-1 selection, earning intervals and costs as ``evaluate_top1``,
+    but reports compounded totals via ``compounded_totals`` and, for each
+    buy-and-hold baseline, BOTH the arithmetic sum of daily returns over the
+    strategy earning intervals and the compounded endpoint total, so every
+    comparison is like-for-like. ``evaluate_top1`` itself is unchanged
+    (historical spike accounting).
+    """
+    closes = {s: {r["date"]: float(r["adj_close"]) for r in rows} for s, rows in bars.items()}
+    syms = sorted(bars)
+    assert len(syms) == 2
+    position = {s: 0.0 for s in syms}
+    daily_gross: list[float] = []
+    daily_costs: list[float] = []
+    turnover = 0.0
+    switches = 0
+    prev_winner: str | None = None
+    bh_arith = {s: 0.0 for s in syms}
+    for i, date in enumerate(dates):
+        if date not in preds[syms[0]] or i + 1 >= len(dates):
+            continue
+        nxt = dates[i + 1]
+        day_pred = {s: preds[s].get(date) for s in syms}
+        if any(v is None or (isinstance(v, float) and math.isnan(v)) for v in day_pred.values()):
+            continue
+        rets = {s: closes[s][nxt] / closes[s][date] - 1.0 for s in syms}
+        for s in syms:
+            bh_arith[s] += rets[s]
+        winner = max(syms, key=lambda s: day_pred[s])
+        target = {s: (1.0 if s == winner else 0.0) for s in syms}
+        day_cost = sum(abs(target[s] - position[s]) * COST_BPS[s] / 10000.0 for s in syms)
+        daily_gross.append(sum(target[s] * rets[s] for s in syms))
+        daily_costs.append(day_cost)
+        turnover += sum(abs(target[s] - position[s]) for s in syms)
+        if prev_winner is not None and winner != prev_winner:
+            switches += 1
+        prev_winner = winner
+        position = target
+    span = [d for d in dates if d in preds[syms[0]]]
+    bh_comp = {}
+    for s in syms:
+        bh_comp[s] = (closes[s][span[-1]] / closes[s][span[0]] - 1.0) * 10000.0 if len(span) > 1 else 0.0
+    comp = compounded_totals(daily_gross, daily_costs)
+    return {
+        "obs_days": len(daily_gross),
+        "arith_gross_bps": sum(daily_gross) * 10000.0,
+        "arith_cost_bps": sum(daily_costs) * 10000.0,
+        "arith_net_bps": (sum(daily_gross) - sum(daily_costs)) * 10000.0,
+        "gross_compounded_bps": comp["gross_compounded_bps"],
+        "net_compounded_bps": comp["net_compounded_bps"],
+        "turnover_units_sum": turnover,
+        "switch_days": switches,
+        "buy_hold": {
+            s: {
+                "arithmetic_bps": bh_arith[s] * 10000.0,
+                "compounded_bps": bh_comp[s],
+            }
+            for s in syms
+        },
     }
 
 
