@@ -180,6 +180,14 @@ class TypedGatewayAdapter:
                 raise TypeError(f"{self.name} {field} must be a positive integer")
             return value
 
+        def optional_reasoning_tokens() -> int | None:
+            value = payload.get("reasoning_tokens")
+            if value is None:
+                return None
+            if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+                raise TypeError(f"{self.name} reasoning_tokens must be a non-negative integer")
+            return value
+
         returned_tool_called = optional_bool("tool_called")
         legacy_tool_used = optional_bool("tool_used")
         observed_tool_call = bool(raw_tool_calls)
@@ -233,6 +241,8 @@ class TypedGatewayAdapter:
             latency_ms=elapsed,
             input_tokens=token_values["input_tokens"],
             output_tokens=token_values["output_tokens"],
+            finish_reason=optional_text("finish_reason"),
+            reasoning_tokens=optional_reasoning_tokens(),
             estimated_cost_usd=float(estimated_cost),
             provider_request_id=provider_request_id.strip()
             if provider_request_id is not None

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import random
+import re
 import time
 from collections.abc import Callable, Mapping, Sequence
 from datetime import UTC
@@ -45,6 +46,9 @@ class GatewayTransportError(RuntimeError):
         self.attempt_metadata = tuple(dict(item) for item in attempt_metadata)
         self.retryable = retryable
         self.no_cross_provider_fallback = no_cross_provider_fallback
+
+
+_FINISH_REASON_PATTERN = re.compile(r"[a-z0-9_-]{1,64}")
 
 
 # A request that reaches a concrete remote adapter without an explicit budget
@@ -348,13 +352,14 @@ class OpenAICompatibleGatewayAdapter(TypedGatewayAdapter):
         # capabilities.  Do not send both unless the frozen RouteProfile
         # admission explicitly enabled the combination.
         if request.invocation_mode is GatewayInvocationMode.STRUCTURED_OUTPUT or (
-            request.invocation_mode is not GatewayInvocationMode.STRUCTURED_OUTPUT
+            request.invocation_mode
+            in {GatewayInvocationMode.TOOL_OPTIONAL, GatewayInvocationMode.TOOL_REQUIRED}
             and request.response_format_with_tools_admitted
         ):
             payload["response_format"] = self._response_format(request)
         else:
             payload.pop("response_format", None)
-        if request.tools:
+        if request.tools and request.invocation_mode is not GatewayInvocationMode.TEXT:
             payload["tools"] = [
                 {
                     "type": "function",
@@ -383,10 +388,14 @@ class OpenAICompatibleGatewayAdapter(TypedGatewayAdapter):
 
     @staticmethod
     def _validate_invocation_capabilities(request: GatewayRequest) -> None:
-        if request.response_format_with_tools_admitted and (
-            not request.admission_capabilities_enforced
-            or request.admission_supports_tools is not True
-            or request.admission_supports_structured_output is not True
+        if (
+            request.invocation_mode is not GatewayInvocationMode.TEXT
+            and request.response_format_with_tools_admitted
+            and (
+                not request.admission_capabilities_enforced
+                or request.admission_supports_tools is not True
+                or request.admission_supports_structured_output is not True
+            )
         ):
             raise GatewayTransportError(
                 "combined tools and structured output require frozen endpoint admission",
@@ -408,6 +417,10 @@ class OpenAICompatibleGatewayAdapter(TypedGatewayAdapter):
                     "endpoint admission does not support structured output",
                     failure_metadata={"error_type": "unsupported_invocation_mode"},
                 )
+            return
+        if request.invocation_mode is GatewayInvocationMode.TEXT:
+            # Plain text needs neither structured output nor tools; baseline
+            # chat completion is the only capability it assumes.
             return
         if request.admission_supports_tools is not True:
             raise GatewayTransportError(
@@ -503,6 +516,35 @@ class OpenAICompatibleGatewayAdapter(TypedGatewayAdapter):
         serialized_bytes = len(serialized.encode("utf-8"))
         return max(1, ceil(serialized_bytes * 1.25))
 
+    @staticmethod
+    def _sanitized_finish_reason(choice: Mapping[str, object]) -> str | None:
+        """Return a provider finish reason only as a short allowlisted token.
+
+        Raw provider payloads never reach logs or ledgers; anything outside
+        ``[a-z0-9_-]{1,64}`` after stripping/lowering is dropped entirely.
+        """
+        value = choice.get("finish_reason")
+        if not isinstance(value, str):
+            return None
+        normalized = value.strip().lower()
+        return normalized if _FINISH_REASON_PATTERN.fullmatch(normalized) else None
+
+    @staticmethod
+    def _reasoning_tokens(usage: object) -> int | None:
+        """Extract a reasoning-token count when the provider supplied one."""
+        if not isinstance(usage, Mapping):
+            return None
+        candidates: list[object] = []
+        details = usage.get("completion_tokens_details")
+        if isinstance(details, Mapping):
+            candidates.append(details.get("reasoning_tokens"))
+        candidates.append(usage.get("reasoning_tokens"))
+        for value in candidates:
+            if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+                continue
+            return value
+        return None
+
     def _parse_success(
         self,
         decoded: Mapping[str, object],
@@ -517,11 +559,18 @@ class OpenAICompatibleGatewayAdapter(TypedGatewayAdapter):
                 "direct model gateway response has no choices",
                 failure_metadata={"error_type": "missing_choices"},
             )
+        finish_reason = self._sanitized_finish_reason(choices[0])
+        reasoning_tokens = self._reasoning_tokens(decoded.get("usage"))
+        provider_observation: dict[str, object] = {}
+        if finish_reason is not None:
+            provider_observation["finish_reason"] = finish_reason
+        if reasoning_tokens is not None:
+            provider_observation["reasoning_tokens"] = reasoning_tokens
         message = choices[0].get("message")
         if not isinstance(message, Mapping):
             raise GatewayTransportError(
                 "direct model gateway response has no message",
-                failure_metadata={"error_type": "missing_message"},
+                failure_metadata={"error_type": "missing_message", **provider_observation},
             )
         raw_calls = message.get("tool_calls", ())
         calls: list[Mapping[str, object]] = []
@@ -529,24 +578,33 @@ class OpenAICompatibleGatewayAdapter(TypedGatewayAdapter):
             if not request.tools:
                 raise GatewayTransportError(
                     "direct model gateway returned unexpected tool calls",
-                    failure_metadata={"error_type": "unexpected_tool_calls"},
+                    failure_metadata={
+                        "error_type": "unexpected_tool_calls",
+                        **provider_observation,
+                    },
                 )
             if not isinstance(raw_calls, list):
                 raise GatewayTransportError(
                     "direct model gateway tool calls must be a list",
-                    failure_metadata={"error_type": "invalid_tool_calls"},
+                    failure_metadata={"error_type": "invalid_tool_calls", **provider_observation},
                 )
             for item in raw_calls:
                 if not isinstance(item, Mapping):
                     raise GatewayTransportError(
                         "direct model gateway tool call must be an object",
-                        failure_metadata={"error_type": "invalid_tool_call"},
+                        failure_metadata={
+                            "error_type": "invalid_tool_call",
+                            **provider_observation,
+                        },
                     )
                 function = item.get("function")
                 if not isinstance(function, Mapping) or not isinstance(function.get("name"), str):
                     raise GatewayTransportError(
                         "direct model gateway tool call has no name",
-                        failure_metadata={"error_type": "invalid_tool_call"},
+                        failure_metadata={
+                            "error_type": "invalid_tool_call",
+                            **provider_observation,
+                        },
                     )
                 calls.append(
                     {"name": function["name"], "arguments": function.get("arguments", "{}")}
@@ -563,12 +621,15 @@ class OpenAICompatibleGatewayAdapter(TypedGatewayAdapter):
         if request.invocation_mode is GatewayInvocationMode.TOOL_REQUIRED and not calls:
             raise GatewayTransportError(
                 "required-tool response omitted a tool call",
-                failure_metadata={"error_type": "missing_required_tool_call"},
+                failure_metadata={
+                    "error_type": "missing_required_tool_call",
+                    **provider_observation,
+                },
             )
         if not isinstance(content, str) or (not content.strip() and not calls):
             raise GatewayTransportError(
                 "direct model gateway response content is blank",
-                failure_metadata={"error_type": "blank_content"},
+                failure_metadata={"error_type": "blank_content", **provider_observation},
             )
         typed_payload: Mapping[str, object] | None = None
         # A valid tool call is sufficient in either tool mode.  Providers may
@@ -579,7 +640,11 @@ class OpenAICompatibleGatewayAdapter(TypedGatewayAdapter):
         parse_typed_content = content.strip() and (
             request.invocation_mode is GatewayInvocationMode.STRUCTURED_OUTPUT
             or (request.invocation_mode is GatewayInvocationMode.TOOL_OPTIONAL and not calls)
-            or (request.route.schema_mode == "typed_json" and not calls)
+            or (
+                request.route.schema_mode == "typed_json"
+                and request.invocation_mode is not GatewayInvocationMode.TEXT
+                and not calls
+            )
         )
         if parse_typed_content:
             try:
@@ -587,19 +652,22 @@ class OpenAICompatibleGatewayAdapter(TypedGatewayAdapter):
             except json.JSONDecodeError as exc:
                 raise GatewayTransportError(
                     "direct model gateway returned malformed typed JSON",
-                    failure_metadata={"error_type": "malformed_typed_json"},
+                    failure_metadata={"error_type": "malformed_typed_json", **provider_observation},
                 ) from exc
             if not isinstance(parsed, Mapping):
                 raise GatewayTransportError(
                     "direct model gateway typed output must be an object",
-                    failure_metadata={"error_type": "typed_output_not_object"},
+                    failure_metadata={
+                        "error_type": "typed_output_not_object",
+                        **provider_observation,
+                    },
                 )
             try:
                 typed_payload = validate_gateway_output(request.output_kind, parsed)
             except (TypeError, ValueError) as exc:
                 raise GatewayTransportError(
                     "direct model gateway typed output violates the selected schema",
-                    failure_metadata={"error_type": "invalid_typed_output"},
+                    failure_metadata={"error_type": "invalid_typed_output", **provider_observation},
                 ) from exc
         if (
             request.invocation_mode is GatewayInvocationMode.TOOL_OPTIONAL
@@ -608,7 +676,10 @@ class OpenAICompatibleGatewayAdapter(TypedGatewayAdapter):
         ):
             raise GatewayTransportError(
                 "optional-tool response omitted both a tool call and typed output",
-                failure_metadata={"error_type": "invalid_optional_tool_response"},
+                failure_metadata={
+                    "error_type": "invalid_optional_tool_response",
+                    **provider_observation,
+                },
             )
         usage = decoded.get("usage")
         usage = usage if isinstance(usage, Mapping) else {}
@@ -623,12 +694,17 @@ class OpenAICompatibleGatewayAdapter(TypedGatewayAdapter):
                     "budget": "max_output_tokens",
                     "output_tokens": output_tokens,
                     "max_output_tokens": budget.max_output_tokens,
+                    **provider_observation,
                 },
             )
         if budget.max_input_tokens is not None and input_tokens > budget.max_input_tokens:
             raise GatewayTransportError(
                 "direct model gateway input exceeds generation budget",
-                failure_metadata={"error_type": "budget_exceeded", "budget": "max_input_tokens"},
+                failure_metadata={
+                    "error_type": "budget_exceeded",
+                    "budget": "max_input_tokens",
+                    **provider_observation,
+                },
             )
         input_price = self._optional_number(
             decoded.get("input_price_per_million", self._input_price_per_million),
@@ -651,6 +727,7 @@ class OpenAICompatibleGatewayAdapter(TypedGatewayAdapter):
                     "error_type": "budget_exceeded",
                     "budget": "max_expected_cost_usd",
                     "expected_cost_usd": expected_cost,
+                    **provider_observation,
                 },
             )
         provider_options = request.provider_options.get("provider")
@@ -658,7 +735,7 @@ class OpenAICompatibleGatewayAdapter(TypedGatewayAdapter):
         if paid_private and billed_cost is None:
             raise GatewayTransportError(
                 "direct model gateway omitted billed usage cost",
-                failure_metadata={"error_type": "missing_billed_cost"},
+                failure_metadata={"error_type": "missing_billed_cost", **provider_observation},
             )
         if billed_cost is not None and billed_cost > budget.max_billed_cost_usd:
             raise GatewayTransportError(
@@ -668,6 +745,7 @@ class OpenAICompatibleGatewayAdapter(TypedGatewayAdapter):
                     "budget": "max_billed_cost_usd",
                     "billed_cost_usd": billed_cost,
                     "max_billed_cost_usd": budget.max_billed_cost_usd,
+                    **provider_observation,
                 },
             )
         cost_details = usage.get("cost_details")
@@ -699,6 +777,8 @@ class OpenAICompatibleGatewayAdapter(TypedGatewayAdapter):
             "estimated_cost_usd": estimated_cost,
             "expected_cost_usd": expected_cost,
             "cost_difference_usd": billed_cost - expected_cost if billed_cost is not None else None,
+            "finish_reason": finish_reason,
+            "reasoning_tokens": reasoning_tokens,
             "provider_request_id": str(decoded["id"]) if decoded.get("id") is not None else None,
             **(
                 {

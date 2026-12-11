@@ -1636,6 +1636,10 @@ class PolicyGateway:
             if not admission.supports_structured_output:
                 raise GatewayPolicyError("endpoint admission does not support structured output")
             return
+        if request.invocation_mode is GatewayInvocationMode.TEXT:
+            # Plain text assumes only baseline chat completion; it requires
+            # neither structured-output nor tool endpoint support.
+            return
         if not admission.supports_tools:
             raise GatewayPolicyError("endpoint admission does not support tools")
         if (
@@ -1778,11 +1782,24 @@ class PolicyGateway:
                 raise GatewayPolicyError(
                     "optional-tool responses require a tool call or typed payload"
                 )
-        if response.typed_payload is None and not response.tool_calls:
+        elif request.invocation_mode is GatewayInvocationMode.TEXT:
+            if not response.content.strip() or response.tool_calls:
+                raise GatewayPolicyError(
+                    "text responses require non-blank content and no tool calls"
+                )
+        if (
+            request.invocation_mode is not GatewayInvocationMode.TEXT
+            and response.typed_payload is None
+            and not response.tool_calls
+        ):
             raise GatewayPolicyError(
                 "governed model outputs must be typed structured payloads or approved tool calls"
             )
-        if tier is GatewayTier.CONTRIBUTOR and response.typed_payload is None:
+        if (
+            tier is GatewayTier.CONTRIBUTOR
+            and request.invocation_mode is not GatewayInvocationMode.TEXT
+            and response.typed_payload is None
+        ):
             raise GatewayPolicyError("contributor outputs must be typed structured payloads")
         if (
             request.invocation_mode is GatewayInvocationMode.STRUCTURED_OUTPUT

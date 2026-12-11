@@ -351,3 +351,83 @@ def test_paid_remote_without_admitted_prices_makes_zero_network_calls():
         _adapter([(200, _success(), ())], calls).complete(request)
 
     assert calls == []
+
+
+def test_text_mode_returns_raw_content_without_response_format_or_tools():
+    calls: list[dict[str, object]] = []
+    body = json.loads(_success(content="plain text answer, not JSON"))
+    body["choices"][0]["finish_reason"] = "stop"
+    body["usage"]["completion_tokens"] = 10
+    body["usage"]["completion_tokens_details"] = {"reasoning_tokens": 42}
+    request = _request(
+        mode=GatewayInvocationMode.TEXT,
+        admission_supports_tools=False,
+        admission_supports_structured_output=False,
+    )
+
+    response = _adapter([(200, json.dumps(body).encode(), ())], calls).complete(request)
+
+    assert "response_format" not in calls[0]
+    assert "tools" not in calls[0]
+    assert "tool_choice" not in calls[0]
+    assert response.content == "plain text answer, not JSON"
+    assert response.typed_payload is None
+    assert response.tool_calls == ()
+    assert response.invocation_mode is GatewayInvocationMode.TEXT
+    assert response.finish_reason == "stop"
+    assert response.reasoning_tokens == 42
+    record = GatewayRecorder().record_call(
+        request,
+        GatewayAttempt("direct_provider", request.route, succeeded=True, latency_ms=0),
+        response,
+    )
+    assert record.finish_reason == "stop"
+    assert record.reasoning_tokens == 42
+
+
+def test_text_mode_blank_content_fails_with_sanitized_finish_and_reasoning_metadata():
+    calls: list[dict[str, object]] = []
+    body = json.loads(_success(content=""))
+    body["choices"][0]["finish_reason"] = " Length "
+    body["usage"]["reasoning_tokens"] = 256
+    body["usage"]["raw_provider_payload"] = "sk-secret-must-not-leak"
+    adapter = _adapter([(200, json.dumps(body).encode(), ())], calls)
+
+    with pytest.raises(GatewayTransportError, match="content is blank") as caught:
+        adapter.complete(_request(mode=GatewayInvocationMode.TEXT))
+
+    assert caught.value.failure_metadata["error_type"] == "blank_content"
+    assert caught.value.failure_metadata["finish_reason"] == "length"
+    assert caught.value.failure_metadata["reasoning_tokens"] == 256
+    assert "sk-secret-must-not-leak" not in str(caught.value.failure_metadata)
+
+
+def test_text_mode_drops_unsanitized_finish_reason():
+    calls: list[dict[str, object]] = []
+    body = json.loads(_success(content="ok"))
+    body["choices"][0]["finish_reason"] = 'stop"raw":"secret-value"'
+
+    response = _adapter([(200, json.dumps(body).encode(), ())], calls).complete(
+        _request(mode=GatewayInvocationMode.TEXT)
+    )
+
+    assert response.finish_reason is None
+    assert "secret-value" not in response.model_dump_json()
+
+
+def test_text_mode_rejects_declared_tools():
+    with pytest.raises(ValueError, match="cannot expose tools"):
+        _request(mode=GatewayInvocationMode.TEXT, tools=(_tool(),))
+
+
+def test_structured_output_regression_strict_format_and_typed_payload_unchanged():
+    calls: list[dict[str, object]] = []
+
+    response = _adapter([(200, _success(content="{}"), ())], calls).complete(_request())
+
+    assert calls[0]["response_format"]["json_schema"]["strict"] is True
+    assert "tools" not in calls[0]
+    assert response.typed_payload == {}
+    assert response.invocation_mode is GatewayInvocationMode.STRUCTURED_OUTPUT
+    assert response.finish_reason is None
+    assert response.reasoning_tokens is None

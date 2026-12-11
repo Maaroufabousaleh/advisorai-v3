@@ -85,6 +85,7 @@ class GatewayInvocationMode(StrEnum):
     """The one admitted interaction shape for a model generation."""
 
     STRUCTURED_OUTPUT = "structured_output"
+    TEXT = "text"
     TOOL_OPTIONAL = "tool_optional"
     TOOL_REQUIRED = "tool_required"
 
@@ -485,6 +486,8 @@ class GatewayRequest(BaseModel):
             raise ValueError("gateway tool version cannot be blank")
         if self.invocation_mode is GatewayInvocationMode.STRUCTURED_OUTPUT and self.tools:
             raise ValueError("structured-output gateway requests cannot expose tools")
+        if self.invocation_mode is GatewayInvocationMode.TEXT and self.tools:
+            raise ValueError("text gateway requests cannot expose tools")
         if (
             self.invocation_mode
             in {
@@ -629,6 +632,8 @@ class GatewayResponse(BaseModel):
     input_tokens: int = Field(ge=0)
     output_tokens: int = Field(ge=0)
     estimated_cost_usd: float = Field(ge=0)
+    finish_reason: str | None = None
+    reasoning_tokens: int | None = Field(default=None, ge=0)
     provider_request_id: str | None = None
     tier: GatewayTier | None = None
     route_tier: RouteTier | None = None
@@ -731,6 +736,7 @@ class GatewayResponse(BaseModel):
             "resolved_endpoint_model",
             "requested_endpoint_selector",
             "endpoint_selector_proof",
+            "finish_reason",
             "routing_strategy",
         ):
             value = getattr(self, field_name)
