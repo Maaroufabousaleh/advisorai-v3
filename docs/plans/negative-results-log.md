@@ -265,3 +265,26 @@ on this viewed, survivorship-biased window*, not the accounting
 framework. Reopen trigger: new preregistration on PIT constituents
 incl. delisted names with forward (post-2025) paper evidence; these
 definitions must not be tuned on this viewed window.
+
+## NR-2026-12-11-11 — Paper→code demonstrator: Hermes vol-scaled 12-1 momentum candidate rejected (2026-12-11)
+
+Evidence: `paper-code-demonstrator-2026-12-11.md`; machine record
+`../evidence/paper-code-demonstrator-2026-12-11.json`. Real MOP (2012)
+paper via OpenAlex (abstract-only, PDF 403 paywall recorded), real
+Hermes candidate (`muse-ember-1.1:free`, 2 calls, artifact SHA-256
+`e8d2a158…ed88`) implementing exactly
+`(close[t−21]/close[t−252]−1)/trailing-60d vol`, executed only in a
+no-network bwrap sandbox, evaluated under identical #276 accounting on
+dev folds 2016–2022 (2023+ truncated away). Pooled rank IC +0.0152,
+net +391.67%, 5/7 fold wins vs EW (+281.36%); same-run mom12_1 baseline
+reproduces #276 exactly (+0.0179, +417.42%).
+
+Preregistered gate (IC ≥ 0.02 AND fold majority): fold leg passes,
+IC leg fails. **REJECTED FOR PROMOTION in this scope** (persisted in
+Research Brain as REJECTED factor/experiment/validation). Volatility
+scaling degraded rank IC vs plain 12-1 momentum on this viewed,
+survivorship-biased window. Framework execution passed end-to-end;
+this rejects the candidate at its registered definition, not the
+paper→code→experiment workflow. Reopen trigger: new preregistration
+on PIT constituents with forward (post-2025) evidence; do not tune on
+this viewed window.
