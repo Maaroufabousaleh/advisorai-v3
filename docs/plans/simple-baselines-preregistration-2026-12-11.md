@@ -159,4 +159,33 @@ never promotion, never an untouched-test claim.
 
 ## Deviations
 
-None at registration.
+- **D1 (2026-12-11, pre-run data provenance; no metric computed yet):**
+  the original gitignored provider under `/tmp/omp-qlib-universe/` no
+  longer exists on this machine, so the provider was rebuilt with the
+  unmodified #262 builder (`scripts/build_qlib_universe.py`, unchanged
+  since `d62aeed`) into this worktree's `artifacts/qlib-universe/`.
+  Verification against the committed manifest then **failed on price
+  fields**: 385 of 632 provider files differ — exactly the
+  open/high/low/close/vwap `.day.bin` files of 77 tickers (78 tickers'
+  `close_adj` series hashes differ; one is absorbed by float32
+  packing). Everything else is identical: 0 calendar/instrument/
+  volume mismatches, 0 coverage, split-event, dividend-event,
+  universe or download-failure differences; same 105 tickers and
+  4,024-day calendar. Yahoo evidently revised dividend-adjusted
+  closes between the committed build (2026-12-11T04:57Z) and this
+  rebuild (2026-12-11T15:20Z): every differing file is a price field
+  (volume untouched), and the only series-level hash that differs is
+  `close_adj` — consistent with Yahoo revising dividend-adjusted
+  closes, though raw-OHLC vs factor contributions cannot be separated
+  without the lost original provider. Amendment (registered here
+  before any run): the runner verifies the rebuilt provider
+  fail-closed against the **rebuilt** manifest
+  (`docs/evidence/qlib-universe-manifest-rebuilt-2026-12-11.json`,
+  hashes/aggregates only, committed with the results); signals,
+  folds, costs and gate are unchanged. Limitation carried into the
+  results doc: price *levels* may differ from the #262/#263 provider
+  by the adjustment revision; within-ticker returns (all any signal
+  or accounting formula here uses) are affected only if Yahoo's
+  per-day factors changed non-uniformly, which cannot be checked
+  against the lost original provider and is therefore disclosed,
+  not asserted away.
