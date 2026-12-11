@@ -689,3 +689,29 @@ Credentials and raw private data never enter this log.
   trend-gated variant needs fresh preregistration on untouched data.
 - PAPER-V1 still 6/10 NOT READY. Remaining: owner-gated items only
   (P06 arm, paid LLM route, IBKR paper, I9 real-duration run).
+
+## 2026-12-11 — Free-first wave: council PASS, Hermes/RD/TA trials, paper-code (#285-#298)
+
+- Diagnosis (#285): account tier 1000 free/day confirmed (993 left at
+  probe); 429 cause = per-model free-pool admission, not quota. Gateway
+  Retry-After capped 60s / backoff <=8s defects found.
+- Free-first gateway (#287/#290): zero-price-verified routing (fail-closed,
+  no paid fallback path), 10/min bucket, breakers, uncapped Retry-After,
+  60/180/490s backoff, dated-alias verification, blank/length rotation.
+  L1 base model: meta/muse-ember-1.1:free (owner-designated).
+- Qualification (#291): muse L1 passes extraction/JSON; super-vl L2
+  fallback; all calls $0. Local embeddings (#286): BGE-small provider,
+  RD-Agent loopback embedding path proven. Flake fix (#292): hermes
+  memory budget now delta-from-baseline (inherited-RSS root cause).
+- I2 COUNCIL PASS (#293): attempt 4, 4/4 live-validated, gate LONG,
+  $0.00. Board I2 -> PASS (INTEGRATION) on aggregate record.
+- Hermes (#294): real task via loopback proxy, $0, isolation asserted
+  (network denial NOT attested under share-net). RD-Agent (#296):
+  plumbing PASS $0, discovery ties manual at 65x wall -> DEFER stands.
+  TradingAgents (#297): bare bull/bear, exactly 2 calls $0, 1 verifiable
+  correction. Paper-code (#298): MOP2012 -> Hermes candidate -> dev-fold
+  eval IC +0.0152 -> REJECTED persisted (NR-11); loop proven end-to-end.
+- Policy (#288): AGENTS.md free-first default for all sessions.
+- PAPER-V1 still 6/10 NOT READY. Remaining owner items: P06 arm, IBKR
+  paper, I9 real-duration run, BEA rotation. Paid LLM route no longer
+  blocks research (free tier proven); $8 balance untouched.
