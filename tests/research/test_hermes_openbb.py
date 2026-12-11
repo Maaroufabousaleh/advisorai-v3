@@ -144,15 +144,18 @@ def test_verification_refuses_without_phase8_admission(tmp_path):
 def test_verification_recomputes_fixture_replay_exactly(tmp_path):
     from advisorai.research.synthetic import materialize as _materialize
 
-    _materialize(SNAPSHOT)
+    # Hermetic copy under tmp_path: never write the shared fixture tree,
+    # so parallel/repeated runs cannot race or dirty the repo snapshot.
+    snapshot = tmp_path / "snapshot"
+    _materialize(snapshot)
     gates = _admitted_gates(tmp_path)
-    verification = run_hermes_verification(snapshot_root=SNAPSHOT, gate_registry=gates)
+    verification = run_hermes_verification(snapshot_root=snapshot, gate_registry=gates)
     assert verification.passed
     assert verification.error is None
     assert verification.output_hash is not None
     replay = run_replay(
         registry=ResearchRegistry(tmp_path / "r.sqlite3"),
-        snapshot_root=SNAPSHOT,
+        snapshot_root=snapshot,
         exposures=(ExposureSpec(symbol="SPY"), ExposureSpec(symbol="TLT")),
         spec=SignalPolicySpec(policy_id="slice4", family=SignalPolicyFamily.SIGN_ONLY),
     )
