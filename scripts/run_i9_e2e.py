@@ -42,8 +42,8 @@ Hamilton features into a council packet, DSL verdicts into optimizer
 gating, or optimizer weights into order sizing -- those joins live only
 in this demo glue.  The council text sources beyond the SEC packet entry
 remain the I2 frozen packet; the DSL series and BTC bars may be labeled
-fixtures; no live LLM, venue, Hermes builder (#250 unmerged) or PAPER
-admission is claimed.
+fixtures; no live LLM, venue, Hermes-builder stage (merged in #250,
+not wired into this run) or PAPER admission is claimed.
 
 Usage:
     PYTHONPATH=src .venv/bin/python scripts/run_i9_e2e.py --work-dir /tmp/i9-evidence
@@ -392,11 +392,25 @@ def run_i9(work_dir: Path, *, sec_dir: Path | None = None, btc_dir: Path | None 
 
     planned_main = planned_orders_for(proposal=proposal, weight=weight,
                                       trigger_price=_prior_close(10), main_order_id=main_oid)
+    # Real-code abstention path: the typed ABSTAIN proposal goes through the
+    # same planned_orders_for join with the same weight/trigger as the main
+    # order, and must produce zero planned orders.
+    abstain_planned = planned_orders_for(
+        proposal=abstain.proposal, weight=weight,
+        trigger_price=_prior_close(10), main_order_id=main_oid)
+    assert not abstain_planned, "abstained proposal must plan zero native orders"
+    if not planned_main:
+        raise RuntimeError(
+            "I9 demo cannot size its main order: planned_orders_for returned "
+            f"no orders for proposal stance={proposal.stance.value} "
+            f"abstained={proposal.abstained} (weight={weight}); refusing to "
+            "index an empty plan — a LONG, non-abstained proposal is required"
+        )
     probe_price = _prior_close(20)
     probe_qty = ((MAX_ORDER_NOTIONAL * 3) / probe_price).quantize(Decimal("0.0001"), rounding=ROUND_DOWN)
     planned_probe = PlannedNativeOrder(advisor_order_id=probe_oid, side="buy",
                                        quantity=probe_qty, trigger_bar_index=20)
-    planned = (*planned_main, planned_probe) if planned_main else ()
+    planned = (*planned_main, planned_probe)
     orders = {
         main_oid: _make_order(oid=main_oid, run_key=run_key, side="buy",
                               qty=planned_main[0].quantity, price=_prior_close(10),
@@ -553,7 +567,7 @@ def run_i9(work_dir: Path, *, sec_dir: Path | None = None, btc_dir: Path | None 
             "pydantic_ai_version": _ver("pydantic-ai"),
             "abstain_scenario": {"stance": abstain.proposal.stance.value if abstain.proposal else None,
                                  "abstained": abstain.proposal.abstained if abstain.proposal else None,
-                                 "planned_orders": 0},
+                                 "planned_orders": len(abstain_planned)},
         },
         "dsl": {"hash": dsl_hash, "approved": dsl_approved,
                 "candidate_hit_rate": round(cand_rate, 4), "baseline_hit_rate": round(base_rate, 4),
@@ -596,7 +610,7 @@ def run_i9(work_dir: Path, *, sec_dir: Path | None = None, btc_dir: Path | None 
             "no production join DSL verdict -> optimizer gating (verdict carried as metadata)",
             "no production join optimizer weights -> order sizing (demo glue only)",
             "council non-SEC sources remain I2 frozen packet; FunctionModel, no live LLM",
-            "Hermes builder #250 not merged: no code-candidate generation stage",
+            "Hermes builder merged via #250 (1fec154) but its stage is not wired into this run: no code-candidate generation stage",
             "Nautilus venue is simulated exchange on labeled BTC bars; no venue/paper admission",
         ],
     }

@@ -138,15 +138,23 @@ def test_i9_abstention_plans_zero_orders(manifest, demo) -> None:
     abstain = m["council"]["abstain_scenario"]
     assert abstain["abstained"] is True and abstain["stance"] == "abstain"
     assert abstain["planned_orders"] == 0
-    # The join itself: an abstained proposal yields no planned native orders
-    # even with a nonzero optimizer weight available.
+    # The join itself, through real executable code: a typed ABSTAIN
+    # proposal (same model the council emits) yields no planned native
+    # orders even with a nonzero optimizer weight available.  The
+    # manifest count above is likewise computed in-script by running
+    # the run's own ABSTAIN proposal through planned_orders_for.
+    from datetime import UTC, datetime, timedelta
+
     from advisorai.decision import DecisionProposal, DecisionStance
 
-    fake = object.__new__(DecisionProposal)
-    object.__setattr__(fake, "abstained", True)
-    object.__setattr__(fake, "stance", DecisionStance.ABSTAIN)
+    abstain_proposal = DecisionProposal(
+        mission_id=UUID(int=1), snapshot_id=UUID(int=2), model_artifact_id=UUID(int=3),
+        stance=DecisionStance.ABSTAIN, calibrated_confidence=Decimal("0"),
+        uncertainty=Decimal("1"), horizon="1bar",
+        expires_at=datetime.now(UTC) + timedelta(hours=1), abstained=True,
+    )
     assert demo.planned_orders_for(
-        proposal=fake, weight=Decimal("0.5"), trigger_price=Decimal("100"),
+        proposal=abstain_proposal, weight=Decimal("0.5"), trigger_price=Decimal("100"),
         main_order_id=UUID(int=1),
     ) == ()
 
