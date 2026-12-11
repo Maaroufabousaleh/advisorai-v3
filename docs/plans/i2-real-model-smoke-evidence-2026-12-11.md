@@ -62,6 +62,34 @@ empty content for the strict `json_schema` response format. The next
 authorized attempt should raise `max_output_tokens` (e.g. 1024) and/or use
 `schema_mode="text"` for the route, still as a single call.
 
+## Attempt 2 (authorized deviation, 2026-12-11) — same typed failure, stop
+
+Attempt 1 above is preserved verbatim. Attempt 2 was separately authorized
+under the same bounds (one call, synthetic packet, US$0.10 cap) on the
+basis that `blank_content` at a 256-token cap on a reasoning endpoint is a
+config defect, not a credential failure (attempt 1 reached the response
+parse stage, so the route authenticated).
+
+- **Only deviation:** `max_output_tokens` 256 → 1024 in
+  `scripts/run_i2_smoke.py`. `schema_mode="text"` was **not** adopted: honest
+  structured extraction requires the typed-JSON contract
+  (`typed_json` route + structured-output invocation + `SpecialistOutput`
+  validation in the `Agent`), and the adapter parses typed content under
+  structured-output mode regardless of route `schema_mode`.
+- Offline tests re-run before dispatch: 4 passed.
+- Recorded at `2026-12-11T15:43:06Z`: status `failed` (exit 1, typed),
+  `GatewayTransportError` / `blank_content`, HTTP status none recorded,
+  model calls / network attempts 1 / 1, requested gateway `openrouter`,
+  elapsed 7931 ms, overall bound not exceeded, no model id / tokens /
+  cost recorded.
+- `[INFERENCE]` The longer elapsed time with a 4× token cap and the same
+  empty content weakens hypothesis (1) above; hypothesis (2) (empty
+  content for this request shape — strict `json_schema` response format
+  and/or the pinned provider options) is now the leading unverified
+  candidate. Per the attempt-2 authorization: **no attempt 3**. Any future
+  attempt needs fresh authorization and should change the response-format
+  shape (e.g. text mode with Agent-side JSON extraction), not just caps.
+
 ## Tests (offline, no network in CI)
 
 `tests/native_delivery/test_i2_smoke.py` (4 tests): one-call synthetic

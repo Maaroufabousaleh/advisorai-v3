@@ -172,7 +172,7 @@ class _OneCallGatewayModel:
                 "provider": {"allow_fallbacks": False, "require_parameters": True}
             },
             generation_budget=GenerationBudget(
-                max_output_tokens=256,
+                max_output_tokens=1024,
                 max_expected_cost_usd=0.10,
                 max_billed_cost_usd=0.10,
                 timeout_seconds=TIMEOUT_SECONDS,
