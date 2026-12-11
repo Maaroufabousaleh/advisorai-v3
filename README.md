@@ -237,6 +237,8 @@ Before changing a boundary, read [CONTRIBUTING.md](CONTRIBUTING.md), the relevan
 
 ## License
 
+**Private-use-first development:** AdvisorAI is intended for the owner's private research and trading workstation, not third-party product distribution. Distribution-only licensing concerns should not delay otherwise permitted local integration and research; research-only, non-commercial and copyleft components may be evaluated within their actual permitted scope. See the [development policy](docs/compliance/license-audit.md#current-private-use-development-policy). Private operation does not waive model, data, provider or other use restrictions, and restricted artifacts must not be published to GitHub.
+
 AdvisorAI's original source code is proprietary and All Rights Reserved. Third-party software, model checkpoints, datasets, and provider data retain their respective licenses and terms. See [`LICENSE`](LICENSE), [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md), and the [licensing audit](docs/compliance/license-audit.md).
 
 This is a source-visible proprietary repository, not an open-source license. Public GitHub hosting remains subject to GitHub's platform terms; use a private repository when strict source access is required. A proprietary source license does not by itself clear a future wheel, container, model bundle, cached-data release, or commercial distribution.

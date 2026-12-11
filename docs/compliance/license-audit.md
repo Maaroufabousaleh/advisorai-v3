@@ -42,6 +42,19 @@ mean that a future wheel, container, model bundle, cached-data release, or
 commercial product must not be treated as automatically compliant merely
 because the repository has a proprietary `LICENSE`.
 
+## Current private-use development policy
+
+Owner scope clarification (2026-12-11): AdvisorAI is intended for the owner's private, local research and trading workstation. There is no current plan to distribute a product, model bundle, container or paid service to third parties. The historical audit above remains evidence of its dated scope.
+
+- **Private-use-first:** Redistribution, proprietary-product compatibility and hypothetical future commercialization are not admission blockers for otherwise permitted private use. Copyleft, research-only and non-commercial labels alone are not reasons to reject a tool or checkpoint. Prefer the technically strongest useful candidate within its permitted scope.
+- **Research candidates:** Perform local, isolated experiments, historical replay and fake-funds paper evaluation with research/non-commercial assets when their actual terms permit the activity. Keep existing research-only/non-production boundaries until their specific admission criteria are met.
+- **Proportionate review:** Record exact upstream revision, applicable license/terms, intended use and any real restrictions. Do not repeat full distribution audits for routine local experiments. Defer distribution-only obligations to a future distribution decision.
+- **Actual restrictions still matter:** Private operation does not establish that every use is non-commercial. Profit-seeking trading, commercial services, market-data entitlements, model-specific restrictions, access controls and provider terms require use-specific clearance. If the intended use is prohibited or genuinely unclear, narrow the trial to a permitted use or seek owner clarification.
+- **No unauthorized redistribution:** Source visibility on GitHub is distinct from private runtime operation. Do not publish restricted third-party source, weights, datasets, provider payloads or bundles; preserve notices and any applicable network-use obligations. Reassess before any external distribution or service.
+- **No admission bypass:** This policy changes development prioritization, not security, resource budgets, scientific validity, paper/live trading authority or strategy-promotion gates.
+
+For example, the TimesFM 3 non-commercial weights label alone is not a reason to skip a permitted private research benchmark. Verify the intended benchmark is permitted, resolve its separate resource budget, then measure actual inference and report its quality independently of licensing. This is not permission to use those weights for profit-seeking trading or to redistribute them.
+
 ## Audit method and boundaries
 
 The audit used, in order of preference:

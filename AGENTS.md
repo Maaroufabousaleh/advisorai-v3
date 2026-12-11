@@ -7,6 +7,14 @@
 - Ship a runnable operator path with each milestone. Record the exact command, upstream invocation, input and revision pins, expected and actual results, and remaining blockers. If a native route is missing or blocked, record the failing step and keep working on the runnable portion. Replacing a selected engine or changing scope requires a reviewed roadmap decision.
 - Keep strategy, venue, data and account approval separate from integration. Research and dashboard code have no direct venue write authority. Approved paper execution must route through the deterministic controls and preserve the evidence-to-fill trace. Require a real fake-funds venue fill, exact reconciliation and restart without duplicate orders before claiming paper qualification.
 
+## Private-use licensing policy
+
+AdvisorAI is an owner-operated private research and trading workstation, not a product intended for third-party distribution or commercial service. **Do not block an integration or research experiment solely because an upstream license is copyleft, research-only, non-commercial, or unsuitable for future redistribution, if the specific intended private use is permitted.** Evaluate technical merit, safety, performance and resource cost first; record the pinned terms and scope once, and defer distribution-only clearance until distribution is actually proposed.
+
+Non-commercial and research-only components may be evaluated locally in isolated research/replay/paper workflows where their terms permit it. Private use does not automatically make profit-seeking trading, paid services or every model/data/API use non-commercial. Check actual use restrictions, access entitlements and any explicit prohibitions; escalate only genuine conflicts or material uncertainty, not hypothetical future product licensing. Preserve applicable notices, keep restricted code/weights/data out of source-visible GitHub and shared bundles, and do not weaken security or trading admission gates.
+
+See the [private-use policy in the licensing audit](docs/compliance/license-audit.md#current-private-use-development-policy).
+
 ## Required security review before any push
 
 Before running `git push`, review the exact commits and files that will reach
