@@ -569,3 +569,12 @@ Do not label a roadmap tick, number of passing tests or green CI as evidence of 
 Start at **I1 now**: establish the pinned NautilusTrader runtime, replace the injected-replay-only demonstration with an actual engine run, and join it to the existing RiskKernel/OMS account semantics. I2 can begin using the existing Evidence Council interfaces immediately afterward; native provider/model execution for I2 may be developed in parallel, but the I2 gate requires a real upstream result. I3–I8 build on those interfaces. I2 requires at least one actual model call; I4 qualifies the wider model fabric. I5 supplies the qualified inputs for I7 and I8. I1 plus the data, model, agent and approved-strategy dependencies support the first integrated crypto paper release. U.S. stock and options profiles can be developed in parallel. I9 completes the full workstation demonstration once the profile-specific gates pass. The [PAPER-V1 tracker](../../AdvisorAI_Paper_Readiness_Tracker.md) remains the gate for the first bounded crypto paper release.
 
 **No phase is completed merely by writing this roadmap.**
+
+**Evidence note (2026-12-11, docs only — no status change):** direct
+Gemini/Gemma verification found both `GOOGLE_API_KEY` and
+`GEMINI_API_KEY` absent from the only scope that can carry them
+(`LITELLM`), so no live Google catalogue, completion, or quota is
+verified; owner-reported allowances remain UNVERIFIED claims.
+Free-tier Google terms make any future direct free route
+`CONTRIBUTOR_PUBLIC` / `PUBLIC`-only. Full packet:
+`docs/plans/gemini-gemma-verification-2026-12-11.md`.
