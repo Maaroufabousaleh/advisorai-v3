@@ -1,0 +1,167 @@
+"""Native Prefect 3 flow + native Hamilton driver for bounded research jobs.
+
+Replaces the phase-gated callable wrappers in ``runtimes.py`` for the I3
+demonstration: the flow/task identities, retry history and run counts come
+from the actual Prefect runtime, and features come from the actual Hamilton
+driver (no parallel scheduler/DAG is introduced).
+
+Idempotency: the research task writes its artifact through
+:func:`write_once`, keyed by the SHA-256 of its canonical payload.  A retry
+(or a whole-flow rerun) that recomputes identical bytes finds the existing
+file, verifies its digest and leaves it untouched -- never a duplicate.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import importlib.metadata
+import json
+import os
+from datetime import datetime
+from pathlib import Path
+
+from prefect import flow, task
+from prefect.context import get_run_context
+
+from advisorai.features import hamilton_graph
+from advisorai.features.hamilton_graph import FEATURE_NAMES, FrozenBar
+
+#: Features resolved by the Hamilton driver for the I3 demo (>= 5, incl.
+#: rolling and lagged features).
+HAMILTON_FEATURES: tuple[str, ...] = FEATURE_NAMES
+
+
+def write_once(path: Path, payload: bytes) -> tuple[str, bool]:
+    """Write ``payload`` to ``path`` iff absent; verify digest if present.
+
+    Returns ``(sha256_hex, wrote)``.  Existing identical content is left
+    untouched (``wrote is False``); different existing content is an error,
+    never an overwrite.
+    """
+    digest = hashlib.sha256(payload).hexdigest()
+    if path.exists():
+        existing = hashlib.sha256(path.read_bytes()).hexdigest()
+        if existing != digest:
+            raise ValueError(f"artifact exists with different content: {path}")
+        return digest, False
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(path.suffix + ".tmp")
+    tmp.write_bytes(payload)
+    os.replace(tmp, path)
+    return digest, True
+
+
+def build_hamilton_driver():
+    """Build the native Hamilton driver over :mod:`advisorai.features.hamilton_graph`."""
+    from hamilton import driver
+
+    return driver.Builder().with_modules(hamilton_graph).build()
+
+
+def compute_pit_features(
+    bars: tuple[FrozenBar, ...], as_of: datetime, *, driver=None
+) -> dict[str, object]:
+    """Compute cutoff-safe features via the native Hamilton driver."""
+    drv = driver if driver is not None else build_hamilton_driver()
+    result = drv.execute(
+        list(HAMILTON_FEATURES),
+        inputs={"bars": tuple(bars), "as_of": as_of},
+    )
+    return dict(result)
+
+
+def _bar_from_row(row: tuple[str, float, str]) -> FrozenBar:
+    close_iso, close, available_iso = row
+    return FrozenBar(
+        close_time=datetime.fromisoformat(close_iso),
+        close=float(close),
+        available_at=datetime.fromisoformat(available_iso),
+    )
+
+
+def _next_attempt(counter_path: Path) -> int:
+    path = counter_path.parent / f"{counter_path.name}.count"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    count = int(path.read_text().strip()) if path.exists() else 0
+    count += 1
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(str(count))
+    os.replace(tmp, path)
+    return count
+
+
+@task(retries=2, retry_delay_seconds=0)
+def run_research_job(
+    *,
+    job_id: str,
+    bar_rows: tuple[tuple[str, float, str], ...],
+    as_of_iso: str,
+    output_dir: str,
+    fail_first_attempts: int = 0,
+) -> dict[str, object]:
+    """Bounded research job: Hamilton features -> one immutable artifact.
+
+    Attempts ``<= fail_first_attempts`` write the idempotent checkpoint and
+    then fail, so Prefect's bounded retry policy is what recovers the job.
+    """
+    out = Path(output_dir)
+    ctx = get_run_context()
+    attempt = _next_attempt(out / ".attempts" / job_id)
+
+    bars = tuple(_bar_from_row(row) for row in bar_rows)
+    as_of = datetime.fromisoformat(as_of_iso)
+    features = compute_pit_features(bars, as_of)
+
+    payload_obj = {
+        "job_id": job_id,
+        "as_of": as_of_iso,
+        "features": features,
+        "input_sha256": hashlib.sha256(
+            json.dumps(bar_rows, sort_keys=True).encode()
+        ).hexdigest(),
+    }
+    payload = json.dumps(payload_obj, sort_keys=True, default=str).encode()
+    artifact = out / f"{job_id}.json"
+    digest, wrote = write_once(artifact, payload)  # checkpoint / final write
+
+    if attempt <= fail_first_attempts:
+        raise RuntimeError(
+            f"deliberate failure on attempt {attempt} (checkpoint written)"
+        )
+
+    return {
+        "job_id": job_id,
+        "attempt": attempt,
+        "prefect_run_count": ctx.task_run.run_count if ctx.task_run else None,
+        "task_run_id": str(ctx.task_run.id) if ctx.task_run else None,
+        "artifact": str(artifact),
+        "artifact_sha256": digest,
+        "wrote_artifact": wrote,
+        "features": features,
+    }
+
+
+@flow(log_prints=True)
+def research_flow(
+    *,
+    job_id: str,
+    bar_rows: tuple[tuple[str, float, str], ...],
+    as_of_iso: str,
+    output_dir: str,
+    fail_first_attempts: int = 0,
+) -> dict[str, object]:
+    """Native Prefect flow wrapping the bounded research job task."""
+    ctx = get_run_context()
+    result = run_research_job(
+        job_id=job_id,
+        bar_rows=bar_rows,
+        as_of_iso=as_of_iso,
+        output_dir=output_dir,
+        fail_first_attempts=fail_first_attempts,
+    )
+    return {
+        **result,
+        "flow_run_id": str(ctx.flow_run.id) if ctx.flow_run else None,
+        "prefect_version": importlib.metadata.version("prefect"),
+        "hamilton_version": importlib.metadata.version("sf-hamilton"),
+    }
