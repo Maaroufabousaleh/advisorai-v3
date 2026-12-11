@@ -53,9 +53,10 @@ def _secrets_file(tmp_path: Path, *, key: str = _SECRET) -> Path:
 
 
 class _FakeAdapter:
-    def __init__(self, *, fail_with: Exception | None = None) -> None:
+    def __init__(self, *, fail_with: Exception | None = None, content: str | None = None) -> None:
         self.requests: list[GatewayRequest] = []
         self._fail_with = fail_with
+        self._content = content
 
     def complete(self, request: GatewayRequest) -> GatewayResponse:
         self.requests.append(request)
@@ -74,13 +75,16 @@ class _FakeAdapter:
         return GatewayResponse(
             request_id=request.request_id,
             route=request.route,
-            content=json.dumps(payload),
-            typed_payload=payload,
+            content=self._content if self._content is not None else json.dumps(payload),
+            # TEXT mode: raw content only, no typed payload from the gateway.
+            typed_payload=None,
             latency_ms=12,
             input_tokens=40,
             output_tokens=20,
             estimated_cost_usd=0.0,
             billed_cost_usd=0.0,
+            finish_reason="stop",
+            reasoning_tokens=7,
             provider_request_id="synthetic-provider-request",
             actual_provider="synthetic-provider",
             actual_model="synthetic/model-v1",
@@ -106,11 +110,14 @@ def test_i2_smoke_runs_one_synthetic_specialist_call_through_fake_gateway(tmp_pa
     assert len(adapter.requests) == 1
     request = adapter.requests[0]
     assert request.data_class is GatewayDataClass.PUBLIC
-    # Attempt-3 shape pin: no strict json_schema response_format is sent in
-    # TOOL_OPTIONAL/text mode; JSON-as-text is validated downstream.
-    assert request.invocation_mode is GatewayInvocationMode.TOOL_OPTIONAL
+    # Attempt-4 TEXT shape pin: no response_format/tool declaration in TEXT
+    # mode; JSON-as-text is parsed and SpecialistOutput-validated in-script.
+    assert request.invocation_mode is GatewayInvocationMode.TEXT
     assert request.route.schema_mode == "text"
-    assert [tool.name for tool in request.tools] == ["lookup_source"]
+    assert request.tools == ()
+    assert payload["invocation_mode"] == "text"
+    assert payload["finish_reason"] == "stop"
+    assert payload["reasoning_tokens"] == 7
     assert request.generation_budget.maximum_attempts == 1
     assert request.generation_budget.timeout_seconds <= 120
     assert request.provider_options["provider"]["allow_fallbacks"] is False  # type: ignore[index]
@@ -126,7 +133,11 @@ def test_i2_smoke_records_typed_gateway_failure_without_leaking_secrets(tmp_path
         fail_with=GatewayTransportError(
             "direct model gateway request failed",
             status_code=401,
-            failure_metadata={"error_type": "unauthorized"},
+            failure_metadata={
+                "error_type": "blank_content",
+                "finish_reason": "length",
+                "reasoning_tokens": 512,
+            },
         )
     )
     payload = run_smoke(secrets_path=_secrets_file(tmp_path), adapter=adapter)
@@ -134,8 +145,25 @@ def test_i2_smoke_records_typed_gateway_failure_without_leaking_secrets(tmp_path
     assert payload["status"] == "failed"
     assert payload["error_class"] == "GatewayTransportError"
     assert payload["status_code"] == 401
-    assert payload["error_code"] == "unauthorized"
+    assert payload["error_code"] == "blank_content"
+    assert payload["finish_reason"] == "length"
+    assert payload["reasoning_tokens"] == 512
     assert payload["model_calls"] == 1
+    assert _SECRET not in json.dumps(payload, default=str)
+
+
+def test_i2_smoke_text_reply_must_parse_and_validate_as_specialist_output(tmp_path):
+    # Malformed JSON-as-text fails honestly in-script (no coercion).
+    bad_json = _FakeAdapter(content="not-json")
+    payload = run_smoke(secrets_path=_secrets_file(tmp_path), adapter=bad_json)
+    assert payload["status"] == "failed"
+    assert payload["model_calls"] == 1
+    assert len(bad_json.requests) == 1
+    # Valid JSON that is not a SpecialistOutput also fails honestly.
+    wrong_shape = _FakeAdapter(content=json.dumps({"stance": "support"}))
+    payload2 = run_smoke(secrets_path=_secrets_file(tmp_path), adapter=wrong_shape)
+    assert payload2["status"] == "failed"
+    assert payload2["model_calls"] == 1
     assert _SECRET not in json.dumps(payload, default=str)
 
 

@@ -155,6 +155,46 @@ adapter shapes — that, not credentials (route authenticated and reached
 response stage in attempts 1–2; attempt 3 dispatched and consumed the full
 generation budget), is the blocker.
 
+## Attempt 4 (authorized TEXT mode, 2026-12-11) — typed 429 failure, STOP
+
+Attempts 1–3 above are preserved verbatim. Attempt 4 used the true TEXT
+invocation mode merged in PR #279 (`GatewayInvocationMode.TEXT`: no
+synthetic tool declaration, no `response_format`) — the follow-up the
+attempt-3 blocker section above required. Same bounds otherwise: ONE
+`data_verifier` call, `retries=0`, synthetic PUBLIC `venue-tape` packet,
+`max_output_tokens=1024`, US$0.10 expected/billed caps, 90s generation
+timeout in a 120s overall bound, env-gated
+(`ADVISORAI_RUN_NETWORK_SMOKE=1`), credentials via `CredentialResolver`
+`DIRECT_LLM` scope only (names only, zero secret values recorded). The
+script parses the JSON-as-text reply and validates it as
+`SpecialistOutput` honestly in-script (no coercion); sanitized
+`finish_reason`/`reasoning_tokens` are recorded from the gateway
+response on success and from `failure_metadata` on typed failure.
+Offline tests before dispatch: 5 passed (fake TEXT-adapter success with
+`finish_reason`/`reasoning_tokens`, typed failure carrying the new
+metadata, malformed/wrong-shape JSON-as-text failing honestly,
+fail-closed with no key, env gate).
+
+- Recorded at `2026-12-11T16:14:55Z`: status `failed` (exit 1, typed),
+  `GatewayTransportError` / `http_429`, HTTP status 429, model calls /
+  network attempts 1 / 1, requested gateway `openrouter`, elapsed
+  481 ms (120s overall bound not exceeded), no model id / tokens / cost
+  recorded, and **no `finish_reason`/`reasoning_tokens` supplied** (the
+  429 was raised before response parsing, so the new #279 metadata had
+  nothing to record).
+- Diagnostic progress vs attempts 1–3: the failure is no longer a
+  response-shape failure (`blank_content` / `deadline_exhausted`); the
+  TEXT-mode request reached the provider and returned a typed 429 in
+  481 ms. `[INFERENCE]` The remaining blocker for this route is now
+  provider-side rate-limit/admission behaviour, not the adapter's
+  response-format shape or credentials (the route dispatched and was
+  answered). No retry was made: per authorization, **STOP after attempt
+  4 regardless of outcome.**
+- This is **not** one successful real specialist call and not an I2/I2.1
+  PASS; the multi-role council remains pending. Roadmap I2 stays
+  **IN PROGRESS** pending one successful credentialed live call with
+  real token/cost recorded.
+
 ## Tests (offline, no network in CI)
 
 `tests/native_delivery/test_i2_smoke.py` (4 tests): one-call synthetic

@@ -44,7 +44,6 @@ from advisorai.ports import (
     GatewayRequest,
     GatewayResponse,
     GatewayRoute,
-    GatewayTool,
     GenerationBudget,
 )
 
@@ -144,6 +143,7 @@ def _gateway_messages(messages: Any) -> tuple[GatewayMessage, ...]:
 
 class _OneCallGatewayModel:
     """FunctionModel callable delegating to the gateway exactly once."""
+
     # FunctionModel introspects ``__name__`` on its callable.
     __name__ = "direct_gateway_model"
 
@@ -165,34 +165,18 @@ class _OneCallGatewayModel:
             messages=_gateway_messages(messages)
             or (GatewayMessage(role="user", content=USER_PROMPT),),
             prompt_version=PROMPT_VERSION,
-            # Attempt 3 shape: text mode sends no strict json_schema
-            # response_format; the JSON object in the text reply is parsed
-            # by the adapter and validated as SpecialistOutput by the Agent.
-            invocation_mode=GatewayInvocationMode.TOOL_OPTIONAL,
-            # GatewayRequest requires a reviewed tool for TOOL_OPTIONAL;
-            # this synthetic lookup is declared only, never executed here.
-            # A provider tool call instead of JSON text fails honestly below.
-            tools=(
-                GatewayTool(
-                    name="lookup_source",
-                    input_schema_version="v1",
-                    output_schema_version="v1",
-                    input_schema={
-                        "type": "object",
-                        "properties": {"source_id": {"type": "string"}},
-                        "required": ["source_id"],
-                        "additionalProperties": False,
-                    },
-                ),
-            ),
+            # Attempt 4 shape (true TEXT mode, PR #279): no synthetic tool
+            # declaration and no response_format. The gateway returns raw
+            # content; this script parses the JSON-as-text reply and
+            # validates it as SpecialistOutput honestly (no coercion).
+            invocation_mode=GatewayInvocationMode.TEXT,
+            tools=(),
             data_class=GatewayDataClass.PUBLIC,
             decision_impact=DecisionImpact.NON_CRITICAL,
             output_kind=GatewayOutputKind.GENERIC,
             task_kind="research",
             evidence_ids=("synthetic:venue-tape",),
-            provider_options={
-                "provider": {"allow_fallbacks": False, "require_parameters": True}
-            },
+            provider_options={"provider": {"allow_fallbacks": False, "require_parameters": True}},
             generation_budget=GenerationBudget(
                 max_output_tokens=1024,
                 max_expected_cost_usd=0.10,
@@ -205,10 +189,10 @@ class _OneCallGatewayModel:
         started = time.perf_counter()
         self.response = self._adapter.complete(request)
         self.latency_ms = max(0, int((time.perf_counter() - started) * 1000))
-        payload = self.response.typed_payload
-        if payload is None:
-            payload = json.loads(self.response.content)
-        return ModelResponse(parts=[TextPart(json.dumps(payload))])
+        # TEXT mode returns raw content (typed_payload stays None).
+        parsed = json.loads(self.response.content)
+        validated = SpecialistOutput.model_validate(parsed)
+        return ModelResponse(parts=[TextPart(validated.model_dump_json())])
 
 
 def _typed_error(exc: Exception) -> dict[str, object]:
@@ -216,9 +200,20 @@ def _typed_error(exc: Exception) -> dict[str, object]:
     error: dict[str, object] = {"error_class": type(exc).__name__}
     if isinstance(exc, GatewayTransportError):
         error["status_code"] = exc.status_code
-        code = exc.failure_metadata.get("error_type") if exc.failure_metadata else None
+        metadata = exc.failure_metadata or {}
+        code = metadata.get("error_type")
         if isinstance(code, str) and _TOKEN.match(code):
             error["error_code"] = code
+        finish_reason = metadata.get("finish_reason")
+        if isinstance(finish_reason, str) and _TOKEN.match(finish_reason):
+            error["finish_reason"] = finish_reason
+        reasoning_tokens = metadata.get("reasoning_tokens")
+        if (
+            isinstance(reasoning_tokens, int)
+            and not isinstance(reasoning_tokens, bool)
+            and reasoning_tokens >= 0
+        ):
+            error["reasoning_tokens"] = reasoning_tokens
     return error
 
 
@@ -279,6 +274,9 @@ def run_smoke(*, secrets_path: Path, adapter: Any = None) -> dict[str, object]:
                 "gateway_latency_ms": gateway_response.latency_ms,
                 "latency_ms": model_fn.latency_ms,
                 "endpoint_selected": gateway_response.endpoint_selected,
+                "finish_reason": gateway_response.finish_reason,
+                "reasoning_tokens": gateway_response.reasoning_tokens,
+                "invocation_mode": "text",
                 "pydantic_ai_version": importlib.metadata.version("pydantic-ai"),
             }
         )
