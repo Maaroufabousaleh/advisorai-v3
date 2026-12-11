@@ -38,6 +38,7 @@ from advisorai.research.modelfabric import (
     run_finbert_evidence,
     run_kronos_evidence,
     run_lightgbm_evidence,
+    run_timesfm3_evidence,
     run_ttm_evidence,
     timesfm3_available,
     timesfm3_blocker_evidence,
@@ -352,11 +353,37 @@ def test_timesfm3_blocked_by_size_and_license_without_download(tmp_path: Path) -
 
 @pytest.mark.skipif(
     not timesfm3_available(),
-    reason="TimesFM3 weights/package absent (blocked spike; CI downloads nothing)",
+    reason="TimesFM3 weights/package absent (CI downloads nothing)",
 )
 def test_timesfm3_availability_flips_blocker_status() -> None:
-    # Runs only if the pinned checkpoint is ever explicitly cached with the
-    # timesfm3 package installed; no forward pass is recorded by this slice.
+    # Runs only with the pinned checkpoint cached + timesfm3 installed
+    # (owner-waived research download, 2026-12-11); status flips from
+    # BLOCKED_SIZE_BUDGET to the measured research-only record.
     evidence = timesfm3_blocker_evidence()
     assert evidence["local_checkpoint_present"] is True
-    assert evidence["status"] == "WEIGHTS_PRESENT_NO_FORWARD_PASS_RECORDED"
+    assert evidence["downloaded_once_shared_cache"] is True
+    assert evidence["status"] == "MEASURED_RESEARCH_ONLY"
+
+
+@pytest.mark.skipif(
+    not timesfm3_available(),
+    reason="TimesFM3 weights/package absent (CI downloads nothing)",
+)
+def test_timesfm3_real_inference_on_frozen_bars(frozen_snapshot: Path) -> None:
+    result = run_timesfm3_evidence(snapshot_root=frozen_snapshot, symbol="SPY")
+    assert result["candidate"] == "timesfm3"
+    assert result["revision"] == "297aa8f81ab7e152fa70c00de64e2da596d50572"
+    assert "Non-Commercial" in result["license"]
+    assert result["weights_bytes"] == 1_322_898_824
+    assert result["weights_sha256"] == (
+        "a7592b0a8432baee54483254e5647856911ce69e09d09a9bb65904b2d98f17da"
+    )
+    # Same past-only window as Chronos/TTM/Kronos (cutoff 2847, 512 bars).
+    assert result["cutoff_index"] == 2847
+    assert result["context_bars"] == 512
+    assert result["naive_mae_bps"] == pytest.approx(107.83, abs=0.01)
+    assert len(result["timesfm3_forecast"]) == result["horizon"] == 21
+    assert all(v > 0 for v in result["timesfm3_forecast"])
+    assert result["mae_bps"] > 0
+    assert result["promotion"].startswith("NONE")
+    assert len(result["evidence_hash"]) == 64

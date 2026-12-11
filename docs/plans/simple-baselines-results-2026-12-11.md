@@ -19,7 +19,7 @@ point-in-time membership (carried from #262, §Data quality).
 
 **All four signals FAIL the preregistered gate** (pooled rank
 IC ≥ 0.02 AND majority-of-folds beat EW-universe buy-and-hold net)
-and are **REJECTED FOR PROMOTION in this scope** (NR-2026-12-11-09).
+and are **REJECTED FOR PROMOTION in this scope** (NR-2026-12-11-10).
 Framework execution passed (manifest-verified provider, aligned
 5-day open-to-open labels, deterministic reruns reproducing pooled
 lines exactly); the strategies did not clear the gate. Closest is
