@@ -827,3 +827,95 @@ def test_empty_chain_free_first_profile_rejected():
             terms,
             preference="free_first",
         )
+
+
+def test_alias_candidate_absent_cost_rejected_even_when_resolved_matches_alias():
+    absent = {
+        "billed_cost_usd": None,
+        "input_price_per_million": None,
+        "output_price_per_million": None,
+        "request_price_usd": None,
+        "estimated_cost_usd": 0,
+    }
+    transport = FakeTransport({ROUTER: [absent], NEXT: [{}]})
+    adapter = make_adapter(
+        transport,
+        catalogue_payload({ROUTER: ("0", "0"), NEXT: ("0", "0")}),
+        route=template_route(ROUTER),
+        pinned_model=ROUTER,
+        candidate_models=(NEXT,),
+    )
+
+    response = adapter.complete(make_request(template_route(ROUTER)))
+
+    assert response.route.model == NEXT
+    assert transport.calls == [ROUTER, NEXT]
+    assert response.attempt_metadata[0]["cost_evidence"] == "absent_cost"
+
+
+def test_alias_candidate_resolved_zero_model_with_explicit_cost_accepted():
+    transport = FakeTransport({ROUTER: [{"actual_model": NEXT}]})
+    adapter = make_adapter(
+        transport,
+        catalogue_payload({ROUTER: ("0", "0"), NEXT: ("0", "0")}),
+        route=template_route(ROUTER),
+        pinned_model=ROUTER,
+        candidate_models=(NEXT,),
+    )
+
+    response = adapter.complete(make_request(template_route(ROUTER)))
+
+    assert response.routing_metadata["candidate_model"] == ROUTER
+    assert response.routing_metadata["alias_model"] is True
+    assert response.routing_metadata["cost_evidence"] == "alias_resolved_zero"
+
+
+def test_probe_released_on_budget_raise_not_wedged():
+    clock = FakeClock()
+    transport = FakeTransport({PINNED: [Fake429(), {}]})
+    key = f"openrouter/{PINNED}"
+    adapter = make_adapter(
+        transport,
+        catalogue_payload({PINNED: ("0", "0")}),
+        clock=clock,
+        candidate_models=(),
+        router_model="absent/router",
+        max_retries=0,
+        backoff_steps_seconds=(0.0,),
+        breaker_threshold=1,
+        breaker_cooldown_seconds=180.0,
+        daily_budget=DailyRequestBudget(1, wall_clock=lambda: NOW),
+    )
+    request = make_request(template_route())
+
+    with pytest.raises(FreeRouteError) as first:
+        adapter.complete(request)
+    assert first.value.reason == "http_429"
+    assert adapter.circuit_breaker.is_open(key)
+
+    clock.advance(181.0)  # half-open probe now claimable
+    with pytest.raises(FreeRouteError) as second:
+        adapter.complete(request)
+    assert second.value.reason == "daily_budget_exhausted"
+    assert adapter.circuit_breaker.probe_inflight(key) is False
+
+    adapter.daily_budget = DailyRequestBudget(10, wall_clock=lambda: NOW)
+    assert adapter.complete(request).route.model == PINNED
+    assert transport.calls == [PINNED, PINNED]
+
+
+def test_delegate_timeout_recomputed_after_backoff_wait():
+    clock = FakeClock()
+    transport = FakeTransport({PINNED: [Fake429()], ROUTER: [{}]})
+    adapter = make_adapter(
+        transport,
+        FREE_CATALOGUE,
+        clock=clock,
+        backoff_steps_seconds=(40.0,),
+        overall_deadline_seconds=50.0,
+    )
+
+    response = adapter.complete(make_request(template_route()))
+
+    assert response.route.model == ROUTER
+    assert transport.budgets == [30.0, 10.0]

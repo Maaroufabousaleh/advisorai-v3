@@ -560,6 +560,19 @@ class PerModelCircuitBreaker:
                 and self._clock() - state.opened_at < self.cooldown_seconds
             )
 
+    def probe_inflight(self, model_key: str) -> bool:
+        with self._lock:
+            state = self._states.get(model_key)
+            return bool(state and state.probe_inflight)
+
+    def release_probe(self, model_key: str) -> None:
+        """Release a claimed half-open probe without recording an outcome."""
+
+        with self._lock:
+            state = self._states.get(model_key)
+            if state is not None:
+                state.probe_inflight = False
+
     def record_success(self, model_key: str) -> None:
         with self._lock:
             self._states[model_key] = _BreakerState()
@@ -812,12 +825,18 @@ class FreeFirstGatewayAdapter:
             return False, "paid_present"
         explicit_zero = bool(present) and all(value == 0 for value in present)
         resolved = response.actual_model or response.route.model
-        if resolved == candidate and response.route.model == candidate:
+        if (
+            not self._is_alias_model(candidate)
+            and resolved == candidate
+            and response.route.model == candidate
+        ):
             if explicit_zero:
                 return True, "explicit_zero"
             if is_verified_free(catalogue, candidate):
                 return True, "catalogue_match"
             return False, "unverified"
+        # Alias candidates never accept catalogue_match: explicit zero
+        # cost AND a catalogue-verified resolved model are both required.
         if explicit_zero and is_verified_free(catalogue, resolved):
             return True, "alias_resolved_zero"
         return False, "alias_unverified" if explicit_zero else "absent_cost"
@@ -933,10 +952,7 @@ class FreeFirstGatewayAdapter:
             candidate_route = self.route.model_copy(update={"model": model})
             # Single-attempt delegate budget bounded by the overall
             # deadline: this scheduler owns retries.
-            delegate_timeout = min(request.generation_budget.timeout_seconds, remaining_before)
-            single_budget = request.generation_budget.model_copy(
-                update={"maximum_attempts": 1, "timeout_seconds": delegate_timeout}
-            )
+            single_budget = request.generation_budget.model_copy(update={"maximum_attempts": 1})
             candidate_request = request.model_copy(
                 update={"route": candidate_route, "generation_budget": single_budget}
             )
@@ -974,6 +990,7 @@ class FreeFirstGatewayAdapter:
                     "daily_limit": self.daily_budget.limit,
                 }
                 attempts.append(metadata)
+                self.circuit_breaker.release_probe(model_key)
                 raise FreeRouteError(
                     "free daily request budget exhausted",
                     reason="daily_budget_exhausted",
@@ -983,6 +1000,7 @@ class FreeFirstGatewayAdapter:
             wait = self.rate_limiter.wait_seconds()
             remaining = deadline - self._clock()
             if wait > 0 and wait >= remaining:
+                self.circuit_breaker.release_probe(model_key)
                 raise FreeRouteError(
                     "free route global rate limit cannot be satisfied before deadline",
                     reason="rate_limit_exhausted",
@@ -991,6 +1009,7 @@ class FreeFirstGatewayAdapter:
             if wait > 0:
                 self._sleeper(wait)
             if not self.rate_limiter.try_acquire():
+                self.circuit_breaker.release_probe(model_key)
                 raise FreeRouteError(
                     "free route global rate limit exhausted",
                     reason="rate_limit_exhausted",
@@ -999,15 +1018,37 @@ class FreeFirstGatewayAdapter:
             if not self._inflight.acquire(
                 blocking=True, timeout=max(0.0, deadline - self._clock())
             ):
+                self.circuit_breaker.release_probe(model_key)
                 raise FreeRouteError(
                     "free route concurrency limit reached before deadline",
                     reason="concurrency_limit",
                     attempt_metadata=tuple(attempts),
                 )
 
+            remaining_dispatch = deadline - self._clock()
+            if remaining_dispatch <= 0:
+                self._inflight.release()
+                self.circuit_breaker.release_probe(model_key)
+                raise FreeRouteError(
+                    "free model deadline exhausted before dispatch",
+                    reason="deadline_exhausted",
+                    attempt_metadata=tuple(attempts),
+                )
+            dispatch_budget = candidate_request.generation_budget.model_copy(
+                update={
+                    "timeout_seconds": min(
+                        candidate_request.generation_budget.timeout_seconds,
+                        remaining_dispatch,
+                    )
+                }
+            )
+            dispatch_request = candidate_request.model_copy(
+                update={"generation_budget": dispatch_budget}
+            )
+
             started = perf_counter_ns()
             try:
-                response = self._delegate(candidate_route).complete(candidate_request)
+                response = self._delegate(candidate_route).complete(dispatch_request)
             except Exception as exc:
                 latency = max(0, (perf_counter_ns() - started) // 1_000_000)
                 dispatches += 1
@@ -1063,6 +1104,7 @@ class FreeFirstGatewayAdapter:
                 continue
             finally:
                 self._inflight.release()
+                self.circuit_breaker.release_probe(model_key)
 
             latency = max(0, (perf_counter_ns() - started) // 1_000_000)
             dispatches += 1
@@ -1087,6 +1129,7 @@ class FreeFirstGatewayAdapter:
                     finish_reason=None,
                     failure_metadata=metadata,
                 )
+                self.circuit_breaker.release_probe(model_key)
                 raise FreeRouteError(
                     "free model returned a response for another request",
                     reason="response_request_mismatch",
@@ -1120,6 +1163,7 @@ class FreeFirstGatewayAdapter:
                     finish_reason=response.finish_reason,
                     failure_metadata=metadata,
                 )
+                self.circuit_breaker.release_probe(model_key)
                 if dispatches > self.max_retries or model == verified_models[-1]:
                     break
                 continue
