@@ -240,7 +240,9 @@ def load_feature_frame(provider: Path, instruments: list[str]):
         learn_processors=[],
     )
     dataset = DatasetH(handler=handler, segments={"all": ("2010-01-01", "2025-12-31")})
-    frame = dataset.prepare("all", col_set=["feature", "label"], data_key="infer")
+    # Columns come back as (group, name) tuples; flatten to plain names.
+    frame = dataset.prepare("all", col_set=["feature", "label"], data_key="learn")
+    frame.columns = [c[1] if isinstance(c, tuple) else c for c in frame.columns]
     return frame
 
 
@@ -311,8 +313,10 @@ def main() -> None:
 
     frame = load_feature_frame(provider, instruments)
     feat_cols = [c for c in frame.columns if c != "LABEL0"]
-    # Label alignment spot-check against provider opens (fail closed on mismatch).
-    label_check_max_rel = 0.0
+    # Label alignment spot-check against provider opens (fail closed).
+    # Absolute tolerance: relative diff explodes when the true return is ~0
+    # (float32 provider noise), which is not misalignment.
+    label_check_max_abs = 0.0
     for (dt, inst), row in frame.iloc[::9973].iterrows():
         d, s = str(dt)[:10], str(inst).upper()
         i = cal_idx.get(d)
@@ -323,9 +327,9 @@ def main() -> None:
         lab = float(row["LABEL0"])
         if o1 and o6 and math.isfinite(lab):
             expected = o6 / o1 - 1.0
-            label_check_max_rel = max(label_check_max_rel, abs(lab - expected) / max(1e-12, abs(expected)))
-    if label_check_max_rel > 1e-3:
-        raise ValueError(f"label alignment check failed: max rel diff {label_check_max_rel}")
+            label_check_max_abs = max(label_check_max_abs, abs(lab - expected))
+    if label_check_max_abs > 1e-4:
+        raise ValueError(f"label alignment check failed: max abs diff {label_check_max_abs}")
 
     # Flatten frame to arrays with calendar/symbol codes for fast slicing.
     dates_arr = np.array([cal_idx[str(d)[:10]] for d in frame.index.get_level_values(0)])
@@ -508,7 +512,13 @@ def main() -> None:
         }
         held: dict[str, float] = {}
         turnover_units = 0.0
-        for i in range(start_idx + 1, end_idx + 1):
+        # Day i is the holding interval [open_i, open_{i+1}): an execution at
+        # open_i updates weights and charges cost BEFORE that day's return.
+        # (Deviation D1 fix: the first run updated weights then used the
+        # pre-execution [open_{i-1}, open_i) return, and skipped the first
+        # execution day entirely - breaking buy-and-hold and shifting every
+        # rebalance one day early. See preregistration Deviations.)
+        for i in range(start_idx, end_idx):
             day_cost = 0.0
             if i in exec_weights:
                 target = exec_weights[i]
@@ -520,9 +530,9 @@ def main() -> None:
                 held = target
             gross_t = 0.0
             for s, w in held.items():
-                prev_o, cur_o = open_mat[s][i - 1], open_mat[s][i]
-                if math.isfinite(prev_o) and math.isfinite(cur_o) and prev_o > 0:
-                    gross_t += w * (cur_o / prev_o - 1.0)
+                cur_o, next_o = open_mat[s][i], open_mat[s][i + 1]
+                if math.isfinite(cur_o) and math.isfinite(next_o) and cur_o > 0:
+                    gross_t += w * (next_o / cur_o - 1.0)
             daily.append((gross_t, day_cost))
         metrics = summarize_daily(daily)
         metrics["turnover_units_sum"] = turnover_units
@@ -580,7 +590,7 @@ def main() -> None:
         "instruments": len(instruments),
         "calendar": [calendar[0], calendar[-1], len(calendar)],
         "label_expr": LABEL_EXPR,
-        "label_alignment_check_max_rel_diff": label_check_max_rel,
+        "label_alignment_check_max_abs_diff": label_check_max_abs,
         "cost_bps_per_unit": COST_BPS,
         "test_years_completed": completed_years,
         "stopped_early_wall_clock": stopped_early,

@@ -175,4 +175,22 @@ or the reverse — are both legitimate outcomes and are recorded as such.
 
 ## Deviations
 
-_None at registration._
+
+- **D0 (2026-12-11, pre-fit runner bugs, no results produced):** first
+  launches failed before any fitting — qlib `prepare` returns
+  (group, name) tuple columns (flattened), and the label-alignment check
+  used a relative tolerance that explodes when the true return is ~0
+  (switched to absolute tolerance 1e-4; verified label ==
+  open[t+1]→open[t+6] exactly on samples). No fitted results existed
+  at the time of these fixes.
+- **D1 (2026-12-11, execution-day accounting bug in first completed
+  run):** `run_strategy` updated weights at execution day *i* and then
+  applied the *pre-execution* return [open(i−1), open(i)) to the new
+  weights (every rebalance effectively one day early), and the loop
+  starting at `start_idx+1` skipped the first execution day entirely —
+  which left buy-and-hold EW at 0.00% (its only execution was the
+  skipped first day). The buggy first run (all 10 folds, 68.6 s) is
+  preserved and quoted in the results doc as SUPERSEDED; the fix
+  (day *i* = [open_i, open_{i+1}), weights/cost applied at open_i before
+  that day's return) was committed and the experiment rerun in full.
+  All reported results are from the rerun.
