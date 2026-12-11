@@ -25,6 +25,13 @@ def _slow_hermes_task():
     return {"done": True}
 
 
+def _allocating_hermes_task():
+    blob = bytearray(128 * 1024 * 1024)
+    for index in range(0, len(blob), 4096):
+        blob[index] = 1
+    return {"allocated_bytes": len(blob)}
+
+
 def _caught_network_task():
     import socket
 
@@ -192,7 +199,34 @@ def test_hermes_isolation_runner_records_bounded_quarantined_task(monkeypatch):
     assert result.passed
     assert result.output == {"artifact": "quarantined", "broker_key_visible": None}
     assert result.output_hash is not None
-    assert result.peak_memory_mib < policy.memory_mib
+    assert result.baseline_memory_mib <= result.peak_memory_mib
+    assert result.peak_memory_mib - result.baseline_memory_mib < policy.memory_mib
+
+
+def test_hermes_memory_budget_measures_task_growth_not_inherited_parent_rss():
+    # Regression: a forked child's absolute ru_maxrss inherits this
+    # long-lived pytest parent's footprint, so trivial tasks intermittently
+    # failed an absolute memory cap in full-suite CI (513-514 MiB peaks
+    # against a 512 MiB budget, PRs #275/#289/#290) while passing
+    # standalone. The budget now bounds growth above the child-entry
+    # baseline; genuine task growth still fails closed below.
+    policy = HermesSandboxPolicy(mode="builder", cpu_seconds=30, memory_mib=64, wall_time_seconds=30)
+    parent_blob = bytearray(320 * 1024 * 1024)
+    for index in range(0, len(parent_blob), 4096):
+        parent_blob[index] = 1
+    trivial = HermesIsolationRunner(policy).run(
+        task_name="trivial-under-bloated-parent", task=_hermes_task_output
+    )
+    assert trivial.passed
+    assert trivial.peak_memory_mib > policy.memory_mib
+    assert trivial.peak_memory_mib - trivial.baseline_memory_mib < policy.memory_mib
+    allocated = HermesIsolationRunner(policy).run(
+        task_name="allocating-under-bloated-parent", task=_allocating_hermes_task
+    )
+    assert not allocated.passed
+    assert allocated.error == "memory_budget_exceeded"
+    assert allocated.peak_memory_mib - allocated.baseline_memory_mib > policy.memory_mib
+    assert parent_blob[0] == 1
 
 
 def test_hermes_isolation_runner_terminates_wall_time_overrun():

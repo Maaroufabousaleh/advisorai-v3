@@ -135,6 +135,7 @@ class HermesVerification:
     peak_memory_mib: int
     output: dict[str, Any] | None
     error: str | None
+    baseline_memory_mib: int = 0
 
 
 def _coerce_output(result: HermesTaskResult) -> dict[str, Any] | None:
@@ -167,6 +168,7 @@ def run_hermes_verification(
         output_hash=result.output_hash,
         elapsed_ms=result.elapsed_ms,
         peak_memory_mib=result.peak_memory_mib,
+        baseline_memory_mib=result.baseline_memory_mib,
         output=_coerce_output(result) if result.passed else None,
         error=result.error,
     )

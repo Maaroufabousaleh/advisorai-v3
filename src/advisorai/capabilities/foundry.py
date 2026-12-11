@@ -82,6 +82,10 @@ class HermesSandboxPolicy(BaseModel):
     allowed_network_hosts: tuple[str, ...] = ()
     allowed_secrets: tuple[str, ...] = ()
     cpu_seconds: int = Field(gt=0)
+    # Bounds task-attributable RSS growth above the child-entry baseline
+    # (see _run_hermes_task), not absolute child RSS: a forked child
+    # inherits the parent's resident footprint, so an absolute cap would
+    # measure the caller (e.g. a long-lived pytest process), not the task.
     memory_mib: int = Field(gt=0)
     wall_time_seconds: int = Field(gt=0)
     require_host_sandbox: bool = False
@@ -544,6 +548,7 @@ class HermesTaskResult(BaseModel):
     elapsed_ms: int = Field(ge=0)
     cpu_seconds: Decimal = Field(ge=Decimal("0"))
     peak_memory_mib: int = Field(ge=0)
+    baseline_memory_mib: int = Field(ge=0, default=0)
     error: str | None = None
 
     _policy_hash = field_validator("policy_hash")(_require_digest)
@@ -595,6 +600,16 @@ class HermesTaskResult(BaseModel):
 _FORBIDDEN_ENV_NAMES = frozenset(name.upper() for name in SECRET_ENV_NAMES)
 
 
+def _peak_rss_mib() -> int:
+    """Peak RSS in MiB for this process (ru_maxrss; KiB units on Linux)."""
+    try:
+        import resource
+
+        return max(0, int(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024))
+    except (ImportError, OSError):
+        return 0
+
+
 def _run_hermes_task(
     task,
     result_queue,
@@ -602,6 +617,7 @@ def _run_hermes_task(
     read_only_snapshot: bool,
 ) -> None:
     """Child-process entry point; no broker/credential environment is inherited."""
+    baseline_memory_mib = _peak_rss_mib()
 
     # Credential environment scrub, fail-closed in the child:
     # 1. Exact names derived from config/secrets.py SECRET_ENV_NAMES, so the
@@ -659,13 +675,7 @@ def _run_hermes_task(
     sensitive_path_access_attempted = filesystem_guard.sensitive_access_attempted
     process_spawn_attempted = process_guard.attempted
     elapsed_cpu = max(0.0, time.process_time() - started_cpu)
-    peak_memory_mib = 0
-    try:
-        import resource
-
-        peak_memory_mib = max(0, int(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024))
-    except (ImportError, OSError):
-        pass
+    peak_memory_mib = _peak_rss_mib()
     output_hash = None
     if passed:
         output_hash = hashlib.sha256(
@@ -682,6 +692,7 @@ def _run_hermes_task(
             "output_hash": output_hash,
             "cpu_seconds": elapsed_cpu,
             "peak_memory_mib": peak_memory_mib,
+            "baseline_memory_mib": baseline_memory_mib,
             "error": error,
         }
     )
@@ -745,6 +756,7 @@ class _FileQueue:
                     "output_hash": None,
                     "cpu_seconds": 0.0,
                     "peak_memory_mib": 0,
+                    "baseline_memory_mib": 0,
                     "error": f"host_sandbox_result_unserializable:{type(exc).__name__}",
                 }
             )
@@ -944,6 +956,9 @@ def _hermes_result_from_payload(
         )
     cpu_seconds = Decimal(str(payload.get("cpu_seconds", 0)))
     peak_memory_mib = int(payload.get("peak_memory_mib", 0))
+    baseline_memory_mib = min(
+        max(0, int(payload.get("baseline_memory_mib", 0) or 0)), peak_memory_mib
+    )
     network_access_attempted = bool(payload.get("network_access_attempted", False))
     filesystem_write_attempted = bool(payload.get("filesystem_write_attempted", False))
     sensitive_path_access_attempted = bool(payload.get("sensitive_path_access_attempted", False))
@@ -967,7 +982,7 @@ def _hermes_result_from_payload(
     if child_passed and cpu_seconds > Decimal(policy.cpu_seconds):
         child_passed = False
         error = "cpu_budget_exceeded"
-    if child_passed and peak_memory_mib > policy.memory_mib:
+    if child_passed and peak_memory_mib - baseline_memory_mib > policy.memory_mib:
         child_passed = False
         error = "memory_budget_exceeded"
     output = payload.get("output")
@@ -988,6 +1003,7 @@ def _hermes_result_from_payload(
         elapsed_ms=elapsed_ms,
         cpu_seconds=cpu_seconds,
         peak_memory_mib=max(0, peak_memory_mib),
+        baseline_memory_mib=baseline_memory_mib,
         error=None if child_passed else error or "task_failed",
     )
 

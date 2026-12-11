@@ -79,10 +79,11 @@ FIXED_TIME = datetime(2026, 12, 10, tzinfo=UTC)
 NS = "i6-hermes-native-v1"
 TOKEN = "hermesbuilderi6"
 
-# CI-safe test policy: the forked child imports the advisorai stack and
-# peaks ~485 MiB there (256 MiB production POLICY failed closed in CI).
-# Production POLICY/foundry defaults are unchanged; the tiny-budget
-# negative test below proves the memory gate still fails closed.
+# CI-safe test policy. The memory budget bounds task-attributable RSS
+# growth above the child-entry baseline (see HermesSandboxPolicy), so
+# this is headroom for genuine task growth, independent of the caller's
+# footprint; the tiny-budget negative test below proves the gate still
+# fails closed on real allocation.
 TEST_POLICY = HermesSandboxPolicy(
     mode="builder",
     cpu_seconds=30,
@@ -370,6 +371,13 @@ def _slow_task() -> dict:
     return {"escaped": True}
 
 
+def _allocating_task() -> dict:
+    blob = bytearray(96 * 1024 * 1024)
+    for index in range(0, len(blob), 4096):
+        blob[index] = 1
+    return {"allocated_bytes": len(blob)}
+
+
 def test_builder_policy_is_default_deny_no_credentials_no_trading():
     assert POLICY.allowed_network_hosts == ()
     assert POLICY.allowed_secrets == ()
@@ -652,20 +660,16 @@ def test_sandbox_wall_time_budget_bounds_task():
     assert result.passed is False and result.timed_out is True
 
 
-def test_sandbox_tiny_memory_budget_still_fails_closed(tmp_path):
-    gates = _admitted_gates(tmp_path)
+def test_sandbox_tiny_memory_budget_still_fails_closed():
+    # The gate bounds task-attributable RSS growth above the child-entry
+    # baseline, so the negative proof must allocate inside the task. The
+    # previous builder-packet version only proved the inherited parent
+    # footprint exceeded 32 MiB, i.e. it measured the caller, not the task.
     tiny = HermesSandboxPolicy(mode="builder", cpu_seconds=30, memory_mib=32, wall_time_seconds=30)
-    result = run_hermes_builder(
-        packet=MethodPacket(method_id="reversion-1bar", transform="negate_delta"),
-        workdir=tmp_path / "builder-tiny",
-        gate_registry=gates,
-        paper_card_id=_uid("paper"),
-        hypothesis_card_id=_uid("hypothesis"),
-        policy=tiny,
-    )
-    assert result.passed is False and result.candidate is None
+    result = HermesIsolationRunner(tiny).run(task_name="allocating-probe", task=_allocating_task)
+    assert result.passed is False
     assert result.error == "memory_budget_exceeded"
-    assert result.peak_memory_mib > 32
+    assert result.peak_memory_mib - result.baseline_memory_mib > 32
 
 
 def test_builder_requires_phase8_admission(tmp_path):

@@ -161,6 +161,7 @@ class HermesBuilderResult:
     filesystem_write_attempted: bool = False
     sensitive_path_access_attempted: bool = False
     process_spawn_attempted: bool = False
+    baseline_memory_mib: int = 0
 
 
 def run_hermes_builder(
@@ -193,6 +194,7 @@ def run_hermes_builder(
         output_hash=result.output_hash,
         elapsed_ms=result.elapsed_ms,
         peak_memory_mib=result.peak_memory_mib,
+        baseline_memory_mib=result.baseline_memory_mib,
         error=result.error,
         network_access_attempted=result.network_access_attempted,
         filesystem_write_attempted=result.filesystem_write_attempted,
@@ -227,6 +229,7 @@ def run_hermes_builder(
         output_hash=result.output_hash,
         elapsed_ms=result.elapsed_ms,
         peak_memory_mib=result.peak_memory_mib,
+        baseline_memory_mib=result.baseline_memory_mib,
         error=None,
     )
 
