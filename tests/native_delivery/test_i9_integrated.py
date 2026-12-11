@@ -72,6 +72,19 @@ def test_i9_end_to_end_traceable_ids(manifest) -> None:
 
     # DSL verdict recorded with hash; optimizer problem embeds upstream ids.
     assert len(m["dsl"]["hash"]) == 64
+    # Hermes stage: sandboxed builder emitted the scored DSL candidate.
+    hermes = m["hermes"]
+    assert hermes["passed"] is True
+    assert hermes["builder_kind"] == "native-skill-foundry-harness-not-upstream-hermes-agent"
+    assert hermes["gate"] == "PHASE8_LOCAL_TEST_FIXTURE"
+    assert hermes["transform"] in ("delta", "negate_delta")
+    assert hermes["dsl_ast_hash"] == m["dsl"]["hash"]
+    assert len(hermes["packet_sha256"]) == 64 and len(hermes["policy_hash"] or "") == 64
+    assert not any(hermes["escape_attempts"].values())
+    # Transform is the preregistered function of the SEC-pit momentum sign.
+    expected_transform = "delta" if float(m["features"]["momentum_3"]) >= 0 else "negate_delta"
+    assert hermes["transform"] == expected_transform
+    assert m["stage_labels"]["hermes"] == hermes["builder_kind"]
     assert m["optimizer"]["snapshot_id"] == (
         f"i9:{sec_hash}:{council['proposal_id']}:{m['dsl']['hash']}"
     )
@@ -114,6 +127,8 @@ def test_i9_end_to_end_traceable_ids(manifest) -> None:
     assert exp.metrics["sec_normalized_sha256"] == sec_hash
     assert exp.metrics["council_proposal_id"] == council["proposal_id"]
     assert exp.metrics["dsl_hash"] == m["dsl"]["hash"]
+    assert exp.metrics["hermes_packet_sha256"] == hermes["packet_sha256"]
+    assert exp.metrics["hermes_transform"] == hermes["transform"]
     assert exp.metrics["optimizer_input_hash"] == m["optimizer"]["input_hash"]
     assert exp.metrics["main_order_id"] == main_oid
     assert exp.metrics["risk_probe_order_id"] == probe_oid
@@ -176,3 +191,46 @@ def _work_manifest_as_of(m):
     from datetime import datetime
 
     return datetime.fromisoformat(m["sec"]["as_of"])
+
+
+def test_i9_pit_packet_source_is_leakage_invariant(demo) -> None:
+    """Production join: future bars cannot change the packet at as_of.
+
+    Features are computed by the cutoff-safe Hamilton graph at ``T``;
+    mutating bars that close/available after ``T`` must leave the
+    ``pit_features_packet_source`` text identical, while mutating a
+    visible bar must change it (non-tautology).
+    """
+    from dataclasses import replace as dc_replace
+    from datetime import UTC, datetime, timedelta
+
+    from advisorai.agents.pydantic_council import pit_features_packet_source
+    from advisorai.features.hamilton_graph import FrozenBar
+    from advisorai.orchestration.native import compute_pit_features
+
+    base = datetime(2026, 1, 1, tzinfo=UTC)
+    bars = tuple(
+        FrozenBar(close_time=base + timedelta(days=i), close=100.0 + i,
+                  available_at=base + timedelta(days=i))
+        for i in range(6)
+    )
+    cutoff = base + timedelta(days=4)  # bars 0..3 eligible (close < cutoff)
+    digest = "cd" * 32
+
+    def _source(bar_tuple):
+        feats = compute_pit_features(bar_tuple, cutoff)
+        return pit_features_packet_source(
+            features=feats, as_of=cutoff, source_artifact_id=UUID(int=7),
+            normalized_sha256=digest, ticker="TEST")
+
+    original = _source(bars)
+    # Absurd future bars (close at/after cutoff or available after it).
+    mutated_future = bars[:4] + tuple(
+        dc_replace(b, close=999_999.0) for b in bars[4:]
+    ) + (FrozenBar(close_time=base + timedelta(days=30), close=1.0,
+                   available_at=base + timedelta(days=30)),)
+    assert _source(mutated_future).text == original.text
+    # Visible-bar mutation must change the packet text.
+    mutated_visible = (dc_replace(bars[0], close=250.0),) + bars[1:]
+    assert _source(mutated_visible).text != original.text
+    assert cutoff.isoformat() in original.text and digest in original.text

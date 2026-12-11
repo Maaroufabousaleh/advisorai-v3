@@ -12,15 +12,20 @@ the composition glue, no parallel implementations):
 2. Hamilton features -- ``compute_pit_features`` (native Hamilton driver)
    over the as-of bars at a cutoff after the latest acceptance.
 3. Council -- real ``pydantic_ai.Agent`` runs via ``run_pydantic_council``
-   (local deterministic FunctionModel; NO live LLM call).  A
-   ``sec-pit-features`` PacketSource carrying the Hamilton values and the
-   snapshot hash joins the SEC facts into the council packet.  An
-   abstention scenario (malformed + revoked specialists) is run on the
-   same snapshot and must yield a typed ABSTAIN with zero planned orders.
-4. Research DSL -- existing Factor DSL candidate (momentum
-   ``ts_delta(close, open)``) evaluated over the SEC as-of series
-   (close = fact value, open = lagged close) and scored against the
-   negated baseline; verdict stored in the registry.
+   (local deterministic FunctionModel; NO live LLM call).  The production
+   ``pit_features_packet_source`` join (``agents.pydantic_council``) turns
+   the Hamilton values + snapshot hash into the ``sec-pit-features``
+   council packet source.  An abstention scenario (malformed + revoked
+   specialists) is run on the same snapshot and must yield a typed
+   ABSTAIN with zero planned orders.
+4. Hermes builder + Research DSL replay -- a ``MethodPacket`` derived
+   from the SEC-pit features (momentum sign selects delta vs
+   negate_delta) goes through the merged native Hermes builder
+   (``research.hermes_builder``, Skill Foundry sandbox behind the
+   Phase 8 gate, same fail-closed semantics as I6) yielding ONE typed
+   DSL candidate; the parent replay scores that builder-emitted DSL
+   over the SEC as-of series (close = fact value, open = lagged close)
+   against the opposite-transform baseline; verdict stored in registry.
 5. Optimizer -- CVXPY ``solve_mean_variance(enabled=True)``; the problem's
    ``snapshot_id`` embeds the SEC hash, council proposal id and DSL hash.
    Disabled-by-default scope is exercised in the test.
@@ -37,13 +42,14 @@ the composition glue, no parallel implementations):
    stored in ``ResearchRegistry`` with every upstream id in metrics and
    lineage; retrievable via the existing record chain.
 
-Honest gaps (see roadmap I9 presentation): no production module yet joins
-Hamilton features into a council packet, DSL verdicts into optimizer
-gating, or optimizer weights into order sizing -- those joins live only
-in this demo glue.  The council text sources beyond the SEC packet entry
-remain the I2 frozen packet; the DSL series and BTC bars may be labeled
-fixtures; no live LLM, venue, Hermes-builder stage (merged in #250,
-not wired into this run) or PAPER admission is claimed.
+Honest gaps (see roadmap I9 presentation): the Hamilton->packet join is
+now production code (``pit_features_packet_source``); DSL verdicts into
+optimizer gating and optimizer weights into order sizing still live
+only in this demo glue.  The council text sources beyond the SEC packet
+entry remain the I2 frozen packet (FunctionModel, no live LLM); the DSL
+series and BTC bars may be labeled fixtures; the Hermes Phase 8 gate is
+admitted with LOCAL_TEST fixture evidence (same pattern as I6 tests),
+and no venue or PAPER admission is claimed.
 
 Usage:
     PYTHONPATH=src .venv/bin/python scripts/run_i9_e2e.py --work-dir /tmp/i9-evidence
@@ -69,12 +75,13 @@ from uuid import UUID, uuid5
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from advisorai.agents.pydantic_council import (  # noqa: E402
-    PacketSource,
     SpecialistOutput,
     default_specs,
     frozen_packet,
+    pit_features_packet_source,
     run_pydantic_council,
 )
+from advisorai.capabilities.foundry import HermesSandboxPolicy  # noqa: E402
 from advisorai.contracts import (  # noqa: E402
     AssetClass,
     ExecutionPlan,
@@ -108,6 +115,13 @@ from advisorai.features.sec_pit import (  # noqa: E402
     resolve_asof_facts,
     verify_snapshot,
 )
+from advisorai.gates import (  # noqa: E402
+    GateDecision,
+    GateEvidence,
+    GateEvidenceKind,
+    PhaseGateRecord,
+    PhaseGateRegistry,
+)
 from advisorai.ledger.sqlite import SqliteLedgers  # noqa: E402
 from advisorai.orchestration.native import compute_pit_features  # noqa: E402
 from advisorai.portfolio.optimizer import (  # noqa: E402
@@ -124,6 +138,12 @@ from advisorai.research.cards import (  # noqa: E402
     HypothesisCard,
     ValidationReport,
 )
+from advisorai.research.hermes_builder import (  # noqa: E402
+    BUILDER_KIND,
+    MethodPacket,
+    expected_dsl,
+    run_hermes_builder,
+)
 from advisorai.research.registry import ResearchRegistry  # noqa: E402
 from advisorai.research.replay import load_snapshot_bars  # noqa: E402
 
@@ -132,8 +152,6 @@ QUALIFIED_BARS_SHA256 = "1ee07b5b24a5640da47e8be89964daf63a9bee86e18e8488fbf7136
 REAL_SEC_PIN = "f54d21861643814b9db52c571f64b3d2bbcab710e533162181189eed50b82b46"
 STARTING_CASH = Decimal("100000")
 MAX_ORDER_NOTIONAL = Decimal("100000")
-CANDIDATE_DSL = '{"op": "ts_delta", "args": [{"field": "close"}, {"field": "open"}]}'
-BASELINE_DSL = '{"op": "neg", "args": [{"op": "ts_delta", "args": [{"field": "close"}, {"field": "open"}]}]}'
 INSTRUMENT_ID = "crypto:BTC-USDT:approved-venue:spot"
 
 
@@ -143,6 +161,29 @@ def _uid(run_key: str, tag: str) -> UUID:
 
 def _sha256(payload: bytes) -> str:
     return hashlib.sha256(payload).hexdigest()
+
+
+def _admitted_gates(work_dir: Path) -> PhaseGateRegistry:
+    """Phase 8 admission with LOCAL_TEST fixture evidence (I6 pattern).
+
+    Honestly labeled fixture admission: gates record LOCAL_TEST evidence
+    exactly as the I6 Hermes tests do; this admits the sandbox task
+    locally and claims no production/exterior gate verdict.
+    """
+    gates = PhaseGateRegistry(SqliteLedgers(work_dir / "gates.sqlite3"))
+    now = datetime.now(UTC)
+    for phase in range(9):
+        kind = GateEvidenceKind.EXTERNAL_TIMED if phase in (0, 7) else GateEvidenceKind.LOCAL_TEST
+        gates.record(PhaseGateRecord(
+            phase=phase, name=f"phase-{phase}", decision=GateDecision.PASSED,
+            required_evidence=(f"evidence-{phase}",),
+            evidence=(GateEvidence(
+                name=f"evidence-{phase}", kind=kind, passed=True,
+                artifact_hash="ab" * 32, source=f"command-{phase}",
+                verified_by="i9-hermes-stage", observed_at=now),),
+            recorded_by="i9-hermes-stage"))
+    assert gates.is_admitted(8)
+    return gates
 
 
 # ---------------------------------------------------------------- stage 1
@@ -321,15 +362,9 @@ def run_i9(work_dir: Path, *, sec_dir: Path | None = None, btc_dir: Path | None 
     obs = tuple(_uid(run_key, f"obs{i}") for i in range(5))
     snap = Snapshot(as_of=sec["as_of"], purpose="i9-e2e", observation_ids=obs)
     packet = frozen_packet(snap)
-    packet["sec-pit-features"] = PacketSource(
-        source_id="sec-pit-features",
-        text=(f"SEC PIT {sec['ticker']} Assets momentum_3={features['momentum_3']:.6f} "
-              f"return_1={features['return_1']:.6f} bar_count={features['bar_count']} "
-              f"normalized_sha256={run_key}"),
-        source_family="sec_edgar_pit",
-        origin=f"sec_edgar_companyconcept:{run_key[:12]}",
-        source_artifact_id=obs[4],
-    )
+    packet["sec-pit-features"] = pit_features_packet_source(
+        features=features, as_of=sec["as_of"], source_artifact_id=obs[4],
+        normalized_sha256=run_key, ticker=sec["ticker"])
     specs = list(default_specs(packet))
     mom = float(features["momentum_3"])
     specs[1] = replace(
@@ -365,9 +400,38 @@ def run_i9(work_dir: Path, *, sec_dir: Path | None = None, btc_dir: Path | None 
             correct += int((values[i] > 0) == (nxt > 0))
         return (correct / total if total else 0.0, correct, total)
 
-    cand_rate, cand_correct, cand_total = _hit(CANDIDATE_DSL)
-    base_rate, _, _ = _hit(BASELINE_DSL)
-    dsl_hash = dsl.canonical_hash(dsl.parse(CANDIDATE_DSL))
+    # 4a. Hermes builder (merged #250): MethodPacket derived from the
+    # SEC-pit features -> ONE sandboxed DSL candidate (Phase 8 gate,
+    # fail-closed; CI-safe 1536MiB policy as in I6 tests because the
+    # child imports the advisorai stack).  Parent replay below scores
+    # the builder-emitted DSL, never a hardcoded constant.
+    hyp_id = _uid(run_key, "hypothesis")
+    transform = "delta" if mom >= 0 else "negate_delta"
+    method_packet = MethodPacket(
+        method_id=f"i9-sec-pit-{transform.replace('_', '-')}", transform=transform)  # type: ignore[arg-type]
+    hermes_policy = HermesSandboxPolicy(
+        mode="builder", cpu_seconds=30, memory_mib=1536, wall_time_seconds=30)
+    hermes = run_hermes_builder(
+        packet=method_packet, workdir=work_dir / "hermes-builder",
+        gate_registry=_admitted_gates(work_dir), paper_card_id=obs[4],
+        hypothesis_card_id=hyp_id, policy=hermes_policy)
+    if not hermes.passed or hermes.candidate is None:
+        raise RuntimeError(
+            f"Hermes builder stage failed closed: error={hermes.error}")
+    assert not (
+        hermes.network_access_attempted or hermes.filesystem_write_attempted
+        or hermes.sensitive_path_access_attempted or hermes.process_spawn_attempted
+    ), "Hermes sandbox escape attempt recorded; failing closed"
+    hermes_candidate = hermes.candidate
+    baseline_source = json.dumps(expected_dsl(MethodPacket(
+        method_id="i9-baseline-opposite",
+        transform="negate_delta" if transform == "delta" else "delta")),  # type: ignore[arg-type]
+        separators=(",", ":"))
+
+    cand_rate, cand_correct, cand_total = _hit(hermes_candidate.dsl_source)
+    base_rate, _, _ = _hit(baseline_source)
+    dsl_hash = hermes_candidate.dsl_ast_hash
+    assert dsl_hash == dsl.canonical_hash(dsl.parse(hermes_candidate.dsl_source))
     dsl_approved = cand_rate >= 0.6 and cand_rate > base_rate
 
     # 5. Optimizer (explicit scope enable; disabled path tested separately)
@@ -478,7 +542,7 @@ def run_i9(work_dir: Path, *, sec_dir: Path | None = None, btc_dir: Path | None 
     # 8. Registry outcome record linking every stage
     token = f"i9e2e-{run_key[:12]}"
     registry = ResearchRegistry(work_dir / "research.sqlite3")
-    hyp_id, factor_id = _uid(run_key, "hypothesis"), _uid(run_key, "factor")
+    factor_id = _uid(run_key, "factor")
     exp_id, val_id = _uid(run_key, "experiment"), _uid(run_key, "validation")
     fixed = sec["as_of"]
     registry.store(HypothesisCard(
@@ -493,15 +557,17 @@ def run_i9(work_dir: Path, *, sec_dir: Path | None = None, btc_dir: Path | None 
         failure_modes=("fixture labels where stated", "no trading authority"),
         owner="i9-integrated-demo", expires_at=datetime(2027, 6, 1, tzinfo=UTC)), record_type="hypothesis")
     registry.store(CandidateFactorArtifact(
-        artifact_id=factor_id, created_at=fixed, dsl_ast_hash=dsl_hash, dsl_source=CANDIDATE_DSL,
-        lineage=(f"sec:{run_key}", f"council-proposal:{proposal.artifact_id}", f"hypothesis:{hyp_id}"),
+        artifact_id=factor_id, created_at=fixed, dsl_ast_hash=dsl_hash, dsl_source=hermes_candidate.dsl_source,
+        lineage=(f"sec:{run_key}", f"council-proposal:{proposal.artifact_id}", f"hypothesis:{hyp_id}",
+                 f"hermes-builder:{BUILDER_KIND}", f"hermes-packet:{hermes_candidate.packet_sha256}"),
         feature_versions=("hamilton-i9-v1",), lookbacks=(1,),
         universe=f"SEC:{sec['ticker']}", hypothesis_card_id=hyp_id,
         status=ArtifactStatus.PROPOSED), record_type="factor")
     registry.link(hyp_id, factor_id, "hypothesis_proposes_factor")
     env_hash = _sha256(f"i9:{candidate.cvxpy_version}:{result.nautilus_version}".encode())
     stage_labels = {"sec": sec["label"], "btc_bars": bars_label,
-                    "dsl_series": "SEC_ASOF_SERIES", "council_model": council.model_kind}
+                    "dsl_series": "SEC_ASOF_SERIES", "council_model": council.model_kind,
+                    "hermes": BUILDER_KIND, "hermes_gate": "PHASE8_LOCAL_TEST_FIXTURE"}
     experiment = ExperimentArtifact(
         artifact_id=exp_id, created_at=fixed, candidate_id=factor_id,
         code_hash=_sha256(Path(__file__).read_bytes()), data_snapshot_hash=run_key,
@@ -515,6 +581,9 @@ def run_i9(work_dir: Path, *, sec_dir: Path | None = None, btc_dir: Path | None 
             "council_snapshot_id": str(proposal.snapshot_id),
             "sec_observation_id": str(obs[4]),
             "dsl_hash": dsl_hash, "dsl_approved": str(dsl_approved),
+            "hermes_packet_sha256": hermes_candidate.packet_sha256,
+            "hermes_transform": transform,
+            "hermes_policy_hash": hermes.policy_hash,
             "candidate_hit_rate": f"{cand_rate:.4f}", "baseline_hit_rate": f"{base_rate:.4f}",
             "optimizer_input_hash": candidate.input_hash,
             "optimizer_weights": ",".join(f"{w:.8f}" for w in candidate.weights),
@@ -572,6 +641,19 @@ def run_i9(work_dir: Path, *, sec_dir: Path | None = None, btc_dir: Path | None 
         "dsl": {"hash": dsl_hash, "approved": dsl_approved,
                 "candidate_hit_rate": round(cand_rate, 4), "baseline_hit_rate": round(base_rate, 4),
                 "correct": cand_correct, "predictions": cand_total},
+        "hermes": {"passed": hermes.passed, "builder_kind": BUILDER_KIND,
+                   "method_id": hermes_candidate.method_id, "transform": transform,
+                   "packet_sha256": hermes_candidate.packet_sha256,
+                   "dsl_source": hermes_candidate.dsl_source,
+                   "dsl_ast_hash": hermes_candidate.dsl_ast_hash,
+                   "policy_hash": hermes.policy_hash, "output_hash": hermes.output_hash,
+                   "elapsed_ms": hermes.elapsed_ms,
+                   "escape_attempts": {"network": hermes.network_access_attempted,
+                                       "filesystem_write": hermes.filesystem_write_attempted,
+                                       "sensitive_path": hermes.sensitive_path_access_attempted,
+                                       "process_spawn": hermes.process_spawn_attempted},
+                   "gate": "PHASE8_LOCAL_TEST_FIXTURE",
+                   "policy_memory_mib": hermes_policy.memory_mib},
         "optimizer": {"input_hash": candidate.input_hash, "problem_hash": problem_hash(problem),
                       "snapshot_id": opt_snapshot_id, "weights": list(candidate.weights),
                       "solver": candidate.solver, "solver_status": candidate.solver_status,
@@ -606,12 +688,12 @@ def run_i9(work_dir: Path, *, sec_dir: Path | None = None, btc_dir: Path | None 
         "resources": {"elapsed_s": round(time.perf_counter() - started, 3),
                       "max_rss_kb": resource.getrusage(resource.RUSAGE_SELF).ru_maxrss},
         "gaps": [
-            "no production join Hamilton-features -> council packet (demo glue only)",
             "no production join DSL verdict -> optimizer gating (verdict carried as metadata)",
             "no production join optimizer weights -> order sizing (demo glue only)",
             "council non-SEC sources remain I2 frozen packet; FunctionModel, no live LLM",
-            "Hermes builder merged via #250 (1fec154) but its stage is not wired into this run: no code-candidate generation stage",
+            "Hermes Phase 8 gate admitted with LOCAL_TEST fixture evidence; CI-safe 1536MiB sandbox policy (not production POLICY)",
             "Nautilus venue is simulated exchange on labeled BTC bars; no venue/paper admission",
+            "no 5-8h owner session, fault/restart injection, or dashboard sequence (I9 tests 1-8 otherwise unproven)",
         ],
     }
     (work_dir / "manifest.json").write_text(json.dumps(manifest, sort_keys=True, indent=2))
