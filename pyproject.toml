@@ -54,7 +54,7 @@ force-include = { "LICENSE" = "LICENSE", "THIRD_PARTY_NOTICES.md" = "THIRD_PARTY
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-pythonpath = ["."]
+pythonpath = ["src", "."]
 addopts = "-ra --strict-markers"
 
 [tool.ruff]

@@ -1,0 +1,87 @@
+{
+  "_note": "Timing stripped for determinism; full timed output reproduced by scripts/run_skfolio_bakeoff.py --enable-optimizer. SYNTHETIC fixture; RESEARCH ONLY, not admitted.",
+  "agreement_verdict": "AGREE",
+  "agreement_vs_cvxpy_reference": {
+    "BTC": 0.0030164543204070915,
+    "ETH": 0.0030164543204070915,
+    "expected_net_utility": 6.788766620472592e-08
+  },
+  "benchmarks": [
+    {
+      "admitted": true,
+      "expected_net_utility": "0.000650000",
+      "name": "no_trade",
+      "rejection_reasons": []
+    },
+    {
+      "admitted": true,
+      "expected_net_utility": "0.000650000",
+      "name": "equal_weight",
+      "rejection_reasons": []
+    },
+    {
+      "admitted": true,
+      "expected_net_utility": "0.000542590",
+      "name": "inverse_volatility",
+      "rejection_reasons": []
+    },
+    {
+      "admitted": true,
+      "expected_net_utility": "0.000437037",
+      "name": "simple_risk_budget",
+      "rejection_reasons": []
+    },
+    {
+      "admitted": true,
+      "expected_net_utility": "0.000650000",
+      "name": "prior_champion",
+      "rejection_reasons": []
+    },
+    {
+      "admitted": true,
+      "expected_net_utility": "0.000626270",
+      "name": "skfolio_mean_risk_utility",
+      "rejection_reasons": []
+    }
+  ],
+  "cvxpy_reference_source": "PR #230 committed bakeoff manifest (CLARABEL leg, same fixture)",
+  "cvxpy_reference_weights": {
+    "BTC": 0.486666192,
+    "ETH": 0.513333808
+  },
+  "data_label": "SYNTHETIC",
+  "input_hash": "98fedf9e276871a407507e791e970c0f55ce9ada94b39952e8249cdba47bc842",
+  "live_cvxpy_resolve": {
+    "BTC": 0.4866661923766727,
+    "ETH": 0.513333807623327
+  },
+  "live_gaps": {
+    "BTC": 0.0030164539437343985,
+    "ETH": 0.0030164539437341764
+  },
+  "schema": "advisorai.portfolio.skfolio-bakeoff.v1",
+  "skfolio": {
+    "as_of": "2026-12-01T00:00:00+00:00",
+    "data_label": "SYNTHETIC",
+    "expected_net_utility": -0.004223735,
+    "input_hash": "98fedf9e276871a407507e791e970c0f55ce9ada94b39952e8249cdba47bc842",
+    "max_concentration": 0.510317354,
+    "panel_n_observations": 50000,
+    "panel_seed": 7,
+    "recheck": [],
+    "schema": "advisorai.portfolio.skfolio-challenger.v1",
+    "skfolio_version": "1.15.10",
+    "snapshot_id": "optimizer-bakeoff-fixture-v1",
+    "solver": "skfolio-MeanRisk-MAXIMIZE_UTILITY[1.15.10]",
+    "solver_status": "optimal",
+    "turnover": 0.020634707,
+    "upstream_pin": "skfolio==1.15.10",
+    "weights": {
+      "BTC": 0.489682646,
+      "ETH": 0.510317354
+    }
+  },
+  "skfolio_version": "1.15.10",
+  "upstream_pin": "skfolio==1.15.10",
+  "verdict": "skfolio agrees with CVXPY leg within tolerance, rechecked clean and compared; RESEARCH ONLY, not admitted"
+}
