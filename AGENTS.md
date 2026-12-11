@@ -40,3 +40,32 @@ replace this review.
 
 Avoid broad staging commands when local secrets, generated files, or runtime
 evidence may be present. Stage reviewed paths explicitly.
+
+## Free-first inference policy (default for all agents and sessions)
+
+- All LLM inference MUST go through the canonical ModelGateway
+  (`free_first` RouteProfile / `build_free_first_gateway`) unless a task
+  explicitly requires another audited route. Never create competing
+  gateways, ad-hoc provider clients, extra accounts, or extra API keys.
+- Zero-cost enforcement is fail-closed: only models whose catalogue
+  pricing is verified $0 (all pricing fields) may be dispatched on the
+  free route. A priced or unverifiable model must NEVER be reached by
+  fallback; fail closed with a typed error instead. Never consume the
+  OpenRouter paid balance without explicit owner authorization.
+- Programme base model (Level 1, 3-level hierarchy):
+  `meta/muse-ember-1.1:free` via OpenRouter — pin it first for council,
+  smoke, and research tasks; fall back only across explicitly listed
+  zero-price models on 429/breaker, recording every attempt.
+- Respect shared scheduling: concurrency 1 on the free route, global
+  ~10 req/min budget (account ceiling 20/min, 1000 free req/day),
+  honor Retry-After uncapped within deadline, exponential backoff
+  (60s/180s/490s classes) with jitter, per-model circuit breakers.
+  Coordinate through the gateway's file-backed daily budget; do not
+  parallelize around it.
+- Prefer local/free computation first: local embeddings
+  (`research/local_embeddings.py`, BGE-small), cached artifacts, and
+  deterministic code before any model call. Duplicate requests must be
+  eliminated via cache where the task allows.
+- Paid inference is a last resort and requires presenting measured
+  free-route failure evidence, the exact unmet requirement, and an
+  estimated cost for owner authorization first.
