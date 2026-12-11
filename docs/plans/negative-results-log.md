@@ -207,3 +207,32 @@ plus license review confirming the intended use is non-commercial
 research (or a commercial license), then one recorded past-only forward
 pass on the same window vs naive 107.83 bps — before any roster or
 promotion discussion.
+
+## NR-2026-12-11-09 — TimesFM 3 measured on the #240 window: worse than naive, rejected for promotion in this scope (2026-12-11)
+
+Supersedes the reopen trigger in NR-2026-12-11-08 for research scope only:
+the owner waived the size/license blockers for a recorded research run
+(no promotion claim). Checkpoint
+`google/timesfm-3.0-pytorch@297aa8f81ab7e152fa70c00de64e2da596d50572`
+downloaded once into the shared HF cache (`model.safetensors`
+1,322,898,824 B, sha256 `a7592b0a…9da`; TimesFM Non-Commercial License
+v1.0 — research/non-commercial only, recorded in evidence). Runner:
+`scripts/run_timesfm_forward.py` via `run_timesfm3_evidence()` in
+`advisorai.research.modelfabric` (status `MEASURED_RESEARCH_ONLY`;
+`timesfm==3.0.2` into the shared venv, torch 2.10.0+cpu). One past-only
+forward pass on the identical PR #240 synthetic window (SPY, cutoff
+2847, 512-bar context, 21 steps, quantile-median): **TimesFM3 MAE
+110.61 bps vs naive 107.83 bps** — worse than naive by 2.78 bps on the
+only window run (Chronos-2-small 107.43, TTM-R2 153.16, Kronos-small
+178.38 bps for context). Load+predict 6.88 s CPU, peak RSS 2,877 MiB,
+evidence hash `7b87c372…8da7`.
+
+**REJECTED FOR PROMOTION in this scope.** Single-window synthetic
+evidence cannot qualify any foundation model for promotion in either
+direction; on this window TimesFM3 does not beat naive. Framework
+execution itself passed (real forward pass, typed evidence, fail-closed
+quarantine otherwise) — this entry rejects promotion, not the
+framework. Reopen trigger: multi-window preregistered evidence with a
+forward (post-2025) holdout, under a license permitting the intended
+use (commercial license or Google Cloud terms) — the viewed synthetic
+window cannot reopen it.
