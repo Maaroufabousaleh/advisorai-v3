@@ -156,3 +156,30 @@ RD-Agent into the active plan/venvs on current evidence.
 Reopen trigger: the memo's bounded credentialed proposal (owner-capped
 spend, <=20 proposals, withheld final window, independent Nautilus
 replay), or an upstream release pinning pandas support.
+
+## NR-2026-12-10-07 — CVXPY mean-variance weighting of Top20 signals fails the gate (2026-12-11)
+
+Preregistration: `qlib-cvxpy-experiment-preregistration-2026-12-11.md`
+(committed before any run, no deviations); results:
+`qlib-cvxpy-experiment-results-2026-12-11.md`. Identical #263 signals
+on the VIEWED 2016–2025 window; weights from the AdvisorAI
+`PortfolioOptimizerPort.solve_mean_variance` (CVXPY 1.9.4/CLARABEL in
+the shared venv, scope-enabled in-run) at the single preregistered
+point γ=2.0, max_weight=0.20, max_turnover L1≤1.0, in-objective cost
+5 bps; 515/518 solves optimal, 3 counted equal-weight fallbacks.
+Pooled compounded net **+378.64%** (gross +481.65%, Sharpe 0.748,
+maxDD −43.40%, costs 1948.8 bps) vs equal-weight Top20-LGBM
+**+860.49%** and momentum-252 **+880.37%** recomputed in-stage
+exactly (signal IC +0.0124524 unchanged).
+
+Gate (beat equal-weight AND momentum on compounded net, IC>0.02):
+**all three legs FAIL → CVXPY-weighted Top20-LGBM REJECTED FOR
+PROMOTION in this scope.** The optimizer cuts turnover/costs but its
+variance term surrenders ~744 pp of gross return vs equal-weight.
+This rejects the *weighting strategy at the registered parameter
+point*; the CVXPY framework execution itself passed. Even a gate
+pass would not have been promotion (forward holdout required).
+Reopen trigger: new preregistration on PIT constituents with forward
+(post-2025) paper evidence; γ must not be tuned on this viewed
+window. (Number allocated -07 per coordinator: -06 is reserved by an
+in-flight entry.)
