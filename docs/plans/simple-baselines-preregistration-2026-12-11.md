@@ -189,3 +189,13 @@ never promotion, never an untouched-test claim.
   per-day factors changed non-uniformly, which cannot be checked
   against the lost original provider and is therefore disclosed,
   not asserted away.
+- **D2 (2026-12-11, runner serialization bug in first run):** the first
+  run completed all accounting and printed pooled summary lines, then
+  crashed writing evidence JSON (`TypeError`: numpy bool from the
+  per-fold `beat_ew` comparison). No evidence file was written and no
+  per-fold table exists from that run. Fix is serialization-only
+  (explicit `float()`/`bool()` casts + `default=float`); signals,
+  folds, costs and gate unchanged. The experiment was rerun in full
+  deterministically; all reported results are from the rerun. The
+  crashed run's printed pooled lines (all four signals gate=False)
+  are superseded by the rerun's evidence.
