@@ -57,7 +57,7 @@ Suggested direct acceptance test namespace to create as the implementation progr
 | **I4 — Model fabric + gateway** | Actual inference from frozen reference models | Real inference from selected Chronos, TTM-R2, Kronos, LightGBM, FinBERT-family models; measured routing and fallbacks into evidence | **OPEN** — isolated/runtime evidence exists; joined model fabric not demonstrated |
 | **I5 — Data and event intelligence** | Real qualified market, filings and macro data | BTC/ETH source lineage plus equity/ETF/filing/action/macro PIT snapshots with exact-source provenance | **OPEN** — data lake, collector contracts and partial real feeds exist; first real bounded SEC EDGAR PIT snapshot delivered 2026-12-10 (AAPL 10-K/10-Q chain, 12 filings, hash-pinned manifest in `docs/evidence/i5-sec-edgar-aapl-manifest.json`). BTC/ETH lineage, SPY/TLT bars, corporate-action fixture, FRED/ALFRED vintage snapshot (blocked: `ALFRED_API_KEY` required, none in agent env), secondary-feed comparison and OpenBB V5 endpoint still open |
 | **I6 — Hermes + Research Brain** | Real sandboxed builder/research worker and durable experiment memory | Paper → sourced hypothesis → code candidate → independent test → stored accepted/rejected result | **OPEN** — registry and bounded rehearsals exist; native Hermes pipeline not admitted |
-| **I7 — External quant/agent capability suite** | Qlib, TradingAgents, Optuna and scoped external tools | Qlib/RD-Agent benchmark and search on a frozen equity snapshot, plus a TradingAgents dissent trial against the same packet as the Equity Council | **OPEN** — evaluations/design only |
+| **I7 — External quant/agent capability suite** | Qlib, TradingAgents, Optuna and scoped external tools | Qlib/RD-Agent benchmark and search on a frozen equity snapshot, plus a TradingAgents dissent trial against the same packet as the Equity Council | **OPEN** — Qlib Alpha158+LightGBM spike ran for real on the frozen SPY/TLT snapshot 2026-12-10 and is reproducible, but did not beat buy-and-hold and is not promoted; RD-Agent, TradingAgents, Optuna and Nautilus replay of any finalist are still outstanding (see I7 evidence below) |
 | **I8 — Multi-asset paper trading** | U.S. stocks, ETFs and listed options, plus crypto spot | Auditable research and separate order/fill/reconciliation evidence for equity, options, and crypto paper profiles | **OPEN** — equity research and fixtures exist. Stock and options routes still need qualification. |
 | **I9 — Autonomous integrated paper workstation** | Whole native pipeline, supervision, outcome feedback | Operator starts session; approved strategy drives paper decision/orders/reconciliation; recovery and research outcomes survive restart | **OPEN** — strategy and integrated crypto evidence plus stock and options profile proofs are outstanding. Follow the [PAPER-V1 tracker](../../AdvisorAI_Paper_Readiness_Tracker.md) for the current count. P06 forward-window audit 2026-12-10 (read-only): 181-decision derivation confirmed, earliest guaranteed verdict corrected to 2027-06-05, Dec 4–10 backfill audited per-date; zero scored prospective evidence exists. See I9 presentation below. |
 
@@ -213,6 +213,75 @@ rights are unavailable.
 3. **Optuna:** run a bounded real Optuna study on only the preregistered training/validation split. Retain all trials, seeds, budget and chosen configuration; untouched holdout not used for tuning.
 4. **Fast screening:** use Polars/NumPy or VectorBT only for fast screening, followed by the same native Nautilus independent event replay for finalists.
 5. **RD-Agent:** run the upstream quant workflow as a bounded factor/model search in the Qlib adapter after the reproducible baseline passes. Keep the final holdout unavailable to the search loop. Attempt a future-data read and verify refusal, retain all trials and rejected candidates, and replay a finalist independently. See the [Qlib workflow](equity-data-and-research-integrations.md#qlib-research-workflow).
+
+### Qlib spike evidence (2026-12-10) — real run, challenger not promoted
+
+**Now works** (real market data, frozen private snapshot; aggregates only leave the machine):
+
+```bash
+sha256sum ~/private-advisorai-data/etf-daily-2015-2025-v1/bars.json
+# 86183246194fb712… (matches manifest bars_sha256; SPY/TLT 2766 bars each, raw receipts verified)
+uv venv --python 3.12 /tmp/i7-clean
+uv pip install --python /tmp/i7-clean/bin/python --no-deps pyqlib==0.9.7
+uv pip install --python /tmp/i7-clean/bin/python lightgbm==4.7.0 pandas==3.0.5 \
+  numpy==2.5.1 scikit-learn==1.10.0 scipy==1.18.0 joblib==1.6.0 filelock==4.4.2 \
+  ruamel.yaml==0.19.1 fire==0.7.1 python-redis-lock==4.0.1 redis==8.1.0 \
+  loguru==0.8.0 dill==0.4.1 pydantic-settings==2.14.2 mlflow==3.18.1
+MLFLOW_DISABLE_AGENT_HINT=1 /tmp/i7-clean/bin/python \
+  scripts/run_i7_qlib_benchmark.py \
+  --snapshot ~/private-advisorai-data/etf-daily-2015-2025-v1 --workdir /tmp/i7-final-work
+```
+
+Setup: Alpha158 features (upstream handler) + `qlib.contrib.model.gbdt.LGBModel`
+(`loss=mse, lr=0.05, num_leaves=31, num_threads=1, seed=20261210`); custom 1-day
+label `Ref($close,-1)/$close-1` (not upstream's 2-day label, so prediction at
+close t earns t→t+1); universe SPY+TLT only (2-asset rank IC is degenerate:
+±1/0 per day); splits train 2015-01-01–2019-12-30, valid 2020-01-01–2022-12-29,
+test 2023-01-01–2025-12-30 sample dates — train/valid end one trading day early
+so every label is observed before the next split starts. `close`/`vwap` use
+`adj_close`; raw open/high/low as stored (spike-grade, disclosed in the script).
+Versions: python 3.12.3, pyqlib 0.9.7, mlflow 3.18.1 (full), lightgbm 4.7.0, pandas 3.0.5, numpy 2.5.1.
+Repeated runs in the clean pinned venv above (single-thread + pinned seed;
+multithreaded LightGBM was observed nondeterministic and is not used):
+metrics bit-identical to the first spike run, ~45s each; live test 5 passed in that venv.
+
+**Acceptance (test window 2023-01-03–2025-12-30, 750 obs, costs SPY 4 / TLT 5 bps):**
+
+| Check | Observed | Verdict |
+|---|---|---|
+| Real upstream Qlib train/predict executes (`tests/native_delivery/test_i7_qlib.py::test_live_qlib_alpha158_lightgbm_on_synthetic`) | PASS with qlib installed; skips cleanly without | PASS |
+| Snapshot hash/counts fail-closed (`test_snapshot_hash_mismatch_fails_closed`, `test_frozen_snapshot_hash_when_pointed_at_private_data`) | PASS | PASS |
+| Out-of-sample rank IC (test) | mean 0.040, hit-rate 46.67% (ties count as misses) | FAIL as signal — near zero |
+| Daily top-1 long-only net (Σ bps, after costs) | gross +4335.63, costs 2272.00 (505 turnover units), **net +2063.63** | FAIL vs simple alternative |
+| Buy-and-hold same span (simple alternative) | SPY +8767.23 bps, TLT −256.31 bps | Qlib top-1 loses to SPY buy-and-hold |
+| AdvisorAI replay baseline, holdout 2023–2025 ([research-replay-v1.md](research-replay-v1.md)) | SPY net 5531.91 / baseline 5539.44 (35 monthly obs, 1 trade); TLT −814.96 / −1607.66 (7 trades) | Not like-for-like: monthly TSMOM-252 vs daily top-1; same window/costs/exposures only |
+| Model actually learns | Early stopping at iteration 1 (valid L2 0.500 vs train 0.394) | FAIL — no usable fit on this universe/label |
+
+**Install sizing / shared-venv decision (corrected 2026-12-10 after review):**
+pyqlib 0.9.7 wheel is 1.4 MiB, but full upstream deps dry-run to **95 packages**
+(jupyter/notebook/ipykernel, gym, pymongo, …; 1 certifi swap) — disproportionate
+to force into the shared research venv while other agents use it concurrently,
+so the shared venv was **not** mutated. Correction: the first spike used
+unpinned `mlflow-skinny` with the shared venv's site-packages on `PYTHONPATH`,
+which masked missing deps and cannot prove Qlib's `R` sqlite backend in a
+clean env. Re-proven in a fresh venv with **no** shared site-packages
+(`/tmp/i7-clean`, 677 MB incl. pandas/numpy/scipy/sklearn/lightgbm): the exact
+pinned set in “Now works” above, with full **`mlflow==3.18.1`** (not skinny).
+Benchmark metrics are bit-identical to the first run (net +2063.63 bps, IC 0.040,
+750 obs) and `test_i7_qlib.py` passes 5/5 in that venv. (Skinny 3.18.1 alone
+also passed the clean sqlite probe/run during the fix, but the pinned,
+verified set is full mlflow==3.18.1.) Smallest next step: install that same
+pinned set into the shared venv when it is quiescent
+(`uv pip install --python /mnt/c/projects/advisorai-v3/.venv/bin/python --no-deps pyqlib==0.9.7`, then the named pinned deps), then re-run the script with the shared python.
+
+**Still missing:** NautilusTrader independent replay of any Qlib finalist (none promoted);
+RD-Agent bounded search (next deliverable, after this reproducible baseline);
+TradingAgents dissent trial; Optuna study; shared-venv pin (above); any
+universe wider than SPY/TLT (rank IC here is a 2-asset sanity check, not evidence).
+
+**Links:** `scripts/run_i7_qlib_benchmark.py`, `tests/native_delivery/test_i7_qlib.py`,
+[research-replay-v1.md](research-replay-v1.md) baseline, frozen snapshot manifest
+hash `86183246194fb712…` (private data stays local; only aggregates recorded here).
 
 **Scoped candidates:** Trading-R1 for a distinct difficult financial reasoning role; ai-hedge-fund for a reproducible valuation method; EdgarTools for parser robustness; skfolio/CVXPY for one allocation need; LEAN for occasional cross-engine checks; Freqtrade for selected lookahead-test methods; QuantaAlpha/AlphaAgent/WorldQuant tools only after exact code/license/rights/role reviews. FinceptTerminal was accepted as a UX and connector reference. Run an explicit evaluation of one named separable component against the existing UI or a direct client before adopting code. Record maintenance, license and provider rights, measured incremental value and the resulting decision. OpenTerminal remains a separate reference. Reject duplicating OMS, risk, data truth or execution just to increase library count.
 
