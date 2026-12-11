@@ -675,3 +675,17 @@ Credentials and raw private data never enter this log.
   attempts preserved verbatim in evidence doc.
 - Host sandbox (#270) merged: bwrap backend, JSON transport. PAPER-V1
   still 6/10 NOT READY; P06 arm remains owner action (packet #275 §2).
+
+## 2026-12-11 — Council partial + regime diagnostics (#282/#283)
+
+- I2 council (#282): 2 bounded full-council executions, 1/4 specialists
+  live-validated each (different roles), rest http_429 free-tier
+  admission + one length-capped reasoning blank. Gate ABSTAIN honest.
+  Code route proven end-to-end; full PASS awaits owner paid-route
+  decision (packet #275 S1, <=$1-5 cap option). I2 IN PROGRESS.
+- mom12-1 regime diagnostics (#283, exploratory): IC +0.0287 in SPY-up
+  regimes vs -0.0107 down; costs not binding (drag 5.1% of gross);
+  fold ICs unstable (-0.033..+0.066). No conditional gate claimed; any
+  trend-gated variant needs fresh preregistration on untouched data.
+- PAPER-V1 still 6/10 NOT READY. Remaining: owner-gated items only
+  (P06 arm, paid LLM route, IBKR paper, I9 real-duration run).
