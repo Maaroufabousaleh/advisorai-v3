@@ -596,3 +596,22 @@ Credentials and raw private data never enter this log.
   independent APPROVE comment. Merges remain owner-ordered; suggested
   order in RESUME state. PAPER-V1 still 6/10 NOT READY; P06 verdict
   2027-06-05 pending owner arm.
+
+## 2026-12-11 — Autonomous merge wave (#230–#257 merged)
+
+- Owner expanded merge authority; all PRs #230–#257 merged to main after
+  per-PR head/CI/reviewer verification. Stacked chains merged bottom-up
+  (#238→#246, #237→#248→#249, #253→#255→#257). Roadmap-row conflicts
+  union-resolved at integration (per-milestone rows preserved).
+- New on main since checkpoint: Hermes builder (#250), quant-quality
+  study + negative-results log (#251), credential-gap packets + size-
+  blocked model benchmarks (#252), IBKR_PAPER scope/profile (#254),
+  I9 e2e stages 1–3 (#253/#255/#257: SEC PIT → Hamilton → council →
+  Hermes DSL → replay gate → optimizer → sizing → RiskKernel →
+  Nautilus → reconciliation → registry; demo honestly no-trades on
+  current data, DSL REJECTED retained), P06 arming packet + fresh-chain
+  guard + window-end recording stop (#256).
+- PAPER-V1 unchanged: **6/10 DONE (P01–P05, P07), NOT READY.** P06 stays
+  OPEN; packet `docs/plans/p06-owner-arming-packet.md` is the exact
+  owner arm procedure (fresh_start first dispatch only). Nothing armed
+  by agents. I3 = PASS (INTEGRATION) on roadmap board (not a PAPER-V1 row).
