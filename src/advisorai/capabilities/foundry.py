@@ -14,6 +14,7 @@ import shutil
 import socket
 import subprocess
 import sys
+import sysconfig
 import tempfile
 import time
 from collections.abc import Callable
@@ -885,6 +886,9 @@ def _host_sandbox_pythonpath(task: Callable[[], object], roots: list[Path]) -> l
     add(Path(__file__).resolve().parents[2])
     cwd = Path.cwd().resolve()
     add(cwd)
+    # Resolved-interpreter execution (below) bypasses the venv symlink, so
+    # expose the parent venv's purelib explicitly for third-party imports.
+    add(Path(sysconfig.get_paths()["purelib"]))
     module = sys.modules.get(getattr(task, "__module__", "") or "")
     module_file = getattr(module, "__file__", None)
     if module_file:
@@ -1117,11 +1121,10 @@ class HermesIsolationRunner:
         except Exception as exc:  # noqa: BLE001 - fail closed on unserializable tasks
             return unavailable(f"host_sandbox_task_unserializable:{type(exc).__name__}")
         pythonpath_entries = _host_sandbox_pythonpath(task, roots)
-        interpreter = (
-            sys.executable
-            if Path(sys.executable).is_absolute()
-            else str(Path(sys.executable).resolve())
-        )
+        # Execute the resolved interpreter directly: the venv bin/python
+        # symlink (e.g. -> uv-managed CPython) proved fragile inside the
+        # sandbox on CI layouts. Its install tree is bound via base_prefix.
+        interpreter = str(Path(sys.executable).resolve())
         started = time.monotonic()
         with tempfile.TemporaryDirectory(prefix="hermes-host-sandbox-") as raw_dir:
             sandbox_dir = Path(raw_dir)
@@ -1208,8 +1211,12 @@ class HermesIsolationRunner:
                 and error_override is None
                 and completed is not None
             ):
-                detail = (completed.stderr or completed.stdout or "").strip()[-500:]
-                error_override = f"host_sandbox_child_failed:exit={completed.returncode}:{detail}"
+                detail = (completed.stderr or completed.stdout or "").strip()[-300:]
+                binds = ",".join(str(root) for root in roots)
+                error_override = (
+                    f"host_sandbox_child_failed:exit={completed.returncode}:{detail}"
+                    f" interpreter={interpreter} binds={binds}"[-900:]
+                )
             elapsed_ms = max(0, int((time.monotonic() - started) * 1000))
             return _hermes_result_from_payload(
                 policy=self.policy,
