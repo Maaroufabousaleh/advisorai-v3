@@ -57,7 +57,9 @@ def create_app(provider: Any | None = None):
         if authorization and authorization.lower().startswith("bearer "):
             token = authorization[7:].strip()
         if not token:
-            raise HTTPException(status_code=401, detail="non-empty bearer key required (dummy gate)")
+            raise HTTPException(
+                status_code=401, detail="non-empty bearer key required (dummy gate)"
+            )
         try:
             body = await request.json()
         except Exception as exc:
@@ -65,8 +67,14 @@ def create_app(provider: Any | None = None):
         inputs = body.get("input") if isinstance(body, dict) else None
         if isinstance(inputs, str):
             inputs = [inputs]
-        if not isinstance(inputs, list) or not inputs or not all(isinstance(x, str) for x in inputs):
-            raise HTTPException(status_code=400, detail="input must be a non-empty string or list of strings")
+        if (
+            not isinstance(inputs, list)
+            or not inputs
+            or not all(isinstance(x, str) for x in inputs)
+        ):
+            raise HTTPException(
+                status_code=400, detail="input must be a non-empty string or list of strings"
+            )
         vectors = provider.embed_many(inputs)
         app.state.request_count += 1
         print(f"EMBEDDINGS_REQUEST count={app.state.request_count} n={len(inputs)}", flush=True)

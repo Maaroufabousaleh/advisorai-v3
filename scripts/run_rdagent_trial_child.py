@@ -158,7 +158,9 @@ def main() -> int:
         "search_best_ic": manual["search"][manual["best"]]["mean_rank_ic"],
         "step": manual["step"],
         "planted_search_ic": manual["search"]["mom10_div_vol20"]["mean_rank_ic"],
-        "planted_step": spike.evaluate_factor(cands["mom10_div_vol20"], nxt, spike.STEP_START, spike.NDAYS - 1),
+        "planted_step": spike.evaluate_factor(
+            cands["mom10_div_vol20"], nxt, spike.STEP_START, spike.NDAYS - 1
+        ),
         "wall_s": manual["wall_s"],
     }
     debug_dir = work_dir / "factor_data_debug"
@@ -172,13 +174,12 @@ def main() -> int:
 
     from rdagent.components.coder.factor_coder import FactorCoSTEER
     from rdagent.core.proposal import Trace
+    from rdagent.oai.backend.litellm import LITELLM_SETTINGS
     from rdagent.oai.llm_conf import LLM_SETTINGS
     from rdagent.scenarios.qlib.proposal.factor_proposal import (
         QlibFactorHypothesis2Experiment,
         QlibFactorHypothesisGen,
     )
-
-    from rdagent.oai.backend.litellm import LITELLM_SETTINGS
 
     result["rdagent_settings"] = {
         "chat_model": LITELLM_SETTINGS.chat_model,
@@ -224,7 +225,7 @@ def main() -> int:
 
     feedback = getattr(developed, "prop_dev_feedback", None)
     rows = []
-    for i, (task, ws) in enumerate(zip(tasks, developed.sub_workspace_list)):
+    for i, (task, ws) in enumerate(zip(tasks, developed.sub_workspace_list, strict=True)):
         row: dict = {"factor_name": task.factor_name}
         if feedback is not None and i < len(feedback) and feedback[i] is not None:
             fb = feedback[i]
@@ -244,7 +245,11 @@ def main() -> int:
             rows.append(row)
             continue
         col = str(gen_df.columns[0])
-        wide = gen_df[col].unstack("instrument").reindex(index=close_df.index, columns=close_df.columns)
+        wide = (
+            gen_df[col]
+            .unstack("instrument")
+            .reindex(index=close_df.index, columns=close_df.columns)
+        )
         row["generated_df"] = {"column": col, "nonna": int(wide.notna().sum().sum())}
         row["search"] = spike.evaluate_factor(wide, nxt, spike.WARMUP, spike.SEARCH_END)
         row["step"] = spike.evaluate_factor(wide, nxt, spike.STEP_START, spike.NDAYS - 1)
@@ -252,7 +257,9 @@ def main() -> int:
     result["generated"] = rows
     result["status"] = "completed"
     result["wall_s"] = round(time.perf_counter() - t0, 2)
-    out_path.write_text(json.dumps(result, indent=1, sort_keys=True, default=str) + "\n", encoding="utf-8")
+    out_path.write_text(
+        json.dumps(result, indent=1, sort_keys=True, default=str) + "\n", encoding="utf-8"
+    )
     return 0
 
 
@@ -268,10 +275,14 @@ if __name__ == "__main__":
             if out.is_file():
                 prev = json.loads(out.read_text(encoding="utf-8"))
                 prev.update(payload)
-                out.write_text(json.dumps(prev, indent=1, sort_keys=True, default=str) + "\n", encoding="utf-8")
+                out.write_text(
+                    json.dumps(prev, indent=1, sort_keys=True, default=str) + "\n", encoding="utf-8"
+                )
             else:
-                out.write_text(json.dumps(payload, indent=1, sort_keys=True) + "\n", encoding="utf-8")
+                out.write_text(
+                    json.dumps(payload, indent=1, sort_keys=True) + "\n", encoding="utf-8"
+                )
         except Exception:
             pass
         print(tb[-3000:], file=sys.stderr)
-        raise SystemExit(1)
+        raise SystemExit(1) from None

@@ -107,7 +107,9 @@ def build_child_env(
 def count_proxy_calls(log_text: str) -> dict[str, int]:
     """Proxy-side call accounting from access-log POST lines."""
     return {
-        "chat_posts": len(re.findall(r"POST /v1/chat/completions|POST /chat/completions", log_text)),
+        "chat_posts": len(
+            re.findall(r"POST /v1/chat/completions|POST /chat/completions", log_text)
+        ),
         "embedding_posts": len(re.findall(r"POST /v1/embeddings|POST /embeddings", log_text)),
     }
 
@@ -143,7 +145,9 @@ def _resolve_openrouter_key(secrets_path: Path) -> tuple[str, str]:
 def _http_get_json(url: str, api_key: str, timeout: float = 10.0) -> dict[str, object]:
     import urllib.request
 
-    request = urllib.request.Request(url, headers={"Authorization": f"Bearer {api_key}"}, method="GET")
+    request = urllib.request.Request(
+        url, headers={"Authorization": f"Bearer {api_key}"}, method="GET"
+    )
     with urllib.request.urlopen(request, timeout=timeout) as response:
         payload = json.loads(response.read().decode("utf-8"))
     if not isinstance(payload, dict):
@@ -181,7 +185,11 @@ def run_trial(
             "litellm_max_retry": 1,
             "docker_qrun": False,
         },
-        "proxy": {"upstream_model": UPSTREAM_MODEL, "chat_alias": CHAT_ALIAS, "embed_alias": EMBED_ALIAS},
+        "proxy": {
+            "upstream_model": UPSTREAM_MODEL,
+            "chat_alias": CHAT_ALIAS,
+            "embed_alias": EMBED_ALIAS,
+        },
         "rdagent_version_pin": "rdagent==1.0.0 pandas==2.2.3 (isolated /tmp/rdagent-trial-venv)",
     }
     work: Path | None = None
@@ -205,16 +213,28 @@ def run_trial(
         proxy_port = _find_free_port()
         embed_base = f"http://127.0.0.1:{embed_port}/v1"
         proxy_base = f"http://127.0.0.1:{proxy_port}/v1"
-        evidence["embed_server"] = {"bind": "127.0.0.1", "port": embed_port, "model": EMBED_MODEL_NAME}
+        evidence["embed_server"] = {
+            "bind": "127.0.0.1",
+            "port": embed_port,
+            "model": EMBED_MODEL_NAME,
+        }
         evidence["proxy"].update({"bind": "127.0.0.1", "port": proxy_port})
 
         # 1) Local embedding server (project venv: fastapi/uvicorn/torch).
         embed_log_path = work / "embed-server.log"
         with embed_log_path.open("w", encoding="utf-8") as log_fh:
             procs["embed"] = subprocess.Popen(
-                [str(project_python), str(REPO / "scripts" / "run_local_embedding_server.py"),
-                 "--host", "127.0.0.1", "--port", str(embed_port)],
-                stdout=log_fh, stderr=subprocess.STDOUT, text=True,
+                [
+                    str(project_python),
+                    str(REPO / "scripts" / "run_local_embedding_server.py"),
+                    "--host",
+                    "127.0.0.1",
+                    "--port",
+                    str(embed_port),
+                ],
+                stdout=log_fh,
+                stderr=subprocess.STDOUT,
+                text=True,
             )
         embed_ready = False
         deadline = time.monotonic() + 180
@@ -222,7 +242,9 @@ def run_trial(
             if procs["embed"].poll() is not None:
                 break
             try:
-                health = _http_get_json(f"http://127.0.0.1:{embed_port}/healthz", embed_dummy, timeout=5)
+                health = _http_get_json(
+                    f"http://127.0.0.1:{embed_port}/healthz", embed_dummy, timeout=5
+                )
                 embed_ready = health.get("status") == "ok"
                 if embed_ready:
                     evidence["embed_server"]["dimension"] = health.get("dimension")
@@ -249,9 +271,19 @@ def run_trial(
         }
         with proxy_log_path.open("w", encoding="utf-8") as log_fh:
             procs["proxy"] = subprocess.Popen(
-                [str((proxy_venv or trial_venv) / "bin" / "litellm"), "--config", str(proxy_cfg),
-                 "--host", "127.0.0.1", "--port", str(proxy_port)],
-                env=proxy_env, stdout=log_fh, stderr=subprocess.STDOUT, text=True,
+                [
+                    str((proxy_venv or trial_venv) / "bin" / "litellm"),
+                    "--config",
+                    str(proxy_cfg),
+                    "--host",
+                    "127.0.0.1",
+                    "--port",
+                    str(proxy_port),
+                ],
+                env=proxy_env,
+                stdout=log_fh,
+                stderr=subprocess.STDOUT,
+                text=True,
             )
         models_ok = False
         deadline = time.monotonic() + 90
@@ -273,7 +305,9 @@ def run_trial(
 
         # 3) RD-Agent child with hard call/wall bounds (poll proxy log).
         child_env = build_child_env(
-            proxy_base_url=proxy_base, dummy_key=master_key, work_dir=work,
+            proxy_base_url=proxy_base,
+            dummy_key=master_key,
+            work_dir=work,
             trial_python=trial_venv / "bin" / "python",
         )
         evidence["child_env_names"] = sorted(child_env)
@@ -283,14 +317,26 @@ def run_trial(
         kill_reason: str | None = None
         with child_log_path.open("w", encoding="utf-8") as log_fh:
             procs["child"] = subprocess.Popen(
-                [str(trial_venv / "bin" / "python"), str(REPO / "scripts" / "run_rdagent_trial_child.py"),
-                 str(result_path), str(work)],
-                cwd=str(work), env=child_env, stdout=log_fh, stderr=subprocess.STDOUT, text=True,
+                [
+                    str(trial_venv / "bin" / "python"),
+                    str(REPO / "scripts" / "run_rdagent_trial_child.py"),
+                    str(result_path),
+                    str(work),
+                ],
+                cwd=str(work),
+                env=child_env,
+                stdout=log_fh,
+                stderr=subprocess.STDOUT,
+                text=True,
             )
             while True:
                 rc = procs["child"].poll()
                 elapsed = time.monotonic() - started
-                counts = count_proxy_calls(proxy_log_path.read_text(encoding="utf-8", errors="ignore")) if proxy_log_path.is_file() else {"chat_posts": 0, "embedding_posts": 0}
+                counts = (
+                    count_proxy_calls(proxy_log_path.read_text(encoding="utf-8", errors="ignore"))
+                    if proxy_log_path.is_file()
+                    else {"chat_posts": 0, "embedding_posts": 0}
+                )
                 if counts["chat_posts"] > MAX_UPSTREAM_CALLS:
                     kill_reason = f"upstream_call_bound_exceeded:{counts['chat_posts']}"
                     _terminate(procs["child"])
@@ -312,7 +358,9 @@ def run_trial(
         if kill_reason is not None:
             raise RuntimeError(kill_reason)
         if child_result.get("status") != "completed":
-            raise RuntimeError(f"child_failed:{child_result.get('failure_traceback_tail', '')[-300:]}")
+            raise RuntimeError(
+                f"child_failed:{child_result.get('failure_traceback_tail', '')[-300:]}"
+            )
         evidence["status"] = "completed"
     except Exception as exc:  # noqa: BLE001 - typed failure record, no secrets in message
         evidence["status"] = "failed"
@@ -324,9 +372,13 @@ def run_trial(
             _terminate(procs.get(name))
         evidence["servers_shutdown"] = True
         if proxy_log_path is not None and proxy_log_path.is_file():
-            evidence["proxy_calls"] = count_proxy_calls(proxy_log_path.read_text(encoding="utf-8", errors="ignore"))
+            evidence["proxy_calls"] = count_proxy_calls(
+                proxy_log_path.read_text(encoding="utf-8", errors="ignore")
+            )
         if embed_log_path is not None and embed_log_path.is_file():
-            evidence["embed_server_requests"] = embed_log_path.read_text(encoding="utf-8", errors="ignore").count("EMBEDDINGS_REQUEST")
+            evidence["embed_server_requests"] = embed_log_path.read_text(
+                encoding="utf-8", errors="ignore"
+            ).count("EMBEDDINGS_REQUEST")
         result = child_result if child_result else evidence.get("child_result", {})
         if isinstance(result, dict):
             evidence["upstream_calls"] = evidence.get("proxy_calls", {}).get("chat_posts")  # type: ignore[union-attr]
@@ -340,7 +392,9 @@ def run_trial(
         evidence["finished_at"] = datetime.now(UTC).isoformat()
         if evidence_out is not None:
             evidence_out.parent.mkdir(parents=True, exist_ok=True)
-            evidence_out.write_text(json.dumps(evidence, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+            evidence_out.write_text(
+                json.dumps(evidence, indent=2, sort_keys=True) + "\n", encoding="utf-8"
+            )
         if work is not None and not keep_sandbox:
             keep = work / "kept"
             if keep.is_dir():
@@ -354,12 +408,19 @@ def run_trial(
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--secrets-path", type=Path, default=Path("/mnt/c/projects/advisorai-v3/secrets.env"))
+    parser.add_argument(
+        "--secrets-path", type=Path, default=Path("/mnt/c/projects/advisorai-v3/secrets.env")
+    )
     parser.add_argument("--trial-venv", type=Path, default=Path("/tmp/rdagent-trial-venv"))
     parser.add_argument("--proxy-venv", type=Path, default=Path("/tmp/litellm-proxy-venv"))
-    parser.add_argument("--project-python", type=Path, default=REPO.parent / "advisorai-v3" / ".venv" / "bin" / "python")
     parser.add_argument(
-        "--evidence-out", type=Path,
+        "--project-python",
+        type=Path,
+        default=REPO.parent / "advisorai-v3" / ".venv" / "bin" / "python",
+    )
+    parser.add_argument(
+        "--evidence-out",
+        type=Path,
         default=REPO / "docs" / "runbooks" / "rdagent-trial-2026-12-11.json",
     )
     parser.add_argument("--keep-sandbox", action="store_true")
@@ -384,7 +445,15 @@ def main() -> int:
     )
     summary = {
         k: evidence.get(k)
-        for k in ("status", "failure", "upstream_calls", "within_call_bound", "child_elapsed_seconds", "proxy_calls", "embed_server_requests")
+        for k in (
+            "status",
+            "failure",
+            "upstream_calls",
+            "within_call_bound",
+            "child_elapsed_seconds",
+            "proxy_calls",
+            "embed_server_requests",
+        )
     }
     print(json.dumps(summary, sort_keys=True))
     return 0 if evidence.get("status") == "completed" else 1

@@ -29,14 +29,13 @@ pytest.importorskip("fastapi", reason="fastapi not installed (project venv only)
 embed_server = _load("rd_trial_embed_server", "scripts/run_local_embedding_server.py")
 launcher = _load("rd_trial_launcher", "scripts/run_rdagent_trial.py")
 
+
 class _FakeProvider:
     dimension = 3
     version = "fake:test"
 
     def embed_many(self, texts):
-        return tuple(
-            (float(len(t) % 5), 1.0, 0.0) for t in texts
-        )
+        return tuple((float(len(t) % 5), 1.0, 0.0) for t in texts)
 
 
 @pytest.fixture()
