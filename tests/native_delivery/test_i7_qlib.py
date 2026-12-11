@@ -94,6 +94,54 @@ def test_evaluate_top1_known_math_and_switch_cost():
     assert m["net_bps_sum"] == pytest.approx(m["gross_bps_sum"] - 13.0)
 
 
+def test_compounded_totals_known_math():
+    # gross: 1.10 * 0.95 - 1 = +450bps; net: (1-0.01)*1.10 * 0.95 - 1 = +345.5bps
+    out = bench.compounded_totals([0.10, -0.05], [0.01, 0.0])
+    assert out["gross_compounded_bps"] == pytest.approx(450.0)
+    assert out["net_compounded_bps"] == pytest.approx(345.5)
+    with pytest.raises(ValueError, match="equal length"):
+        bench.compounded_totals([0.01], [])
+
+
+def test_evaluate_top1_compounded_like_for_like():
+    dates = [f"2023-01-0{i}" for i in range(1, 5)]
+    bars = {
+        "SPY": [
+            {"date": d, "adj_close": v}
+            for d, v in zip(dates, [100.0, 110.0, 110.0, 121.0], strict=True)
+        ],
+        "TLT": [
+            {"date": d, "adj_close": v}
+            for d, v in zip(dates, [50.0, 50.0, 50.0, 50.0], strict=True)
+        ],
+    }
+    # SPY wins all three earning days; preds also cover the final date so the
+    # endpoint buy-hold span aligns with the earning intervals.
+    preds = {
+        "SPY": {d: 2.0 for d in dates},
+        "TLT": {d: 1.0 for d in dates},
+    }
+    m = bench.evaluate_top1_compounded(preds, bars, dates)
+    assert m["obs_days"] == 3
+    assert m["switch_days"] == 0
+    # arithmetic: +1000 + 0 + 1000 = 2000bps gross, entry cost 4bps
+    assert m["arith_gross_bps"] == pytest.approx(2000.0)
+    assert m["arith_cost_bps"] == pytest.approx(4.0)
+    assert m["arith_net_bps"] == pytest.approx(1996.0)
+    # compounded: (1.1 * 1.0 * 1.1 - 1) gross; entry cost applied day 1
+    assert m["gross_compounded_bps"] == pytest.approx(2100.0)
+    assert m["net_compounded_bps"] == pytest.approx((0.9996 * 1.21 - 1.0) * 10000.0)
+    # buy-hold reported both ways over the same intervals (TLT flat: 0/0)
+    assert m["buy_hold"]["SPY"]["arithmetic_bps"] == pytest.approx(2000.0)
+    assert m["buy_hold"]["SPY"]["compounded_bps"] == pytest.approx(2100.0)
+    assert m["buy_hold"]["TLT"]["arithmetic_bps"] == pytest.approx(0.0)
+    assert m["buy_hold"]["TLT"]["compounded_bps"] == pytest.approx(0.0)
+    # arithmetic fields agree with the historical evaluator on the same inputs
+    legacy = bench.evaluate_top1(preds, bars, dates)
+    assert m["arith_gross_bps"] == pytest.approx(legacy["gross_bps_sum"])
+    assert m["arith_net_bps"] == pytest.approx(legacy["net_bps_sum"])
+
+
 def test_snapshot_hash_mismatch_fails_closed(tmp_path):
     (tmp_path / "bars.json").write_text("{}")
     (tmp_path / "manifest.json").write_text(json.dumps({"bars_sha256": "0" * 64, "counts": {}}))
