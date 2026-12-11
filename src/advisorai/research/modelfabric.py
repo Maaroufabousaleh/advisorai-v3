@@ -1008,6 +1008,68 @@ def run_finbert_evidence(
     return evidence
 
 
+TIMESFM3_REPOSITORY_ID = "google/timesfm-3.0-pytorch"
+TIMESFM3_REVISION = "297aa8f81ab7e152fa70c00de64e2da596d50572"
+TIMESFM3_SAFETENSORS_BYTES = 1_322_898_824
+TIMESFM3_DOWNLOAD_BUDGET_BYTES = 600_000_000
+TIMESFM3_LICENSE = "TimesFM Non-Commercial License v1.0 (research/non-commercial only)"
+TIMESFM3_HF_CACHE_DIR = "models--google--timesfm-3.0-pytorch"
+
+
+def timesfm3_snapshot_dir(hf_cache_root: Path | None = None) -> Path | None:
+    return _cached_snapshot(TIMESFM3_HF_CACHE_DIR, TIMESFM3_REVISION, hf_cache_root)
+
+
+def timesfm3_available(hf_cache_root: Path | None = None) -> bool:
+    """True only with the pinned checkpoint cached and timesfm3 importable."""
+    return timesfm3_snapshot_dir(hf_cache_root) is not None and _package_present("timesfm3")
+
+
+def timesfm3_blocker_evidence(hf_cache_root: Path | None = None) -> dict[str, Any]:
+    """Precise TimesFM3 acquisition blocker record (no download performed).
+
+    Registry metadata (2026-12-11, ``?blobs=true`` at the pinned revision):
+    safetensors 1,322,898,824 B exceeds this slice's 600 MB download budget,
+    and the weights license is non-commercial/research-only (repo governance:
+    ``NON_COMMERCIAL_WEIGHTS``, research challenger only). No forward pass
+    was run; model quality is therefore inconclusive, not rejected on merit.
+    """
+    snapshot_dir = timesfm3_snapshot_dir(hf_cache_root)
+    over_budget = TIMESFM3_SAFETENSORS_BYTES > TIMESFM3_DOWNLOAD_BUDGET_BYTES
+    evidence: dict[str, Any] = {
+        "schema_version": "advisorai.research.i4-timesfm3-blocker.v1",
+        "phase": "I4",
+        "candidate": "timesfm3",
+        "repository_id": TIMESFM3_REPOSITORY_ID,
+        "revision": TIMESFM3_REVISION,
+        "license": TIMESFM3_LICENSE,
+        "safetensors_bytes": TIMESFM3_SAFETENSORS_BYTES,
+        "download_budget_bytes": TIMESFM3_DOWNLOAD_BUDGET_BYTES,
+        "over_budget": over_budget,
+        "download_performed": False,
+        "local_checkpoint_present": snapshot_dir is not None,
+        "timesfm3_package_present": _package_present("timesfm3"),
+        "status": (
+            "WEIGHTS_PRESENT_NO_FORWARD_PASS_RECORDED"
+            if snapshot_dir is not None
+            else "BLOCKED_SIZE_BUDGET"
+        ),
+        "blocker": (
+            "safetensors 1,322,898,824 B exceeds the 600 MB slice download budget; "
+            "weights are non-commercial/research-only licensed. Reopen requires an "
+            "explicit budget decision, license review for the intended use, a "
+            "recorded one-time download, and a forward pass on the Chronos/TTM "
+            "window (cutoff 2847) vs naive MAE 107.83 bps."
+        ),
+        "registry_metadata_date": "2026-12-11",
+        "naive_mae_bps_same_window": "107.83",
+        "promotion": "NONE — no forward pass recorded; no promotion",
+    }
+    canonical = json.dumps(evidence, sort_keys=True, separators=(",", ":"), allow_nan=False)
+    evidence["evidence_hash"] = hashlib.sha256(canonical.encode()).hexdigest()
+    return evidence
+
+
 def quarantined_when_dependency_missing() -> bool:
     """An adapter with no pinned checkpoint/runner refuses, never falls back."""
     adapter = LightGBMForecastAdapter()
@@ -1034,6 +1096,12 @@ __all__ = [
     "REGISTRY_METADATA_DATE",
     "SIZE_BLOCKED_CANDIDATES",
     "SYNTHETIC_HEADLINES",
+    "TIMESFM3_DOWNLOAD_BUDGET_BYTES",
+    "TIMESFM3_HF_CACHE_DIR",
+    "TIMESFM3_LICENSE",
+    "TIMESFM3_REPOSITORY_ID",
+    "TIMESFM3_REVISION",
+    "TIMESFM3_SAFETENSORS_BYTES",
     "TTM_REPOSITORY_ID",
     "TTM_REVISION",
     "WEIGHT_CANDIDATES",
@@ -1051,5 +1119,8 @@ __all__ = [
     "run_ttm_evidence",
     "ttm_available",
     "ttm_snapshot_dir",
+    "timesfm3_available",
+    "timesfm3_blocker_evidence",
+    "timesfm3_snapshot_dir",
     "verify_weight_availability",
 ]

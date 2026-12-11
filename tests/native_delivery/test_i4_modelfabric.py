@@ -39,6 +39,8 @@ from advisorai.research.modelfabric import (
     run_kronos_evidence,
     run_lightgbm_evidence,
     run_ttm_evidence,
+    timesfm3_available,
+    timesfm3_blocker_evidence,
     ttm_available,
     verify_weight_availability,
 )
@@ -330,3 +332,31 @@ def test_chronos_corrupt_weights_quarantine_as_model_unavailable(
     shutil.copy(real_dir / "config.json", snapshot / "config.json")
     with pytest.raises(ModelUnavailable):
         run_chronos_evidence(snapshot_root=frozen_snapshot, hf_cache_root=cache_root)
+
+
+def test_timesfm3_blocked_by_size_and_license_without_download(tmp_path: Path) -> None:
+    # Deterministic against an empty cache: precise blocker, no download.
+    evidence = timesfm3_blocker_evidence(hf_cache_root=tmp_path / "empty-cache")
+    assert evidence["candidate"] == "timesfm3"
+    assert evidence["repository_id"] == "google/timesfm-3.0-pytorch"
+    assert evidence["revision"] == "297aa8f81ab7e152fa70c00de64e2da596d50572"
+    assert evidence["safetensors_bytes"] == 1_322_898_824
+    assert evidence["download_budget_bytes"] == 600_000_000
+    assert evidence["over_budget"] is True
+    assert "Non-Commercial" in evidence["license"]
+    assert evidence["status"] == "BLOCKED_SIZE_BUDGET"
+    assert evidence["download_performed"] is False
+    assert evidence["local_checkpoint_present"] is False
+    assert len(evidence["evidence_hash"]) == 64
+
+
+@pytest.mark.skipif(
+    not timesfm3_available(),
+    reason="TimesFM3 weights/package absent (blocked spike; CI downloads nothing)",
+)
+def test_timesfm3_availability_flips_blocker_status() -> None:
+    # Runs only if the pinned checkpoint is ever explicitly cached with the
+    # timesfm3 package installed; no forward pass is recorded by this slice.
+    evidence = timesfm3_blocker_evidence()
+    assert evidence["local_checkpoint_present"] is True
+    assert evidence["status"] == "WEIGHTS_PRESENT_NO_FORWARD_PASS_RECORDED"
