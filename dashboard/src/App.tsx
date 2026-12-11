@@ -56,6 +56,7 @@ import type {
   ResearchRecordView,
   TraceLinkView,
   SourceHealthView,
+  SessionTraceView,
   Tone,
 } from './types'
 import './styles.css'
@@ -337,6 +338,7 @@ function Overview({ data, onCommand, onNavigate }: { data: DashboardOverview; on
       </section>
       <MissionBoard data={data} onNavigate={onNavigate} />
       <SessionRecoveryPanel data={data} />
+      <SessionTracesPanel />
       <section className="lower-grid">
         <ExposurePanel data={data} onNavigate={onNavigate} />
         <QualityPanel data={data} onNavigate={onNavigate} />
@@ -470,6 +472,50 @@ function PortfolioWorkspace({ data, onNavigate }: { data: DashboardOverview; onN
 }
 
 
+
+function SessionTracesPanel() {
+  const [traces, setTraces] = useState<SessionTraceView[] | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  useEffect(() => {
+    let cancelled = false
+    dashboardApi.sessionTraces()
+      .then((rows) => { if (!cancelled) setTraces(rows) })
+      .catch((fetchError: Error) => { if (!cancelled) setError(fetchError.message) })
+    return () => { cancelled = true }
+  }, [])
+  return (
+    <section className="panel wide-table">
+      <div className="panel-heading">
+        <div><div className="section-kicker"><FileClock size={14} /> SESSION TRACES</div><h2>I9 session trace store</h2></div>
+        <span className="panel-heading-meta">{traces ? traces.length : '—'} TRACES</span>
+      </div>
+      <div className="source-health-note"><span>Real TraceStore projection (ADVISORAI_TRACE_PATH). No synthetic rows: an empty store stays empty.</span></div>
+      {error ? (
+        <div className="source-health-empty" role="status"><span className="signal-dot tone-critical" /><span>Session traces unavailable: {error}</span></div>
+      ) : !traces ? (
+        <div className="source-health-empty" role="status"><span className="signal-dot tone-info" /><span>Loading session traces…</span></div>
+      ) : traces.length === 0 ? (
+        <div className="source-health-empty" role="status"><span className="signal-dot tone-info" /><span>No sessions recorded. Session traces appear here after a supervised session writes to the trace store.</span></div>
+      ) : (
+        <div className="data-table">
+          <div className="data-table-row table-head"><span>SESSION</span><span>EVENT</span><span>CYCLE CUTOFFS</span><span>CHECKPOINT</span><span>OUTCOME</span></div>
+          {traces.map((trace) => {
+            const lastCutoff = trace.cycle_cutoffs[trace.cycle_cutoffs.length - 1]
+            return (
+              <div className="data-table-row" key={trace.trace_id}>
+                <span><strong>{trace.session_id ?? trace.trace_id.slice(0, 8)}</strong><small>{trace.component} · {formatDate(trace.at)} {formatTime(trace.at)} UTC</small></span>
+                <span>{trace.event}</span>
+                <span className="mono">{trace.cycle_cutoffs.length}{lastCutoff ? ` · last ${formatTime(lastCutoff)}` : ''}</span>
+                <span className="mono">{trace.checkpoint_hash ? `${trace.checkpoint_hash.slice(0, 12)}…` : '—'}</span>
+                <span><StatusPill tone={trace.tone} label={trace.outcome ?? trace.severity} /></span>
+              </div>
+            )
+          })}
+        </div>
+      )}
+    </section>
+  )
+}
 function PaperOrdersPanel() {
   const [orders, setOrders] = useState<PaperOrderView[] | null>(null)
   const [fills, setFills] = useState<PaperFillView[]>([])

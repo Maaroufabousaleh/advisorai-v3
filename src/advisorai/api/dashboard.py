@@ -267,6 +267,30 @@ class SessionLifecycleView(BaseModel):
     tone: SystemTone
 
 
+class SessionTraceView(BaseModel):
+    """One I9 session trace projected from the TraceStore (read-only).
+
+    Session fields (session_id, cycle cutoffs, checkpoint hash, outcome)
+    are read from the trace ``fields`` dict when the writer recorded them;
+    absent fields project as None, never synthesized.
+    """
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    trace_id: str = Field(min_length=1)
+    at: datetime
+    component: str = Field(min_length=1)
+    event: str = Field(min_length=1)
+    severity: str = Field(min_length=1)
+    mission_id: str | None = None
+    config_hash: str | None = None
+    session_id: str | None = None
+    cycle_cutoffs: tuple[datetime, ...] = ()
+    checkpoint_hash: str | None = None
+    outcome: str | None = None
+    tone: SystemTone
+
+
 class ResearchActivityView(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
@@ -1197,9 +1221,64 @@ def _project_sessions(mission_events) -> tuple[SessionLifecycleView, ...]:
     return tuple(views[-20:])
 
 
+def _trace_field_str(fields: dict[str, Any], *keys: str) -> str | None:
+    for key in keys:
+        value = fields.get(key)
+        if isinstance(value, str) and value.strip():
+            return value.strip()
+        if value is not None and not isinstance(value, (dict, list)):
+            return str(value)
+    return None
+
+
+def _trace_cutoffs(fields: dict[str, Any]) -> tuple[datetime, ...]:
+    raw: Any = fields.get("cycle_cutoffs", fields.get("cycle_cutoff", fields.get("cutoff")))
+    values = raw if isinstance(raw, list) else (() if raw is None else (raw,))
+    cutoffs: list[datetime] = []
+    for value in values:
+        parsed: datetime | None = None
+        if isinstance(value, datetime):
+            parsed = value
+        elif isinstance(value, str) and value.strip():
+            try:
+                parsed = datetime.fromisoformat(value.strip())
+            except ValueError:
+                parsed = None
+        if parsed is not None:
+            if parsed.tzinfo is None or parsed.utcoffset() is None:
+                parsed = parsed.replace(tzinfo=UTC)
+            cutoffs.append(parsed.astimezone(UTC))
+    return tuple(cutoffs)
+
+
+def _session_trace_view(trace: Any) -> SessionTraceView:
+    fields = trace.fields if isinstance(trace.fields, dict) else {}
+    severity = str(trace.severity)
+    tone = (
+        SystemTone.CRITICAL
+        if severity.lower() in {"error", "critical"}
+        else SystemTone.WARNING
+        if severity.lower() == "warning"
+        else SystemTone.INFO
+    )
+    return SessionTraceView(
+        trace_id=str(trace.trace_id),
+        at=trace.at,
+        component=str(trace.component),
+        event=str(trace.event),
+        severity=severity,
+        mission_id=str(trace.mission_id) if trace.mission_id else None,
+        config_hash=trace.config_hash,
+        session_id=_trace_field_str(fields, "session_id", "session"),
+        cycle_cutoffs=_trace_cutoffs(fields),
+        checkpoint_hash=_trace_field_str(fields, "checkpoint_hash", "checkpoint"),
+        outcome=_trace_field_str(fields, "outcome", "status"),
+        tone=tone,
+    )
+
+
 class DashboardProjection:
     """Mutable projection and command receipt store for one API process."""
-
     _allowed_modes = {"trade_fast", "standard", "deep", "builder", "recovery"}
 
     def __init__(
@@ -1211,6 +1290,8 @@ class DashboardProjection:
         config_store: ConfigBundleStore | None = None,
         source_health_path: Path | None = None,
         research_registry_path: Path | None = None,
+        trace_store: Any | None = None,
+        trace_path: Path | None = None,
     ) -> None:
         self._ledgers = ledgers
         self._runtime = runtime
@@ -1224,6 +1305,10 @@ class DashboardProjection:
             Path(os.environ["ADVISORAI_RESEARCH_REGISTRY_PATH"])
             if os.getenv("ADVISORAI_RESEARCH_REGISTRY_PATH")
             else None
+        )
+        self._configured_trace_store = trace_store
+        self._trace_path = trace_path or (
+            Path(os.environ["ADVISORAI_TRACE_PATH"]) if os.getenv("ADVISORAI_TRACE_PATH") else None
         )
         self._overview = (
             build_ledger_overview(ledgers)
@@ -1432,6 +1517,52 @@ class DashboardProjection:
                 )
             )
         return tuple(views)
+
+    def _resolved_trace_store(self) -> Any | None:
+        if self._configured_trace_store is not None:
+            return self._configured_trace_store
+        if self._trace_path is None or not self._trace_path.exists():
+            return None
+        from advisorai.observability.traces import TraceStore
+
+        return TraceStore(self._trace_path)
+
+    def session_traces(
+        self, session_id: str | None = None, *, limit: int = 100
+    ) -> tuple[SessionTraceView, ...]:
+        """Project I9 session traces from the TraceStore. Read-only.
+
+        Identical in demo and live modes: when no trace store is
+        configured (or the file is absent) this returns (), never
+        synthetic rows.
+        """
+        store = self._resolved_trace_store()
+        if store is None:
+            return ()
+        import sqlite3
+
+        try:
+            traces = store.recent(limit=limit)
+        except (OSError, ValueError, sqlite3.Error):
+            return ()
+        views = tuple(_session_trace_view(trace) for trace in traces)
+        if session_id is not None:
+            views = tuple(view for view in views if view.session_id == session_id)
+        return views
+
+    def session_trace(self, trace_id: str) -> SessionTraceView | None:
+        """Fetch one session trace by exact trace ID, or None."""
+        store = self._resolved_trace_store()
+        if store is None:
+            return None
+        import sqlite3
+
+        try:
+            parsed = uuid.UUID(trace_id)
+            trace = store.get(parsed)
+        except (OSError, ValueError, sqlite3.Error):
+            return None
+        return _session_trace_view(trace) if trace is not None else None
 
     def paper_orders(self) -> tuple[PaperOrderView, ...]:
         """Project paper orders with lifecycle states. Empty when no ledgers."""
@@ -1899,6 +2030,7 @@ def create_dashboard_app(
     config_root = os.getenv("ADVISORAI_CONFIG_BUNDLE_PATH")
     bundle_store = ConfigBundleStore(Path(config_root)) if config_root else None
     research_registry_path = os.getenv("ADVISORAI_RESEARCH_REGISTRY_PATH")
+    trace_path = os.getenv("ADVISORAI_TRACE_PATH")
     store = projection or DashboardProjection(
         ledgers=ledger,
         config_store=bundle_store,
@@ -1908,6 +2040,7 @@ def create_dashboard_app(
             else None
         ),
         research_registry_path=Path(research_registry_path) if research_registry_path else None,
+        trace_path=Path(trace_path) if trace_path else None,
     )
     login_limiter = LoginRateLimiter()
     password_hash = configured_password_hash()
@@ -2127,6 +2260,25 @@ def create_dashboard_app(
     async def source_health(_: Principal = Depends(principal_for)) -> tuple[SourceHealthView, ...]:  # noqa: B008
         return store.source_health()
 
+    @app.get("/api/v1/dashboard/session-traces", response_model=tuple[SessionTraceView, ...])
+    async def session_traces(
+        _: Principal = Depends(principal_for),  # noqa: B008
+        session_id: str | None = None,
+    ) -> tuple[SessionTraceView, ...]:
+        return store.session_traces(session_id)
+
+    @app.get("/api/v1/dashboard/session-traces/{trace_id}", response_model=SessionTraceView)
+    async def session_trace(
+        trace_id: str,
+        _: Principal = Depends(principal_for),  # noqa: B008
+    ) -> SessionTraceView:
+        view = store.session_trace(trace_id)
+        if view is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND, detail="session trace not found"
+            )
+        return view
+
     @app.get("/api/v1/research/records", response_model=tuple[ResearchRecordView, ...])
     async def research_records(
         _: Principal = Depends(principal_for),  # noqa: B008
@@ -2178,6 +2330,7 @@ __all__ = [
     "DashboardStatus",
     "LiveReadinessView",
     "SourceHealthView",
+    "SessionTraceView",
     "build_demo_overview",
     "build_ledger_overview",
     "create_dashboard_app",

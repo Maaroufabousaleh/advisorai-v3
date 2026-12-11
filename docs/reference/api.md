@@ -16,6 +16,8 @@ The optional FastAPI application is a narrow projection and control API for the 
 | `GET` | `/api/v1/dashboard/audit` | Protected when auth is enabled | Return audit projection |
 | `GET` | `/api/v1/dashboard/paper-cycles` | Protected when auth is enabled | Return recorded paper runtime cycles |
 | `GET` | `/api/v1/dashboard/source-health` | Protected when auth is enabled | Return sanitized source-health projection |
+| `GET` | `/api/v1/dashboard/session-traces` | Protected when auth is enabled | Return I9 session traces from the TraceStore (`ADVISORAI_TRACE_PATH`); empty list when no store/sessions are recorded |
+| `GET` | `/api/v1/dashboard/session-traces/{trace_id}` | Protected when auth is enabled | Return one session trace by ID, or 404 |
 | `POST` | `/api/v1/control/command` | Session + CSRF; step-up for sensitive commands | Record and execute a bounded operator command |
 
 The source of truth for route definitions is [`src/advisorai/api/dashboard.py`](../../src/advisorai/api/dashboard.py). This is not a general trading API: there is no live activation endpoint, arbitrary order endpoint, or raw provider proxy.
@@ -73,3 +75,5 @@ The exact CSRF value in local development is held by the UI session; the example
 ## Projection sources
 
 Without `ADVISORAI_DASHBOARD_LEDGER_PATH`, the API can use the explicitly synthetic overview fixture. With a configured ledger path, the projection reads the local event authority and optional configuration/source-health projection paths. Either way, clients must inspect the `synthetic` field before treating values as authoritative.
+
+Session traces are the exception to the synthetic-fixture rule: `GET /api/v1/dashboard/session-traces` reads only the TraceStore at `ADVISORAI_TRACE_PATH` (or an injected store) and returns `[]` when it is absent or empty, in both demo and ledger-backed modes. The dashboard panel therefore shows an explicit no-sessions-recorded state instead of demo rows. Known trace `fields` (`session_id`, `cycle_cutoffs`/`cutoff`, `checkpoint_hash`, `outcome`) are projected onto `SessionTraceView`; absent fields stay null/empty.

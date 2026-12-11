@@ -11,6 +11,7 @@ import type {
   StrategyComparisonView,
   TraceLinkView,
   SourceHealthView,
+  SessionTraceView,
 } from './types'
 
 const apiBase = (import.meta.env.VITE_API_BASE as string | undefined) ?? ''
@@ -40,6 +41,10 @@ export const dashboardApi = {
   status: () => request<AuthStatus>('/api/v1/auth/status'),
   overview: () => request<DashboardOverview>('/api/v1/dashboard/overview'),
   sourceHealth: () => request<SourceHealthView[]>('/api/v1/dashboard/source-health'),
+  sessionTraces: (sessionId?: string) =>
+    request<SessionTraceView[]>(sessionId ? `/api/v1/dashboard/session-traces?session_id=${encodeURIComponent(sessionId)}` : '/api/v1/dashboard/session-traces'),
+  sessionTrace: (traceId: string) =>
+    request<SessionTraceView>(`/api/v1/dashboard/session-traces/${encodeURIComponent(traceId)}`),
   paperOrders: () =>
     request<PaperOrderView[]>('/api/v1/paper/orders'),
   paperFills: (orderId?: string) =>

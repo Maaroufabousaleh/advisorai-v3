@@ -129,6 +129,26 @@ class TraceStore:
             )
         return trace
 
+    @staticmethod
+    def _from_row(row: tuple) -> StructuredTrace:
+        return StructuredTrace(
+            trace_id=UUID(row[0]),
+            at=datetime.fromisoformat(row[1]),
+            component=row[2],
+            event=row[3],
+            severity=row[4],
+            mission_id=UUID(row[5]) if row[5] else None,
+            config_hash=row[6],
+            fields=json.loads(row[7]),
+        )
+
+    def get(self, trace_id: UUID) -> StructuredTrace | None:
+        with self._connect() as connection:
+            row = connection.execute(
+                "SELECT * FROM structured_traces WHERE trace_id = ?", (str(trace_id),)
+            ).fetchone()
+        return self._from_row(row) if row is not None else None
+
     def recent(
         self, *, limit: int = 100, component: str | None = None
     ) -> tuple[StructuredTrace, ...]:
@@ -142,16 +162,4 @@ class TraceStore:
         query += " ORDER BY at DESC LIMIT ?"
         with self._connect() as connection:
             rows = connection.execute(query, (*parameters, limit)).fetchall()
-        return tuple(
-            StructuredTrace(
-                trace_id=UUID(row[0]),
-                at=datetime.fromisoformat(row[1]),
-                component=row[2],
-                event=row[3],
-                severity=row[4],
-                mission_id=UUID(row[5]) if row[5] else None,
-                config_hash=row[6],
-                fields=json.loads(row[7]),
-            )
-            for row in rows
-        )
+        return tuple(self._from_row(row) for row in rows)
