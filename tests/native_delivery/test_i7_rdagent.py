@@ -5,6 +5,7 @@ pandas<3 for QlibFactorRunner/pandarallel — see
 scripts/run_i7_rdagent_spike.py). Without it they skip cleanly; no LLM
 credential is ever required or accepted by these tests.
 """
+
 from __future__ import annotations
 
 import importlib.util
@@ -29,13 +30,18 @@ def _has_rdagent() -> bool:
 def _has_runner() -> bool:
     try:
         import rdagent.scenarios.qlib.developer.factor_runner  # noqa: F401
+
         return True
     except Exception:
         return False
 
 
-needs_rdagent = pytest.mark.skipif(not _has_rdagent(), reason="rdagent not installed (isolated spike venv only)")
-needs_runner = pytest.mark.skipif(not _has_runner(), reason="QlibFactorRunner import needs pandas<3/pandarallel")
+needs_rdagent = pytest.mark.skipif(
+    not _has_rdagent(), reason="rdagent not installed (isolated spike venv only)"
+)
+needs_runner = pytest.mark.skipif(
+    not _has_runner(), reason="QlibFactorRunner import needs pandas<3/pandarallel"
+)
 
 
 def test_fixture_deterministic_and_labeled():
@@ -86,7 +92,13 @@ def test_evaluate_factor_rank_ic_sign():
 
 @needs_rdagent
 def test_llm_probe_is_settings_only_and_blocked_without_key(monkeypatch):
-    for var in ("OPENAI_API_KEY", "CHAT_MODEL", "EMBEDDING_MODEL", "DEEPSEEK_API_KEY", "AZURE_API_KEY"):
+    for var in (
+        "OPENAI_API_KEY",
+        "CHAT_MODEL",
+        "EMBEDDING_MODEL",
+        "DEEPSEEK_API_KEY",
+        "AZURE_API_KEY",
+    ):
         monkeypatch.delenv(var, raising=False)
     probe = spike.llm_blocker_probe()
     assert probe["rdagent_importable"] is True
@@ -96,7 +108,10 @@ def test_llm_probe_is_settings_only_and_blocked_without_key(monkeypatch):
 
 @needs_rdagent
 def test_rdagent_evaluators_accept_good_reject_inf():
-    from rdagent.components.coder.factor_coder.eva_utils import FactorInfEvaluator, FactorSingleColumnEvaluator
+    from rdagent.components.coder.factor_coder.eva_utils import (
+        FactorInfEvaluator,
+        FactorSingleColumnEvaluator,
+    )
 
     idx = pd.MultiIndex.from_product(
         [pd.date_range("2020-01-02", periods=5, freq="B"), ["A", "B"]],
@@ -105,12 +120,17 @@ def test_rdagent_evaluators_accept_good_reject_inf():
     good = pd.DataFrame({"f": np.linspace(0, 1, 10)}, index=idx)
     bad = good.copy()
     bad.iloc[0, 0] = np.inf
-    _, ok = FactorInfEvaluator().evaluate(implementation=spike._WS(good), gt_implementation=spike._WS(good))
+    _, ok = FactorInfEvaluator().evaluate(
+        implementation=spike._WS(good), gt_implementation=spike._WS(good)
+    )
     assert ok is True
-    _, ok_bad = FactorInfEvaluator().evaluate(implementation=spike._WS(bad), gt_implementation=spike._WS(good))
+    _, ok_bad = FactorInfEvaluator().evaluate(
+        implementation=spike._WS(bad), gt_implementation=spike._WS(good)
+    )
     assert ok_bad is False
     _, ok_single = FactorSingleColumnEvaluator().evaluate(
-        implementation=spike._WS(good), gt_implementation=spike._WS(good))
+        implementation=spike._WS(good), gt_implementation=spike._WS(good)
+    )
     assert ok_single is True
 
 
@@ -126,7 +146,9 @@ def test_rdagent_dedup_drops_exact_duplicate():
     sota = pd.DataFrame({"s": rng.normal(size=90)}, index=idx)
     dup = pd.DataFrame({"d": sota["s"].values * 2.0}, index=idx)
     novel = pd.DataFrame({"n": rng.normal(size=90)}, index=idx)
-    out = object.__new__(QlibFactorRunner).deduplicate_new_factors(sota, pd.concat([dup, novel], axis=1))
+    out = object.__new__(QlibFactorRunner).deduplicate_new_factors(
+        sota, pd.concat([dup, novel], axis=1)
+    )
     assert "n" in out.columns
     assert "d" not in out.columns
 
@@ -136,7 +158,9 @@ def test_rdagent_slice_matches_manual_on_small_fixture():
     close, nxt, _ = spike.make_fixture()
     cands = spike.candidate_factors(close)
     rd = spike.run_rdagent_slice(cands, nxt)
-    manual_best_step = spike.evaluate_factor(cands[rd["best"]], nxt, spike.STEP_START, spike.NDAYS - 1)
+    manual_best_step = spike.evaluate_factor(
+        cands[rd["best"]], nxt, spike.STEP_START, spike.NDAYS - 1
+    )
     assert rd["best"] == "px_dev_ma20"  # preregistered candidate set, frozen seed
     assert rd["step"]["compounded_net"] == pytest.approx(manual_best_step["compounded_net"])
     assert rd["evaluator_rejected"] == []
