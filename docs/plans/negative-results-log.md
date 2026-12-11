@@ -63,24 +63,6 @@ window run. Chronos-2-small 107.43 vs 107.83 bps (n=1 window) → INCONCLUSIVE,
 not a pass. Scope: synthetic single-window evidence; no promotion claimed
 by the source PR and none granted here.
 
-<<<<<<< HEAD
-## NR-2026-12-10-03 — No-key free sources carry no delisted daily bars (2026-12-10)
-
-REJECTED FOR PROMOTION as a survivorship mitigation: building delisted coverage
-into the I7 universe v1 from legally accessible no-key sources. Evidence
-(`docs/evidence/qlib-universe-source-evaluation-2026-12-10.md`): Yahoo chart
-HTTP 404 for all 17 attempted delisted tickers (acquired and failed names alike);
-Nasdaq API `Symbol not exists` for TWTR/ATVI; Stooq per-ticker CSVs behind a
-JavaScript proof-of-work gate that still answered `Access denied` after solving
-and in a real Chromium session (quote search: TWTR.US does not exist), with its
-603 MB bulk US file behind a captcha and redistribution barred by its terms.
-Result: universe v1 is 105 present-day tickers with **0 delisted** — HIGH residual
-survivorship bias, not PIT membership. This rejects the *data route*, not Qlib
-as a framework and not any strategy (no model was fitted on this universe).
-Reopen trigger: licensed PIT constituents + delisted bars (paid procurement
-decision), or explicit Stooq bulk consent — never gate circumvention.
-SEC EDGAR identity metadata remains adopted (CIKs resolved 15/17 delisted names).
-=======
 ## NR-2026-12-10-03 — I7 Qlib 2-asset daily top-1 strategy (audit 2026-12-10)
 
 Source: PR #242 spike (`scripts/run_i7_qlib_benchmark.py`), audited in
@@ -106,4 +88,20 @@ universe (dozens of names), preregistered compounded accounting with
 next-open-or-later execution and horizon-purged walk-forward splits,
 and a fresh forward (post-2025) holdout under a new preregistration.
 The viewed 2023–2025 window cannot reopen this candidate.
->>>>>>> origin/main
+
+## NR-2026-12-10-04 — No-key free sources carry no delisted daily bars (2026-12-10)
+
+REJECTED FOR PROMOTION as a survivorship mitigation: building delisted coverage
+into the I7 universe v1 from legally accessible no-key sources. Evidence
+(`docs/evidence/qlib-universe-source-evaluation-2026-12-10.md`): Yahoo chart
+HTTP 404 for all 17 attempted delisted tickers (acquired and failed names alike);
+Nasdaq API `Symbol not exists` for TWTR/ATVI; Stooq per-ticker CSVs behind a
+JavaScript proof-of-work gate that still answered `Access denied` after solving
+and in a real Chromium session (quote search: TWTR.US does not exist), with its
+603 MB bulk US file behind a captcha and redistribution barred by its terms.
+Result: universe v1 is 105 present-day tickers with **0 delisted** — HIGH residual
+survivorship bias, not PIT membership. This rejects the *data route*, not Qlib
+as a framework and not any strategy (no model was fitted on this universe).
+Reopen trigger: licensed PIT constituents + delisted bars (paid procurement
+decision), or explicit Stooq bulk consent — never gate circumvention.
+SEC EDGAR identity metadata remains adopted (CIKs resolved 15/17 delisted names).
