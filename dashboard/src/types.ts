@@ -133,6 +133,21 @@ export interface SessionLifecycleView {
   tone: Tone
 }
 
+export interface SessionTraceView {
+  trace_id: string
+  at: string
+  component: string
+  event: string
+  severity: string
+  mission_id: string | null
+  config_hash: string | null
+  session_id: string | null
+  cycle_cutoffs: string[]
+  checkpoint_hash: string | null
+  outcome: string | null
+  tone: Tone
+}
+
 export interface ResearchActivityView {
   decisions_recorded: number
   outcomes_recorded: number

@@ -26,6 +26,7 @@ The bootstrap script prints an Argon2id password hash and a TOTP secret. Put the
 | Surface | Current purpose |
 | --- | --- |
 | Overview | Paper/testnet state, synthetic/live-projection label, metrics, risk summary, mission summary, data quality, service health, audit preview, and Phase 10 sealed status |
+| Overview (session traces) | I9 session traces read from the real TraceStore (`ADVISORAI_TRACE_PATH`): session id, cycle cutoffs, checkpoint hash, outcome. Empty store shows "No sessions recorded" — never synthetic rows |
 | Missions | Evidence-council results, source/factor gate context, confidence, expiry, dissent, and links to the audit view |
 | Portfolio | Position register at the authoritative mark and the explicit target-to-order RiskKernel boundary |
 | Risk & limits | Deterministic hard-limit utilization, stale-data behavior, independent kill switch, and an emergency paper halt action |
