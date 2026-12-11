@@ -1,0 +1,141 @@
+{
+  "probe_date": "2026-12-11",
+  "probe_host": "WSL2 linux x86_64, egress as-is",
+  "question": "Framework (does OpenBB V5 integrate and do useful work?) vs use-case (incremental value over direct AdvisorAI paths today?)",
+  "environment": {
+    "interpreter": "/usr/bin/python3.12 (system 3.12.3) via uv venv at /tmp/openbb-probe-venv (outside repo, deleted after probe)",
+    "packages": {
+      "openbb-core[pandas]": "2.0.1",
+      "openbb-sec": "2.0.0",
+      "openbb-fred": "2.0.0",
+      "openbb-cboe": "2.0.0",
+      "openbb-ecb": "2.0.0"
+    },
+    "licenses": "all Apache-2.0 (PyPI metadata for each pinned release)",
+    "venv_size": "231 MB immediately after install (257 MB after first-import extension build and caches); 102 distributions for the 5-package minimal set",
+    "full_bundle_cost": "openbb==5.0.0 metapackage would add 115 further distributions (cli, charting/pywry, mcp-server, platform-api, news, ...) per uv dry-run; not installed",
+    "top_level_bundle_installed": false,
+    "credentials": "none: no FRED_API_KEY or OPENBB_* env present; only the SEC-declared User-Agent string used on the direct path",
+    "first_import": "prints 'Extensions to add... Building...'; ~4.7 s cold import while the extension registry cache is built"
+  },
+  "openbb_probes": {
+    "sec_company_filings_AAPL_form_type_10K_limit3": {
+      "ok": true,
+      "latency_s": 0.24,
+      "provider": "sec",
+      "rows": [
+        {"accession_number": "0000320193-26-000026", "report_type": "10-K", "filing_date": "2026-11-03", "accepted_date": "2026-11-03T13:05:15.000Z", "report_date": "2026-09-26"},
+        {"accession_number": "0000320193-25-000079", "report_type": "10-K", "filing_date": "2025-10-31", "accepted_date": "2025-10-31T10:01:26.000Z", "report_date": "2025-09-27"},
+        {"accession_number": "0000320193-24-000123", "report_type": "10-K", "filing_date": "2024-11-01", "accepted_date": "2024-11-01T10:01:36.000Z", "report_date": "2024-09-28"}
+      ],
+      "fields": ["filing_date", "report_type", "report_url", "report_date", "act", "items", "primary_doc_description", "primary_doc", "accession_number", "file_number", "film_number", "is_inline_xbrl", "is_xbrl", "size", "complete_submission_url", "filing_detail_url", "accepted_date"]
+    },
+    "sec_company_filings_wrong_kwarg": {
+      "call": "obb.sec.company_filings(symbol='AAPL', form='10-K', limit=3)",
+      "ok": true,
+      "latency_s": 0.88,
+      "note": "unknown kwarg 'form' silently ignored (correct param is form_type); result was unfiltered and its first row was a FORM 4 (accession 0001140361-26-047716, filing_date 2026-12-10), not a 10-K. Fail-open ergonomics."
+    },
+    "sec_company_overview_AAPL": {
+      "ok": true,
+      "latency_s": 2.47,
+      "provider": "sec",
+      "note": "returns extracted 10-K text (starts 'Item 1. Business / Company Background ... iPhone ...') as a single content field; no filing accession or as-of timestamp in the captured row"
+    },
+    "fred_series_DGS10": {
+      "ok": false,
+      "latency_s": 0.0,
+      "error_type": "OpenBBError",
+      "error": "Missing credential 'fred_api_key'. Check https://fred.stlouisfed.org to get it.",
+      "note": "pre-flight failure; openbb-fred declares credentials=['api_key']"
+    },
+    "cboe_equity_historical_SPY": {
+      "ok": false,
+      "latency_s": 1.31,
+      "error_type": "OpenBBError",
+      "error": "ContentTypeError -> 403, unexpected mimetype text/html, url=https://cdn-api.cboe.com/api/global/delayed_quotes/charts/historical/SPY.json"
+    },
+    "cboe_options_chains_SPY": {
+      "ok": false,
+      "latency_s": 7.12,
+      "error_type": "OpenBBError",
+      "error": "ContentTypeError -> 403, unexpected mimetype text/html, url=https://cdn-api.cboe.com/api/global/delayed_quotes/options/SPY.json"
+    },
+    "ecb_key_interest_rates": {
+      "ok": true,
+      "latency_s": 1.45,
+      "provider": "ecb",
+      "n_rows": 10207,
+      "latest_rows": [
+        {"date": "2026-12-09", "deposit_facility": 2.5, "main_refinancing": 2.65, "marginal_lending": 2.9},
+        {"date": "2026-12-10", "deposit_facility": 2.5, "main_refinancing": 2.65, "marginal_lending": 2.9},
+        {"date": "2026-12-11", "deposit_facility": 2.5, "main_refinancing": 2.65, "marginal_lending": 2.9}
+      ]
+    }
+  },
+  "direct_probes": {
+    "sec_direct_advisorai": {
+      "path": "src/advisorai/collectors/sec_edgar_pit.py fetch_submissions + normalize_submissions (AAPL CIK 0000320193, forms 10-K/10-Q, limit 12)",
+      "ok": true,
+      "latency_s": 8.59,
+      "raw_bytes": 163847,
+      "source_url": "https://data.sec.gov/submissions/CIK0000320193.json",
+      "accessions": ["0000320193-24-000006", "0000320193-24-000069", "0000320193-24-000081", "0000320193-24-000123", "0000320193-25-000008", "0000320193-25-000057", "0000320193-25-000073", "0000320193-25-000079", "0000320193-26-000006", "0000320193-26-000013", "0000320193-26-000020", "0000320193-26-000026"]
+    },
+    "fred_direct_keyless_csv": {
+      "path": "https://fred.stlouisfed.org/graph/fredgraph.csv?id=DGS10&cosd=2026-11-02&coed=2026-12-10",
+      "ok": false,
+      "latency_s": 120.16,
+      "error": "TimeoutError: read timed out (host stalls from probe egress; curl TLS also stalls)"
+    },
+    "fred_direct_api_host_no_key": {
+      "path": "https://api.stlouisfed.org/fred/series/observations?series_id=DGS10 (no api_key param)",
+      "ok": false,
+      "latency_s": 0.22,
+      "error": "{\"error_code\":400,\"error_message\":\"Bad Request. Variable api_key is not set.\"}",
+      "note": "api host itself reachable in 0.2 s; only the credential is missing"
+    },
+    "cboe_direct_cdn_api": {
+      "path": "https://cdn-api.cboe.com/api/global/delayed_quotes/charts/historical/SPY.json (exact URL OpenBB used)",
+      "ok": false,
+      "latency_s": 0.1,
+      "error": "HTTP Error 403: Forbidden"
+    },
+    "cboe_direct_cdn": {
+      "path": "https://cdn.cboe.com/api/global/delayed_quotes/charts/historical/SPY.json",
+      "ok": false,
+      "latency_s": 0.18,
+      "error": "HTTP Error 403: Forbidden"
+    },
+    "ecb_direct_sdmx": {
+      "path": "https://data-api.ecb.europa.eu/service/data/FM/B.U2.EUR.4F.KR.DFR.LEV?format=jsondata&startPeriod=2026-12-01&endPeriod=2026-12-10 (hand-built key)",
+      "ok": true,
+      "latency_s": 1.9,
+      "http": 200,
+      "bytes": 0,
+      "note": "empty body for the hand-built window/key; recorded as an inconclusive hand-query, not as upstream absence. OpenBB's fetcher uses the same SDMX service via fetch_sdmx_data."
+    }
+  },
+  "head_to_head_sec": {
+    "fields_compared": ["accession_number", "form/report_type", "accepted_date vs first_available_at", "report_date"],
+    "accession_sets_equal": true,
+    "accepted_timestamps_equal": true,
+    "examples": [
+      {"accession_number": "0000320193-26-000026", "openbb_accepted_date": "2026-11-03T13:05:15.000Z", "direct_first_available_at": "2026-11-03T13:05:15+00:00", "report_date": "2026-09-26"},
+      {"accession_number": "0000320193-24-000006", "openbb_accepted_date": "2024-02-01T23:03:38.000Z", "direct_first_available_at": "2024-02-01T23:03:38+00:00", "report_date": "2023-12-30"}
+    ],
+    "latency_note": "not apples-to-apples: direct fetches the full 164 KB submissions document and normalizes locally (8.6 s); OpenBB queries a targeted filings endpoint and caches (0.24-0.88 s). Values, not workloads, were compared.",
+    "provenance_differences": [
+      "direct: caller-declared User-Agent required, fail-closed without it; retrieval time and raw hash recorded in manifest (see i5-sec-edgar-aapl-manifest.json)",
+      "openbb-sec 2.0.0 ships SEC_HEADERS with placeholder User-Agent 'my real company name definitelynot@fakecompany.com' and Host www.sec.gov (openbb_sec/utils/definitions.py) — unattributed fair-access identity that a port would have to override",
+      "openbb result rows carry provider='sec' and a uuid7 id, but no retrieved_at, source URL of the query, or content hash; an AdvisorAI port must stamp its own provenance",
+      "openbb accepts unknown kwargs silently (form= ignored, form_type= is correct); AdvisorAI collectors fail closed"
+    ]
+  },
+  "licence_trap": "openbb-yfinance 2.1.0 (not installed) is AGPL-3.0-only per PyPI metadata, unlike the Apache-2.0 packages probed. Never install it into this repo.",
+  "verdicts": {
+    "framework": "INTEGRATES with caveats: per-provider Apache-2.0 packages install cleanly (231 MB minimal venv), typed results carry provider attribution, keyless routes (SEC, ECB) genuinely work end-to-end. Caveats: fake placeholder SEC User-Agent, silent unknown-kwarg acceptance, no retrieval provenance on rows, first-import registry build, large footprint vs the two stdlib collectors it would duplicate.",
+    "use_case": "DEFER as a runtime dependency. For today's admitted gaps direct paths are equal (SEC values identical) or better (declared UA, acceptance-join PIT, hash-pinned manifests, vintage-kept ALFRED parsing, zero install). The prior FRED conclusion is confirmed empirically (OpenBB fred hard-blocks without fred_api_key; same publisher, no independence gained). OpenBB's plausible incremental value — options chains, one-API breadth, company_overview text extraction — is either unproven from this egress (Cboe 403 on both paths) or not an admitted need today.",
+    "prior_rejection_was": "use-case only: src/advisorai/research/openbb_gap.py evaluated the FRED gap on paper (no install, no network) and correctly rejected OpenBB for that gap. It never tested the framework; SEC/ECB keyless routes were untested until this probe."
+  }
+}
