@@ -706,10 +706,8 @@ class PaperOwnerApplication:
         """Record one opt-in trace row for a checkpointed cycle, if enabled."""
         if self.trace_store is None or self._owner_session_id is None:
             return
-        self._trace_cycle_cutoffs.append(cutoff)
-        self._last_checkpoint_hash = checkpoint_hash
-        self._write_trace(
-            StructuredTrace(
+        try:
+            trace = StructuredTrace(
                 at=cutoff,
                 component="owner-session",
                 event="session_checkpoint",
@@ -721,29 +719,41 @@ class PaperOwnerApplication:
                     "outcome": "checkpoint",
                 },
             )
-        )
+            self._trace_cycle_cutoffs.append(cutoff)
+            self._last_checkpoint_hash = checkpoint_hash
+            self._write_trace(trace)
+        except Exception:
+            return
 
     def _emit_end_trace(self, end: SessionEndRecord) -> None:
         """Record the opt-in end-of-session trace row, if a sink is attached."""
         if self.trace_store is None:
             return
-        checkpoint_hash = self._latest_checkpoint_hash(end.session_id) or self._last_checkpoint_hash
-        fields: dict[str, object] = {
-            "session_id": str(end.session_id),
-            "cycle_cutoffs": [cutoff.isoformat() for cutoff in self._trace_cycle_cutoffs],
-            "outcome": end.outcome.value,
-        }
-        if checkpoint_hash:
-            fields["checkpoint_hash"] = checkpoint_hash
-        self._write_trace(
-            StructuredTrace(
-                at=end.ended_at,
-                component="owner-session",
-                event="session_ended",
-                severity="info" if end.outcome is SessionOutcome.CLEAN else "error",
-                fields=fields,
+        try:
+            try:
+                checkpoint_hash = (
+                    self._latest_checkpoint_hash(end.session_id) or self._last_checkpoint_hash
+                )
+            except Exception:
+                checkpoint_hash = self._last_checkpoint_hash
+            fields: dict[str, object] = {
+                "session_id": str(end.session_id),
+                "cycle_cutoffs": [cutoff.isoformat() for cutoff in self._trace_cycle_cutoffs],
+                "outcome": end.outcome.value,
+            }
+            if checkpoint_hash:
+                fields["checkpoint_hash"] = checkpoint_hash
+            self._write_trace(
+                StructuredTrace(
+                    at=end.ended_at,
+                    component="owner-session",
+                    event="session_ended",
+                    severity="info" if end.outcome is SessionOutcome.CLEAN else "error",
+                    fields=fields,
+                )
             )
-        )
+        except Exception:
+            return
 
     def _write_trace(self, trace: StructuredTrace) -> None:
         # The sink is observability-only and the ledger stays authoritative,
