@@ -102,6 +102,8 @@ class GatewayCallRecord(BaseModel):
     expected_cost_usd: float | None = Field(default=None, ge=0)
     cost_difference_usd: float | None = None
     provider_request_id: str | None = None
+    finish_reason: str | None = None
+    reasoning_tokens: int | None = Field(default=None, ge=0)
     error_class: str | None = None
     recorded_at: datetime
     prompt_hash: str | None = None
@@ -195,6 +197,7 @@ class GatewayCallRecord(BaseModel):
         "requested_endpoint_selector",
         "observed_provider_name",
         "top_level_response_model",
+        "finish_reason",
         "resolved_model",
         "resolved_endpoint_model",
         "endpoint_selector_proof",
@@ -293,6 +296,8 @@ class GatewayRecorder:
             output_tokens=response.output_tokens if response is not None else 0,
             estimated_cost_usd=response.estimated_cost_usd if response is not None else 0,
             provider_request_id=response.provider_request_id if response is not None else None,
+            finish_reason=response.finish_reason if response is not None else None,
+            reasoning_tokens=response.reasoning_tokens if response is not None else None,
             error_class=(attempt.error.split(":", 1)[0] if attempt.error else None),
             prompt_hash=request.prompt_hash(),
             evidence_hash=request.evidence_hash(),
