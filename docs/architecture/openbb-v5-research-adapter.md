@@ -51,3 +51,16 @@ validation pipeline remains responsible for acceptance and durable truth.
    are reviewed.
 
 No OpenBB package was activated or installed as part of this change.
+
+## Addendum (2026-12-11): live probe supersedes the no-install note above
+
+The sentence above is preserved as the historical record. A later isolated
+probe (outside the repo venv, no keys or paid calls) exercised the real
+providers; see the [re-evaluation memo](../plans/openbb-reevaluation-2026-12-11.md)
+and [probe evidence](../evidence/openbb-probe-2026-12-11.json). Separated
+verdicts: the framework integrates (keyless SEC/ECB routes work; SEC values
+identical to the direct collector), but the use-case stays deferred (FRED
+route is credentialed, Cboe was unreachable from the probe egress, and the
+direct paths already meet the admitted needs with stronger provenance).
+Reopen triggers and the bounded budget are in the memo; the guardrails above
+continue to apply to any future port.
