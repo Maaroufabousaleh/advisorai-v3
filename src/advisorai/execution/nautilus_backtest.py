@@ -99,8 +99,10 @@ class NativeBacktestResult:
     fills: tuple[NativeFill, ...]
     account_summary: Mapping[str, str]
     final_cash_usdt: Decimal | None
-    final_btc: Decimal | None
+    final_btc: Decimal | None  # base-asset balance (BTC for BTCUSDT); see final_base_asset
     run_id: str
+    symbol: str = "BTCUSDT"
+    final_base_asset: Decimal | None = None
 
     def expected_cash(self, starting_cash: Decimal) -> Decimal:
         return expected_cash_after_fills(starting_cash, self.fills)
@@ -140,6 +142,7 @@ def run_nautilus_backtest(
     starting_cash_usdt: Decimal = Decimal("100000"),
     fee_rate: Decimal = Decimal("0.001"),
     trader_id: str = "ADVISORAI-001",
+    symbol: str = "BTCUSDT",
 ) -> NativeBacktestResult:
     """Run one real upstream ``BacktestEngine`` backtest over ``bars``.
 
@@ -192,7 +195,10 @@ def run_nautilus_backtest(
             )
         by_trigger.setdefault(planned.trigger_bar_index, []).append(planned)
 
-    iid = InstrumentId.from_str(INSTRUMENT_ID)
+    if not symbol.endswith("USDT") or len(symbol) <= 4:
+        raise ValueError(f"symbol must be a USDT pair like BTCUSDT/ETHUSDT, got {symbol!r}")
+    base_asset = symbol[:-4]
+    iid = InstrumentId.from_str(f"{symbol}.{VENUE_NAME}")
     bar_type = BarType(
         iid,
         BarSpecification(1, BarAggregation.DAY, PriceType.LAST),
@@ -200,8 +206,8 @@ def run_nautilus_backtest(
     )
     instrument = CurrencyPair(
         instrument_id=iid,
-        raw_symbol=Symbol("BTCUSDT"),
-        base_currency=Currency.from_str("BTC"),
+        raw_symbol=Symbol(symbol),
+        base_currency=Currency.from_str(base_asset),
         quote_currency=Currency.from_str("USDT"),
         price_precision=2,
         size_precision=8,
@@ -311,8 +317,10 @@ def run_nautilus_backtest(
         fills=tuple(fills),
         account_summary=summary,
         final_cash_usdt=_balance("USDT"),
-        final_btc=_balance("BTC"),
+        final_btc=_balance(base_asset),
         run_id=str(result.run_id),
+        symbol=symbol,
+        final_base_asset=_balance(base_asset),
     )
 
 
