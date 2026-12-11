@@ -82,4 +82,45 @@ credential isolation, production-tree isolation, and a real Hermes capability
 task as `not_attested`; the sandbox remains quarantined until the earlier phase
 gates and the remaining admission evidence are complete.
 
+## Native harness host sandbox (bubblewrap)
+
+`HermesIsolationRunner` (the AdvisorAI native harness, not the upstream
+Hermes Agent above) has an opt-in bubblewrap backend:
+`HermesSandboxPolicy(require_host_sandbox=True)` or
+`HermesIsolationRunner(policy, use_host_sandbox=True)`. Bubblewrap is
+auto-detected with `shutil.which("bwrap")`; when the host backend is
+required but bubblewrap is missing, the run fails closed
+(`host_sandbox_unavailable:bwrap_not_found`) instead of silently falling
+back to the in-process Python guards. The child runs with all namespaces
+unshared (no network), all capabilities dropped, `--die-with-parent`, a
+dedicated tmpfs mounts (`/hermes-tmp` as `TMPDIR`, `/hermes-home` as `HOME`;
+never tmpfs on `/tmp` or `/home`, which can shadow binds beneath them),
+`--clearenv` with only `HOME`, `TMPDIR`, `PATH`,
+and a resolved `PYTHONPATH`, read-only binds limited to system libraries,
+the interpreter prefix, and the repository/source roots, and a writable
+bind of a per-run sandbox directory. The Python-level network,
+filesystem, and process guards plus the credential environment scrub
+still run inside the child as defense-in-depth; policies with a network
+allowlist are rejected under the host backend rather than sharing the
+network namespace. Host-backend tasks must be importable module-level
+callables (a fresh interpreter cannot inherit closures); pickleable
+scalar/container module globals are snapshotted from the parent so the
+established fork-global pattern (builder packet path, denial probes)
+keeps working.
+
+Evidence (2026-12-11, `tests/native_delivery/test_i6_hermes.py`): the
+ctypes `libc.open` write probe that bypasses the Python guards in-process
+is denied by the mount namespace under bubblewrap — the task reports
+`wrote: False` and the host target verified absent afterwards; without
+bubblewrap the probe remains a strict xfail documenting the leak.
+Credential-named environment remains absent under the host backend.
+Residual: read access to the read-only binds (system and repository
+roots) is NOT denied by this backend — only write containment is
+attested by the ctypes probe; native read exfiltration remains
+unattested and is bounded in-process only by the Python guards.
+This closes the demonstrated ctypes-write leak for the native harness
+on hosts with bubblewrap; it is not formal Hermes admission, does not
+attest universal native syscall containment, and does not change the
+upstream-runtime review above. I6 remains OPEN pending a real-model run.
+
 `LIVE-CAPITAL DEPLOYMENT IS NOT APPROVED.`
