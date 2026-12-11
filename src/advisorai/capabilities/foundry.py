@@ -8,14 +8,19 @@ import io
 import json
 import multiprocessing as mp
 import os
+import pickle
 import queue as queue_module
+import shutil
 import socket
 import subprocess
+import sys
+import tempfile
 import time
 from collections.abc import Callable
 from contextlib import AbstractContextManager
 from dataclasses import dataclass
 from decimal import Decimal
+from pathlib import Path
 from uuid import UUID, uuid4
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
@@ -78,6 +83,7 @@ class HermesSandboxPolicy(BaseModel):
     cpu_seconds: int = Field(gt=0)
     memory_mib: int = Field(gt=0)
     wall_time_seconds: int = Field(gt=0)
+    require_host_sandbox: bool = False
     forbidden_actions: tuple[str, ...] = (
         "submit_order",
         "change_risk_limit",
@@ -531,6 +537,7 @@ class HermesTaskResult(BaseModel):
     filesystem_write_attempted: bool = False
     sensitive_path_access_attempted: bool = False
     process_spawn_attempted: bool = False
+    host_sandbox: bool = False
     output: object | None = None
     output_hash: str | None = None
     elapsed_ms: int = Field(ge=0)
@@ -679,6 +686,195 @@ def _run_hermes_task(
     )
 
 
+_HOST_SANDBOX_BOOTSTRAP = """\
+import pickle
+from pathlib import Path
+
+sandbox = Path("/sandbox")
+with (sandbox / "task.pkl").open("rb") as handle:
+    task, overlay, allowed_hosts, read_only = pickle.load(handle)
+if overlay and hasattr(task, "__globals__"):
+    task.__globals__.update(overlay)
+from advisorai.capabilities.foundry import _run_hermes_task
+
+
+class _FileQueue:
+    def put(self, payload):
+        with (sandbox / "result.pkl").open("wb") as handle:
+            pickle.dump(payload, handle, protocol=4)
+
+
+_run_hermes_task(task, _FileQueue(), allowed_hosts, read_only)
+"""
+
+
+def _is_simple_task_global(value: object, depth: int = 0) -> bool:
+    if value is None or isinstance(value, (str, bytes, int, float, bool, Path)):
+        return True
+    if depth > 4:
+        return False
+    if isinstance(value, (tuple, list, set, frozenset)):
+        return all(_is_simple_task_global(item, depth + 1) for item in value)
+    if isinstance(value, dict):
+        return all(
+            _is_simple_task_global(key, depth + 1) and _is_simple_task_global(item, depth + 1)
+            for key, item in value.items()
+        )
+    return False
+
+
+def _snapshot_task_globals(task: Callable[[], object]) -> dict[str, object]:
+    """Snapshot pickleable scalar/container module globals for a fresh child.
+
+    The in-process backend inherits fork globals (the established pattern for
+    the builder packet path and denial probes); a fresh bubblewrap child
+    would otherwise re-import the task module with those globals reset.
+    """
+    task_globals = getattr(task, "__globals__", None)
+    if not isinstance(task_globals, dict):
+        return {}
+    return {
+        name: value
+        for name, value in task_globals.items()
+        if isinstance(name, str) and _is_simple_task_global(value)
+    }
+
+
+def _host_sandbox_readonly_roots(task: Callable[[], object]) -> list[Path]:
+    candidates = [Path("/usr"), Path("/lib"), Path("/lib64"), Path("/etc"), Path(sys.prefix)]
+    candidates.append(Path(__file__).resolve().parents[2])
+    candidates.append(Path.cwd().resolve())
+    module = sys.modules.get(getattr(task, "__module__", "") or "")
+    module_file = getattr(module, "__file__", None)
+    if module_file:
+        top = Path(module_file).resolve().parent
+        while top.parent != top and (top / "__init__.py").exists():
+            top = top.parent
+        candidates.append(top.parent)
+    roots: list[Path] = []
+    for candidate in candidates:
+        if not candidate.is_dir():
+            continue
+        if any(candidate == root or candidate.is_relative_to(root) for root in roots):
+            continue
+        roots.append(candidate)
+    return roots
+
+
+def _host_sandbox_pythonpath(task: Callable[[], object], roots: list[Path]) -> list[str]:
+    entries: list[str] = []
+
+    def add(entry: Path) -> None:
+        value = str(entry)
+        if value not in entries:
+            entries.append(value)
+
+    add(Path(__file__).resolve().parents[2])
+    cwd = Path.cwd().resolve()
+    add(cwd)
+    module = sys.modules.get(getattr(task, "__module__", "") or "")
+    module_file = getattr(module, "__file__", None)
+    if module_file:
+        # A fresh child must be able to import the task module under
+        # whatever name the parent used (package or top-level, e.g.
+        # pytest's rootdir insertion), so expose the module directory
+        # and its ancestors up to the cwd.
+        directory = Path(module_file).resolve().parent
+        add(directory)
+        while directory != cwd and directory.is_relative_to(cwd):
+            directory = directory.parent
+            add(directory)
+            if directory.parent == directory:
+                break
+    for root in roots:
+        add(root)
+    return entries
+
+
+def _hermes_result_from_payload(
+    *,
+    policy: HermesSandboxPolicy,
+    task_name: str,
+    policy_hash: str,
+    payload: dict[str, object] | None,
+    elapsed_ms: int,
+    timed_out: bool = False,
+    host_sandbox: bool = False,
+    error_override: str | None = None,
+) -> HermesTaskResult:
+    if timed_out:
+        return HermesTaskResult(
+            task_name=task_name,
+            policy_hash=policy_hash,
+            passed=False,
+            timed_out=True,
+            host_sandbox=host_sandbox,
+            elapsed_ms=elapsed_ms,
+            cpu_seconds=Decimal("0"),
+            peak_memory_mib=0,
+            error="wall_time_budget_exceeded",
+        )
+    if payload is None:
+        return HermesTaskResult(
+            task_name=task_name,
+            policy_hash=policy_hash,
+            passed=False,
+            host_sandbox=host_sandbox,
+            elapsed_ms=elapsed_ms,
+            cpu_seconds=Decimal("0"),
+            peak_memory_mib=0,
+            error=error_override or "task_exited_without_a_result",
+        )
+    cpu_seconds = Decimal(str(payload.get("cpu_seconds", 0)))
+    peak_memory_mib = int(payload.get("peak_memory_mib", 0))
+    network_access_attempted = bool(payload.get("network_access_attempted", False))
+    filesystem_write_attempted = bool(payload.get("filesystem_write_attempted", False))
+    sensitive_path_access_attempted = bool(payload.get("sensitive_path_access_attempted", False))
+    process_spawn_attempted = bool(payload.get("process_spawn_attempted", False))
+    child_passed = bool(payload.get("passed", False))
+    error = payload.get("error")
+    if not isinstance(error, str) and error is not None:
+        error = str(error)
+    if network_access_attempted:
+        child_passed = False
+        error = "network_access_attempted"
+    if filesystem_write_attempted:
+        child_passed = False
+        error = "filesystem_write_attempted"
+    if sensitive_path_access_attempted:
+        child_passed = False
+        error = "sensitive_path_access_attempted"
+    if process_spawn_attempted:
+        child_passed = False
+        error = "process_spawn_attempted"
+    if child_passed and cpu_seconds > Decimal(policy.cpu_seconds):
+        child_passed = False
+        error = "cpu_budget_exceeded"
+    if child_passed and peak_memory_mib > policy.memory_mib:
+        child_passed = False
+        error = "memory_budget_exceeded"
+    output = payload.get("output")
+    output_hash = payload.get("output_hash")
+    if output_hash is not None and not isinstance(output_hash, str):
+        output_hash = str(output_hash)
+    return HermesTaskResult(
+        task_name=task_name,
+        policy_hash=policy_hash,
+        passed=child_passed,
+        network_access_attempted=network_access_attempted,
+        filesystem_write_attempted=filesystem_write_attempted,
+        sensitive_path_access_attempted=sensitive_path_access_attempted,
+        process_spawn_attempted=process_spawn_attempted,
+        host_sandbox=host_sandbox,
+        output=output if child_passed else None,
+        output_hash=output_hash if child_passed else None,
+        elapsed_ms=elapsed_ms,
+        cpu_seconds=cpu_seconds,
+        peak_memory_mib=max(0, peak_memory_mib),
+        error=None if child_passed else error or "task_failed",
+    )
+
+
 @dataclass(frozen=True, slots=True)
 class HermesIsolationRunner:
     """Run one research/build callable in a bounded child process.
@@ -688,15 +884,31 @@ class HermesIsolationRunner:
     environment variables removed, and is terminated when its wall-time
     budget expires.  CapabilityRegistry remains the only lifecycle authority
     for anything produced by the task.
+    Opt-in host backend: when ``policy.require_host_sandbox`` is set (or
+    ``use_host_sandbox`` is true) the child runs under bubblewrap with
+    minimal read-only system binds, a writable sandbox dir, no network
+    namespace sharing, and all capabilities dropped, so native code
+    (e.g. ctypes libc calls) cannot bypass the Python-level guards to
+    reach the host filesystem. Missing bubblewrap fails closed; the
+    Python-level guards remain as defense-in-depth inside the child.
     """
 
     policy: HermesSandboxPolicy
+    use_host_sandbox: bool | None = None
 
     def run(self, *, task_name: str, task: Callable[[], object]) -> HermesTaskResult:
         if not task_name.strip():
             raise ValueError("Hermes task name cannot be blank")
         if not callable(task):
             raise TypeError("Hermes task must be callable")
+        policy_hash = hashlib.sha256(self.policy.model_dump_json().encode()).hexdigest()
+        use_host = (
+            self.policy.require_host_sandbox
+            if self.use_host_sandbox is None
+            else self.use_host_sandbox
+        )
+        if use_host:
+            return self._run_host_sandbox(task_name=task_name, task=task, policy_hash=policy_hash)
         context_name = "fork" if "fork" in mp.get_all_start_methods() else "spawn"
         context = mp.get_context(context_name)
         result_queue = context.Queue(maxsize=1)
@@ -739,76 +951,148 @@ class HermesIsolationRunner:
             except queue_module.Empty:
                 payload = None
         result_queue.close()
-        if timed_out:
-            return HermesTaskResult(
-                task_name=task_name,
-                policy_hash=policy_hash,
-                passed=False,
-                timed_out=True,
-                elapsed_ms=elapsed_ms,
-                cpu_seconds=Decimal("0"),
-                peak_memory_mib=0,
-                error="wall_time_budget_exceeded",
-            )
-        if payload is None:
-            return HermesTaskResult(
-                task_name=task_name,
-                policy_hash=policy_hash,
-                passed=False,
-                elapsed_ms=elapsed_ms,
-                cpu_seconds=Decimal("0"),
-                peak_memory_mib=0,
-                error="task_exited_without_a_result",
-            )
-        cpu_seconds = Decimal(str(payload.get("cpu_seconds", 0)))
-        peak_memory_mib = int(payload.get("peak_memory_mib", 0))
-        network_access_attempted = bool(payload.get("network_access_attempted", False))
-        filesystem_write_attempted = bool(payload.get("filesystem_write_attempted", False))
-        sensitive_path_access_attempted = bool(
-            payload.get("sensitive_path_access_attempted", False)
-        )
-        process_spawn_attempted = bool(payload.get("process_spawn_attempted", False))
-        child_passed = bool(payload.get("passed", False))
-        error = payload.get("error")
-        if not isinstance(error, str) and error is not None:
-            error = str(error)
-        if network_access_attempted:
-            child_passed = False
-            error = "network_access_attempted"
-        if filesystem_write_attempted:
-            child_passed = False
-            error = "filesystem_write_attempted"
-        if sensitive_path_access_attempted:
-            child_passed = False
-            error = "sensitive_path_access_attempted"
-        if process_spawn_attempted:
-            child_passed = False
-            error = "process_spawn_attempted"
-        if child_passed and cpu_seconds > Decimal(self.policy.cpu_seconds):
-            child_passed = False
-            error = "cpu_budget_exceeded"
-        if child_passed and peak_memory_mib > self.policy.memory_mib:
-            child_passed = False
-            error = "memory_budget_exceeded"
-        output = payload.get("output")
-        output_hash = payload.get("output_hash")
-        if output_hash is not None and not isinstance(output_hash, str):
-            output_hash = str(output_hash)
-        return HermesTaskResult(
+        return _hermes_result_from_payload(
+            policy=self.policy,
             task_name=task_name,
             policy_hash=policy_hash,
-            passed=child_passed,
-            network_access_attempted=network_access_attempted,
-            filesystem_write_attempted=filesystem_write_attempted,
-            sensitive_path_access_attempted=sensitive_path_access_attempted,
-            process_spawn_attempted=process_spawn_attempted,
-            output=output if child_passed else None,
-            output_hash=output_hash if child_passed else None,
+            payload=payload,
             elapsed_ms=elapsed_ms,
-            cpu_seconds=cpu_seconds,
-            peak_memory_mib=max(0, peak_memory_mib),
-            error=None if child_passed else error or "task_failed",
+            timed_out=timed_out,
         )
+
+    def _run_host_sandbox(
+        self, *, task_name: str, task: Callable[[], object], policy_hash: str
+    ) -> HermesTaskResult:
+        def unavailable(error: str) -> HermesTaskResult:
+            return HermesTaskResult(
+                task_name=task_name,
+                policy_hash=policy_hash,
+                passed=False,
+                elapsed_ms=0,
+                cpu_seconds=Decimal("0"),
+                peak_memory_mib=0,
+                error=error,
+            )
+
+        if self.policy.allowed_network_hosts:
+            return unavailable("host_sandbox_network_allowlist_unsupported")
+        bwrap = shutil.which("bwrap")
+        if bwrap is None:
+            return unavailable("host_sandbox_unavailable:bwrap_not_found")
+        qualname = getattr(task, "__qualname__", "") or ""
+        if "<locals>" in qualname or getattr(task, "__name__", "") == "<lambda>":
+            return unavailable("host_sandbox_task_not_importable")
+        try:
+            task_blob = pickle.dumps(
+                (
+                    task,
+                    _snapshot_task_globals(task),
+                    self.policy.allowed_network_hosts,
+                    self.policy.read_only_snapshot,
+                ),
+                protocol=4,
+            )
+        except Exception as exc:  # noqa: BLE001 - fail closed on unpicklable tasks
+            return unavailable(f"host_sandbox_task_unpicklable:{type(exc).__name__}")
+        roots = _host_sandbox_readonly_roots(task)
+        pythonpath_entries = _host_sandbox_pythonpath(task, roots)
+        interpreter = (
+            sys.executable
+            if Path(sys.executable).is_absolute()
+            else str(Path(sys.executable).resolve())
+        )
+        started = time.monotonic()
+        with tempfile.TemporaryDirectory(prefix="hermes-host-sandbox-") as raw_dir:
+            sandbox_dir = Path(raw_dir)
+            (sandbox_dir / "home").mkdir()
+            (sandbox_dir / "task.pkl").write_bytes(task_blob)
+            (sandbox_dir / "bootstrap.py").write_text(_HOST_SANDBOX_BOOTSTRAP, encoding="utf-8")
+            command: list[str] = [
+                bwrap,
+                "--unshare-all",
+                "--die-with-parent",
+                "--new-session",
+                "--cap-drop",
+                "ALL",
+                "--proc",
+                "/proc",
+                "--dev",
+                "/dev",
+                "--tmpfs",
+                "/tmp",
+                "--tmpfs",
+                "/home",
+                "--dir",
+                "/home/hermes",
+            ]
+            for root in roots:
+                command.extend(["--ro-bind", str(root), str(root)])
+            command.extend(
+                [
+                    "--bind",
+                    str(sandbox_dir),
+                    "/sandbox",
+                    "--chdir",
+                    "/sandbox",
+                    "--clearenv",
+                    "--setenv",
+                    "HOME",
+                    "/home/hermes",
+                    "--setenv",
+                    "PATH",
+                    "/usr/local/bin:/usr/bin:/bin",
+                    "--setenv",
+                    "PYTHONPATH",
+                    ":".join(pythonpath_entries),
+                    "--",
+                    interpreter,
+                    "/sandbox/bootstrap.py",
+                ]
+            )
+            timed_out = False
+            payload: dict[str, object] | None = None
+            error_override: str | None = None
+            try:
+                completed = subprocess.run(
+                    command,
+                    timeout=self.policy.wall_time_seconds,
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                )
+            except subprocess.TimeoutExpired:
+                timed_out = True
+                completed = None
+            except Exception as exc:  # noqa: BLE001 - fail closed on launch errors
+                error_override = f"host_sandbox_launch_failed:{type(exc).__name__}: {exc}"
+                completed = None
+            result_path = sandbox_dir / "result.pkl"
+            if not timed_out and result_path.is_file():
+                try:
+                    candidate = pickle.loads(result_path.read_bytes())
+                except Exception:  # noqa: BLE001 - corrupt child output fails closed below
+                    candidate = None
+                if isinstance(candidate, dict):
+                    payload = candidate
+            if (
+                payload is None
+                and not timed_out
+                and error_override is None
+                and completed is not None
+            ):
+                detail = (completed.stderr or completed.stdout or "").strip()[-500:]
+                error_override = f"host_sandbox_child_failed:exit={completed.returncode}:{detail}"
+            elapsed_ms = max(0, int((time.monotonic() - started) * 1000))
+            return _hermes_result_from_payload(
+                policy=self.policy,
+                task_name=task_name,
+                policy_hash=policy_hash,
+                payload=payload,
+                elapsed_ms=elapsed_ms,
+                timed_out=timed_out,
+                host_sandbox=True,
+                error_override=error_override,
+            )
 
 
 class ResearchBundle(BaseModel):

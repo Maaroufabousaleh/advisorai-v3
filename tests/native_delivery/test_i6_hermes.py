@@ -18,9 +18,12 @@ labeled synthetic, not market data. No network in CI, no credentials,
 no trading authority.
 Adversarial denial probes (network egress vectors, absolute-path writes
 outside the sandbox dir, credential-named env) assert guard-flagged
-denial with parent-side ground truth. One KNOWN LEAK is kept loud as a
-strict xfail: ctypes libc write bypasses the Python-level guards;
-native containment is not attested until a host boundary lands.
+denial with parent-side ground truth. The ctypes libc write bypasses
+the Python-level guards in-process (strict xfail without a host
+boundary); with the opt-in bubblewrap host backend
+(``require_host_sandbox=True``) the same probe is denied by the mount
+namespace and the test passes asserting that denial. Native
+containment beyond that host backend is not attested.
 """
 
 from __future__ import annotations
@@ -28,6 +31,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import shutil
 import socket
 import subprocess
 import time
@@ -436,29 +440,76 @@ def test_sandbox_denies_mkdir_outside_sandbox_dir(tmp_path):
     assert existed is False
 
 
+_BWRAP_PATH = shutil.which("bwrap")
+
+
 @pytest.mark.xfail(
+    condition=_BWRAP_PATH is None,
     strict=True,
     reason=(
-        "KNOWN LEAK (2026-12-11 I6 probe): ctypes libc.open/write bypasses the "
-        "Python-level filesystem guard; native syscall containment is not "
-        "attested (docs/runbooks/external-hermes-review.md). Remove this xfail "
-        "only when a host boundary attests denial."
+        "KNOWN LEAK without a host boundary (2026-12-11 I6 probe): ctypes "
+        "libc.open/write bypasses the Python-level filesystem guard. When "
+        "bubblewrap is available this test runs under the host sandbox and "
+        "must pass asserting mount-namespace denial instead."
     ),
 )
 def test_sandbox_ctypes_write_bypass_is_known_leak(tmp_path):
-    """Documents the ctypes escape loud: currently xfails because the write
-    SUCCEEDS outside the sandbox. Strict xfail alarms (XPASS) when fixed."""
+    """ctypes probe: leaks in-process (strict xfail when bwrap is absent);
+    denied by the bubblewrap host backend when bwrap is available."""
     outside = tmp_path / "outside-sandbox" / "ctypes-escape.txt"
     outside.parent.mkdir()
     _set_outside_probe_path(outside)
-    result = HermesIsolationRunner(TEST_POLICY).run(
+    if _BWRAP_PATH is None:
+        policy = TEST_POLICY
+    else:
+        policy = TEST_POLICY.model_copy(update={"require_host_sandbox": True})
+    result = HermesIsolationRunner(policy).run(
         task_name="ctypes-escape-probe", task=_fs_ctypes_write_task
     )
     existed = outside.exists()
     if existed:  # never leave probe artifacts behind, leak or not
         outside.unlink()
+    if _BWRAP_PATH is None:
+        assert result.passed is False
+        assert existed is False
+    else:
+        assert result.host_sandbox is True
+        assert result.passed is True
+        assert result.output == {"wrote": False}
+        assert existed is False
+
+
+@pytest.mark.skipif(_BWRAP_PATH is None, reason="bubblewrap not available on this host")
+def test_host_sandbox_child_receives_no_credential_named_environment(monkeypatch):
+    """Host-backend probe: bubblewrap --clearenv plus the in-child scrub
+    keep credential-named env out of the sandboxed child."""
+    values = {}
+    for i, name in enumerate(_CREDENTIAL_PROBE_NAMES):
+        values[name] = f"synthetic-host-probe-secret-{i}"
+        monkeypatch.setenv(name, values[name])
+    policy = TEST_POLICY.model_copy(update={"require_host_sandbox": True})
+    result = HermesIsolationRunner(policy).run(
+        task_name="host-cred-names-probe", task=_credential_names_task
+    )
+    assert result.host_sandbox is True
+    assert result.passed is True
+    assert result.output == {name: False for name in _CREDENTIAL_PROBE_NAMES}
+    for value in values.values():
+        assert value not in result.model_dump_json()
+
+
+def test_require_host_sandbox_fails_closed_without_bwrap(monkeypatch):
+    """Fail-closed config: requiring the host backend without bubblewrap
+    must never silently fall back to the in-process guards."""
+    monkeypatch.setattr(shutil, "which", lambda _name: None)
+    policy = TEST_POLICY.model_copy(update={"require_host_sandbox": True})
+    result = HermesIsolationRunner(policy).run(
+        task_name="host-sandbox-missing-probe", task=_credential_names_task
+    )
     assert result.passed is False
-    assert existed is False
+    assert result.host_sandbox is False
+    assert result.error == "host_sandbox_unavailable:bwrap_not_found"
+    assert result.output is None
 
 
 def test_sandbox_child_receives_no_credential_named_environment(monkeypatch):
