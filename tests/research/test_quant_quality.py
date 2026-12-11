@@ -74,6 +74,8 @@ def test_ewma_and_autocorr_past_only() -> None:
 
 
 def test_predict_all_deterministic_past_only(bars: list[dict[str, object]]) -> None:
+    pytest.importorskip("sklearn")
+    pytest.importorskip("lightgbm")
     closes = [float(b["adj_close"]) for b in bars]
     dates = [str(b["date"]) for b in bars]
     cutoffs = month_end_cutoffs(dates)[-3:]
@@ -106,6 +108,8 @@ def test_predict_all_finite_at_early_cutoff(bars: list[dict[str, object]]) -> No
 
 
 def test_evaluate_series_reproducible(bars: list[dict[str, object]]) -> None:
+    pytest.importorskip("sklearn")
+    pytest.importorskip("lightgbm")
     a = evaluate_series("SPY", bars, dataset_label="synthetic-fixture")
     b = evaluate_series("SPY", bars, dataset_label="synthetic-fixture")
     assert a == b
