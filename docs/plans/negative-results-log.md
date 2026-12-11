@@ -183,3 +183,27 @@ Reopen trigger: new preregistration on PIT constituents with forward
 (post-2025) paper evidence; γ must not be tuned on this viewed
 window. (Number allocated -07 per coordinator: -06 is reserved by an
 in-flight entry.)
+
+## NR-2026-12-11-08 — TimesFM 3 spike blocked before inference by size+license (2026-12-11)
+
+Registry metadata at the pinned checkpoint in `model_runtimes/timesfm3-research/`
+and repo governance (`google/timesfm-3.0-pytorch@297aa8f8…`, fetched
+2026-12-11 via HF `?blobs=true`): `model.safetensors` **1,322,898,824 B** —
+over the spike's 600 MB download budget — under the **TimesFM
+Non-Commercial License v1.0** (research/non-commercial use only; repo
+governance already classes these weights `NON_COMMERCIAL_WEIGHTS`,
+research challenger only, no production/execution use). No download was
+performed and no forward pass ran on the Chronos/TTM/Kronos synthetic
+window (cutoff 2847, naive MAE 107.83 bps), so TimesFM3 quality is
+**INCONCLUSIVE — not rejected on merit, and rejected for promotion in
+this scope** under the budget+license constraints. Framework-vs-strategy
+separation: the existing challenger adapter/governance/PIT contracts are
+untouched; this spike neither qualifies nor disqualifies the framework.
+Blocker record: `timesfm3_blocker_evidence()` in
+`advisorai.research.modelfabric` (status `BLOCKED_SIZE_BUDGET`, tests
+skip-guarded, no downloads in tests).
+Reopen trigger: explicit budget decision for a 1.32 GB one-time download
+plus license review confirming the intended use is non-commercial
+research (or a commercial license), then one recorded past-only forward
+pass on the same window vs naive 107.83 bps — before any roster or
+promotion discussion.
