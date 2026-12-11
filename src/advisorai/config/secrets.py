@@ -90,6 +90,10 @@ KNOWN_ENV_NAMES = frozenset(
         "GROQ_API_KEY",
         "HF_TOKEN",
         "HUGGINGFACE_HUB_TOKEN",
+        "IBKR_PAPER_CLIENT_ID",
+        "IBKR_PAPER_HOST",
+        "IBKR_PAPER_MODE",
+        "IBKR_PAPER_PORT",
         "KALSHI_API_KEY_ID",
         "KALSHI_PRIVATE_KEY_PATH",
         "LITELLM_BASE_URL",
@@ -181,6 +185,7 @@ class CredentialScope(StrEnum):
     PAPER_VENUE_KALSHI = "paper_venue_kalshi"
     PAPER_VENUE_POLYMARKET = "paper_venue_polymarket"
     PAPER_VENUE_DERIBIT = "paper_venue_deribit"
+    IBKR_PAPER = "ibkr_paper"
     DERIBIT_PUBLIC = "deribit_public"
     ARCHIVE_RCLONE = "archive_rclone"
     ARCHIVE_AWS = "archive_aws"
@@ -319,6 +324,19 @@ CREDENTIAL_SCOPES: Mapping[CredentialScope, frozenset[str]] = MappingProxyType(
         CredentialScope.DERIBIT_PUBLIC: frozenset(
             {
                 "DERIBIT_TESTNET",
+            }
+        ),
+        # IBKR Paper connection names only: deliberately no username,
+        # password, or other secret name. The IB Gateway/TWS login stays
+        # inside the gateway process and is never resolved by AdvisorAI.
+        # Profile validation (advisorai.execution.ibkr_paper) refuses any
+        # non-loopback host, live port, or mode other than exactly "paper".
+        CredentialScope.IBKR_PAPER: frozenset(
+            {
+                "IBKR_PAPER_HOST",
+                "IBKR_PAPER_PORT",
+                "IBKR_PAPER_CLIENT_ID",
+                "IBKR_PAPER_MODE",
             }
         ),
         CredentialScope.ARCHIVE_RCLONE: frozenset(
