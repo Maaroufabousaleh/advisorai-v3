@@ -20,6 +20,7 @@ from uuid import UUID, uuid4
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from advisorai.config.secrets import SECRET_ENV_NAMES
 from advisorai.contracts import (
     CapabilityCard,
     CapabilityLifecycle,
@@ -581,6 +582,11 @@ class HermesTaskResult(BaseModel):
         return self
 
 
+# Exact credential env names the sandbox child must never inherit, derived
+# from the repo credential inventory so the two cannot drift apart.
+_FORBIDDEN_ENV_NAMES = frozenset(name.upper() for name in SECRET_ENV_NAMES)
+
+
 def _run_hermes_task(
     task,
     result_queue,
@@ -589,26 +595,42 @@ def _run_hermes_task(
 ) -> None:
     """Child-process entry point; no broker/credential environment is inherited."""
 
-    # Token-substring scrub of credential-shaped names. "_KEY", "PASSPHRASE",
-    # and "DATABASE_URL" close probe-demonstrated leaks of real repo env names
-    # (AWS_ACCESS_KEY_ID, AZURE_STORAGE_KEY, ADVISORAI_VENUE_PASSPHRASE in
-    # config/secrets.py) that contain none of the original tokens.
+    # Credential environment scrub, fail-closed in the child:
+    # 1. Exact names derived from config/secrets.py SECRET_ENV_NAMES, so the
+    #    sandbox cannot drift from the repo credential inventory as new
+    #    connector names are added there.
+    # 2. Token-substring rules for credential-shaped names outside that
+    #    inventory. "KEY" subsumes API_KEY/APIKEY/_KEY/NKEY; "_PASS" covers
+    #    RCLONE_CONFIG_PASS-style names (not in SECRET_ENV_NAMES); "_URL"
+    #    covers credential-bearing URLs beyond DATABASE_URL (REDIS_URL,
+    #    POSTGRES_URL, ...). Probe-demonstrated leaks covered here include
+    #    AWS_ACCESS_KEY_ID, AZURE_STORAGE_KEY, ADVISORAI_VENUE_PASSPHRASE,
+    #    NATS_NKEY, NATS_CREDS_FILE, RCLONE_CONFIG, SSH_AUTH_SOCK.
     forbidden_environment_tokens = (
         "API_KEY",
         "APIKEY",
         "_KEY",
+        "KEY",
+        "NKEY",
         "SECRET",
         "TOKEN",
         "PASSWORD",
+        "_PASS",
         "PASSPHRASE",
+        "AUTH",
+        "CREDS",
         "DATABASE_URL",
+        "_URL",
         "CREDENTIAL",
         "PRIVATE_KEY",
         "BROKER",
         "EXCHANGE",
     )
     for key in tuple(os.environ):
-        if any(token in key.upper() for token in forbidden_environment_tokens):
+        upper_key = key.upper()
+        if upper_key in _FORBIDDEN_ENV_NAMES or any(
+            token in upper_key for token in forbidden_environment_tokens
+        ):
             os.environ.pop(key, None)
     started_cpu = time.process_time()
     with (

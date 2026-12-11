@@ -329,6 +329,18 @@ _CREDENTIAL_PROBE_NAMES = (
     "DATABASE_URL",
     "SOME_SECRET",
     "GITHUB_TOKEN",
+    # Review classes: SECRET_ENV_NAMES-derived exact names, NKEY/CREDS/_PASS
+    # token shapes, bare KEY/AUTH, SSH_AUTH_SOCK, credential URLs beyond
+    # DATABASE_URL. Synthetic values only (set by the test below).
+    "NATS_NKEY",
+    "NATS_CREDS_FILE",
+    "RCLONE_CONFIG",
+    "RCLONE_CONFIG_PASS",
+    "KEY",
+    "AUTH",
+    "SSH_AUTH_SOCK",
+    "REDIS_URL",
+    "POSTGRES_URL",
 )
 
 
@@ -450,9 +462,13 @@ def test_sandbox_ctypes_write_bypass_is_known_leak(tmp_path):
 
 
 def test_sandbox_child_receives_no_credential_named_environment(monkeypatch):
-    """Credential probe: realistic credential env names (incl. repo names
-    AWS_ACCESS_KEY_ID / AZURE_STORAGE_KEY / ADVISORAI_VENUE_PASSPHRASE that
-    previously survived the token scrub) must not cross into the child."""
+    """Credential probe: realistic credential env names must not cross into
+    the child — repo names that previously survived the token scrub
+    (AWS_ACCESS_KEY_ID / AZURE_STORAGE_KEY / ADVISORAI_VENUE_PASSPHRASE),
+    SECRET_ENV_NAMES-derived names (NATS_NKEY / NATS_CREDS_FILE /
+    RCLONE_CONFIG), _PASS shapes (RCLONE_CONFIG_PASS), bare KEY/AUTH,
+    SSH_AUTH_SOCK, and credential URLs beyond DATABASE_URL (REDIS_URL /
+    POSTGRES_URL). Synthetic values only."""
     values = {}
     for i, name in enumerate(_CREDENTIAL_PROBE_NAMES):
         values[name] = f"synthetic-probe-secret-{i}"
