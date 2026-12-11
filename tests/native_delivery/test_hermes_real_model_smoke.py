@@ -77,6 +77,7 @@ def test_bwrap_command_shares_net_explicitly_and_drops_caps(tmp_path):
         sandbox_dir=tmp_path,
         child_env=env,
         inner_argv=["hermes"],
+        network_mode="share-net",
     )
     assert "--share-net" in cmd  # loopback to proxy: net denial NOT attested
     assert "--unshare-net" not in cmd
