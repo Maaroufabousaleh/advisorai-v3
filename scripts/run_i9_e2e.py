@@ -1,0 +1,618 @@
+"""I9 integrated demonstration: one traceable run across existing components.
+
+Stage chain (every stage is a REAL existing component; this script is only
+the composition glue, no parallel implementations):
+
+1. SEC PIT facts -- ``verify_snapshot``/``parse_facts``/``asof_frozen_bars``
+   over the real PR #245 AAPL snapshot when present locally
+   (``$ADVISORAI_I9_SEC_SNAPSHOT_DIR`` or
+   ``/tmp/omp-i5b-facts/artifacts/i5_sec_facts_aapl_assets``), otherwise a
+   labeled SYNTHETIC fixture written in the identical producer format and
+   loaded through the same fail-closed verifier.
+2. Hamilton features -- ``compute_pit_features`` (native Hamilton driver)
+   over the as-of bars at a cutoff after the latest acceptance.
+3. Council -- real ``pydantic_ai.Agent`` runs via ``run_pydantic_council``
+   (local deterministic FunctionModel; NO live LLM call).  A
+   ``sec-pit-features`` PacketSource carrying the Hamilton values and the
+   snapshot hash joins the SEC facts into the council packet.  An
+   abstention scenario (malformed + revoked specialists) is run on the
+   same snapshot and must yield a typed ABSTAIN with zero planned orders.
+4. Research DSL -- existing Factor DSL candidate (momentum
+   ``ts_delta(close, open)``) evaluated over the SEC as-of series
+   (close = fact value, open = lagged close) and scored against the
+   negated baseline; verdict stored in the registry.
+5. Optimizer -- CVXPY ``solve_mean_variance(enabled=True)``; the problem's
+   ``snapshot_id`` embeds the SEC hash, council proposal id and DSL hash.
+   Disabled-by-default scope is exercised in the test.
+6. RiskKernel + Nautilus -- order quantity derived from the optimizer
+   weight; ``RiskKernel.check_order`` gates submission to the real
+   NautilusTrader 1.231.0 ``BacktestEngine`` (qualified BTCUSDT snapshot
+   when present, else a labeled deterministic fixture through the same
+   ``build_snapshot`` tooling).  An oversized probe order exercises the
+   risk-reject path (zero engine submissions for it).
+7. OMS/ledger/reconciliation -- fills recorded once in ``OrderManager`` +
+   ``AccountLedger``; ``ReconciliationService`` compares against an
+   independent venue projection built from engine finals.
+8. Registry/outcome -- hypothesis -> factor -> experiment -> validation
+   stored in ``ResearchRegistry`` with every upstream id in metrics and
+   lineage; retrievable via the existing record chain.
+
+Honest gaps (see roadmap I9 presentation): no production module yet joins
+Hamilton features into a council packet, DSL verdicts into optimizer
+gating, or optimizer weights into order sizing -- those joins live only
+in this demo glue.  The council text sources beyond the SEC packet entry
+remain the I2 frozen packet; the DSL series and BTC bars may be labeled
+fixtures; no live LLM, venue, Hermes builder (#250 unmerged) or PAPER
+admission is claimed.
+
+Usage:
+    PYTHONPATH=src .venv/bin/python scripts/run_i9_e2e.py --work-dir /tmp/i9-evidence
+Prints one JSON manifest and writes it to ``<work-dir>/manifest.json``.
+"""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import importlib.metadata
+import json
+import resource
+import sys
+import time
+import uuid
+from dataclasses import replace
+from datetime import UTC, datetime, timedelta
+from decimal import ROUND_DOWN, Decimal
+from pathlib import Path
+from uuid import UUID, uuid5
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+
+from advisorai.agents.pydantic_council import (  # noqa: E402
+    PacketSource,
+    SpecialistOutput,
+    default_specs,
+    frozen_packet,
+    run_pydantic_council,
+)
+from advisorai.contracts import (  # noqa: E402
+    AssetClass,
+    ExecutionPlan,
+    InstrumentIdentity,
+    Order,
+    OrderState,
+    RiskDecision,
+    RiskLimit,
+    RiskOutcome,
+    RiskPolicy,
+    Snapshot,
+)
+from advisorai.decision import DecisionStance  # noqa: E402
+from advisorai.execution.account import AccountLedger, AccountState  # noqa: E402
+from advisorai.execution.nautilus_backtest import (  # noqa: E402
+    PlannedNativeOrder,
+    expected_cash_after_fills,
+    run_nautilus_backtest,
+)
+from advisorai.execution.oms import OrderManager  # noqa: E402
+from advisorai.execution.paper import PaperVenueAdapter  # noqa: E402
+from advisorai.execution.reconciliation import (  # noqa: E402
+    ReconciliationService,
+    VenueAccountSnapshot,
+)
+from advisorai.execution.risk import KillSwitch, RiskKernel, RiskMarketState  # noqa: E402
+from advisorai.features.sec_pit import (  # noqa: E402
+    asof_frozen_bars,
+    canonical_normalized_sha256,
+    parse_facts,
+    resolve_asof_facts,
+    verify_snapshot,
+)
+from advisorai.ledger.sqlite import SqliteLedgers  # noqa: E402
+from advisorai.orchestration.native import compute_pit_features  # noqa: E402
+from advisorai.portfolio.optimizer import (  # noqa: E402
+    OptimizerInput,
+    problem_hash,
+    recheck_candidate,
+    solve_mean_variance,
+)
+from advisorai.research import factors as dsl  # noqa: E402
+from advisorai.research.cards import (  # noqa: E402
+    ArtifactStatus,
+    CandidateFactorArtifact,
+    ExperimentArtifact,
+    HypothesisCard,
+    ValidationReport,
+)
+from advisorai.research.registry import ResearchRegistry  # noqa: E402
+from advisorai.research.replay import load_snapshot_bars  # noqa: E402
+
+_NS = uuid5(uuid.NAMESPACE_URL, "advisorai-v3/i9-e2e/v1")
+QUALIFIED_BARS_SHA256 = "1ee07b5b24a5640da47e8be89964daf63a9bee86e18e8488fbf7136a10e53dce"
+REAL_SEC_PIN = "f54d21861643814b9db52c571f64b3d2bbcab710e533162181189eed50b82b46"
+STARTING_CASH = Decimal("100000")
+MAX_ORDER_NOTIONAL = Decimal("100000")
+CANDIDATE_DSL = '{"op": "ts_delta", "args": [{"field": "close"}, {"field": "open"}]}'
+BASELINE_DSL = '{"op": "neg", "args": [{"op": "ts_delta", "args": [{"field": "close"}, {"field": "open"}]}]}'
+INSTRUMENT_ID = "crypto:BTC-USDT:approved-venue:spot"
+
+
+def _uid(run_key: str, tag: str) -> UUID:
+    return uuid5(_NS, f"{run_key}:{tag}")
+
+
+def _sha256(payload: bytes) -> str:
+    return hashlib.sha256(payload).hexdigest()
+
+
+# ---------------------------------------------------------------- stage 1
+def _synthetic_sec_snapshot(root: Path) -> Path:
+    """Labeled synthetic fixture in the exact producer snapshot format."""
+    root.mkdir(parents=True, exist_ok=True)
+    values = (300_000_000_000.0, 310_000_000_000.0, 305_000_000_000.0,
+              320_000_000_000.0, 335_000_000_000.0, 350_000_000_000.0)
+    periods = ("2024-09-30", "2024-12-31", "2025-03-31", "2025-06-30",
+               "2025-09-30", "2025-12-31")
+    facts = []
+    for i, (period, val) in enumerate(zip(periods, values, strict=True)):
+        eff = datetime.fromisoformat(period).replace(tzinfo=UTC)
+        avail = eff + timedelta(days=40)
+        facts.append({
+            "period_end": period,
+            "effective_at": eff.isoformat(),
+            "first_available_at": avail.isoformat(),
+            "val": val,
+            "accession_number": f"0000000000-25-00000{i + 1}",
+            "form": "10-Q",
+            "vintage": f"0000000000-25-00000{i + 1}",
+            "unit": "USD",
+        })
+    payload = {"facts": facts}
+    raw = b"i9-synthetic-raw-companyconcept-fixture-not-sec-data"
+    subs = b"i9-synthetic-raw-submissions-fixture-not-sec-data"
+    (root / "normalized_facts.json").write_text(json.dumps(payload, sort_keys=True))
+    (root / "raw_companyconcept.json").write_bytes(raw)
+    (root / "raw_submissions.json").write_bytes(subs)
+    manifest = {
+        "ticker": "SYNTH",
+        "concept": "Assets",
+        "taxonomy": "us-gaap",
+        "unit": "USD",
+        "source": "synthetic-fixture-labeled-not-sec",
+        "fact_count": len(facts),
+        "normalized_sha256": canonical_normalized_sha256(payload),
+        "raw_sha256": _sha256(raw),
+        "submissions_raw_sha256": _sha256(subs),
+    }
+    (root / "manifest.json").write_text(json.dumps(manifest, sort_keys=True, indent=2))
+    return root
+
+
+def _sec_stage(work_dir: Path, sec_dir: Path | None) -> dict:
+    import os
+
+    candidates = [
+        sec_dir,
+        Path(os.environ["ADVISORAI_I9_SEC_SNAPSHOT_DIR"]) if os.environ.get("ADVISORAI_I9_SEC_SNAPSHOT_DIR") else None,
+        Path("/tmp/omp-i5b-facts/artifacts/i5_sec_facts_aapl_assets"),
+        Path(__file__).resolve().parents[1] / "artifacts" / "i5_sec_facts_aapl_assets",
+    ]
+    if os.environ.get("ADVISORAI_I9_FORCE_FIXTURE") == "1":
+        candidates = [sec_dir]
+    label = "SYNTHETIC_FIXTURE_THROUGH_SAME_LOADER"
+    snapshot_dir = next(
+        (p for p in candidates if p is not None and (p / "normalized_facts.json").exists()), None
+    )
+    if snapshot_dir is None:
+        snapshot_dir = _synthetic_sec_snapshot(work_dir / "sec_fixture")
+    else:
+        label = "REAL_SEC_SNAPSHOT"
+    pin = REAL_SEC_PIN if label == "REAL_SEC_SNAPSHOT" else None
+    payload, manifest = verify_snapshot(snapshot_dir, expected_normalized_sha256=pin)
+    facts = parse_facts(payload)
+    as_of = max(f.first_available_at for f in facts) + timedelta(days=1)
+    resolved = resolve_asof_facts(facts, as_of)
+    bars = asof_frozen_bars(facts, as_of)
+    return {
+        "label": label,
+        "snapshot_dir": str(snapshot_dir),
+        "ticker": str(manifest.get("ticker", "SYNTH")),
+        "normalized_sha256": str(manifest["normalized_sha256"]),
+        "fact_count": len(facts),
+        "resolved_periods": [f.period_end for f in resolved],
+        "facts": facts,
+        "as_of": as_of,
+        "bars": bars,
+    }
+
+
+# ---------------------------------------------------------------- stage 3
+def _council(snap: Snapshot, packet, specs):
+    return run_pydantic_council(snapshot=snap, mission_id=_uid(str(snap.artifact_id), "mission"),
+                                packet=packet, specs=specs)
+
+
+def planned_orders_for(*, proposal, weight: Decimal, trigger_price: Decimal,
+                       main_order_id: UUID) -> tuple[PlannedNativeOrder, ...]:
+    """Join: ABSTAIN/non-LONG -> zero orders; LONG -> weight-sized buy."""
+    if proposal is None or proposal.abstained or proposal.stance is not DecisionStance.LONG:
+        return ()
+    qty = (weight * STARTING_CASH / trigger_price).quantize(Decimal("0.0001"), rounding=ROUND_DOWN)
+    qty = max(qty, Decimal("0.001"))
+    return (PlannedNativeOrder(advisor_order_id=main_order_id, side="buy",
+                               quantity=qty, trigger_bar_index=10),)
+
+
+# ---------------------------------------------------------------- stage 5
+def build_optimizer_problem(*, ticker: str, features: dict, snapshot_id: str, as_of: datetime) -> OptimizerInput:
+    momentum = float(features["momentum_3"])
+    vol = max(float(features["rolling_volatility_3"]), 0.01)
+    mu = max(min(momentum, 0.5), -0.5)
+    return OptimizerInput(
+        symbols=(ticker, "CASH_PROXY_SYNTHETIC"),
+        expected_returns=(mu, 0.0),
+        covariance=((vol * vol, 0.0), (0.0, 0.0001)),
+        current_weights=(0.5, 0.5),
+        risk_aversion=1.0,
+        max_weight=0.9,
+        max_turnover=1.0,
+        cost_bps=10.0,
+        snapshot_id=snapshot_id,
+        as_of=as_of.isoformat(),
+    )
+
+
+# ---------------------------------------------------------------- stage 6
+def _btc_window(work_dir: Path, btc_dir: Path | None):
+    import os
+
+    candidates = [btc_dir,
+                  Path(os.environ["ADVISORAI_BTC_SNAPSHOT_DIR"]) if os.environ.get("ADVISORAI_BTC_SNAPSHOT_DIR") else None,
+                  Path("/tmp/p06-evidence/snapshot")]
+    if os.environ.get("ADVISORAI_I9_FORCE_FIXTURE") == "1":
+        candidates = [btc_dir]
+    label = "FIXTURE"
+    root = next((p for p in candidates if p is not None and (p / "bars.json").exists()), None)
+    if root is None:
+        from advisorai.research.btc_spot import build_snapshot
+
+        base = datetime(2024, 1, 1, tzinfo=UTC)
+        rows = []
+        for i in range(60):
+            open_ms = int((base + timedelta(days=i)).timestamp() * 1000)
+            price = Decimal("100") + i
+            rows.append([str(open_ms), str(price), str(price + 2), str(price - 1),
+                         str(price + 1), "10.0", str(open_ms + 86_400_000 - 1),
+                         "1000.0", "10", "50.0", "500.0", "0"])
+        root = work_dir / "btc_fixture"
+        build_snapshot(rows, root, fetched_at="2024-03-01T00:00:00Z")
+    bars_by_symbol, snap_hash = load_snapshot_bars(root)
+    if snap_hash == QUALIFIED_BARS_SHA256:
+        label = "QUALIFIED"
+    window = [
+        {**b, "_close_dt": datetime.fromisoformat(str(b["date"])).replace(tzinfo=UTC) + timedelta(days=1)}
+        for b in list(bars_by_symbol["BTCUSDT"])[-60:]
+    ]
+    return window, snap_hash, label
+
+
+def _make_order(*, oid: UUID, run_key: str, side: str, qty: Decimal, price: Decimal,
+                ts: datetime, instrument: InstrumentIdentity) -> Order:
+    plan = ExecutionPlan(created_at=ts, risk_decision_id=_uid(run_key, "risk-decision"),
+                         target_portfolio_id=_uid(run_key, "target"), policy_version="risk-v1",
+                         instructions=("market",), expires_at=ts + timedelta(minutes=5))
+    order = Order(parent_intent_id=_uid(run_key, "intent"), execution_plan_id=plan.artifact_id,
+                  instrument=instrument, side=side, quantity=qty, order_type="market",
+                  price=price, time_in_force="GTC", idempotency_key=f"i9-{oid}")
+    return order.model_copy(update={"artifact_id": oid})
+
+
+# ------------------------------------------------------------------- run
+def run_i9(work_dir: Path, *, sec_dir: Path | None = None, btc_dir: Path | None = None) -> dict:
+    started = time.perf_counter()
+    work_dir.mkdir(parents=True, exist_ok=True)
+
+    # 1-2. SEC PIT -> Hamilton
+    sec = _sec_stage(work_dir, sec_dir)
+    run_key = sec["normalized_sha256"]
+    features = compute_pit_features(sec["bars"], sec["as_of"])
+
+    # 3. Council (proposal + abstention scenario on the same snapshot)
+    obs = tuple(_uid(run_key, f"obs{i}") for i in range(5))
+    snap = Snapshot(as_of=sec["as_of"], purpose="i9-e2e", observation_ids=obs)
+    packet = frozen_packet(snap)
+    packet["sec-pit-features"] = PacketSource(
+        source_id="sec-pit-features",
+        text=(f"SEC PIT {sec['ticker']} Assets momentum_3={features['momentum_3']:.6f} "
+              f"return_1={features['return_1']:.6f} bar_count={features['bar_count']} "
+              f"normalized_sha256={run_key}"),
+        source_family="sec_edgar_pit",
+        origin=f"sec_edgar_companyconcept:{run_key[:12]}",
+        source_artifact_id=obs[4],
+    )
+    specs = list(default_specs(packet))
+    mom = float(features["momentum_3"])
+    specs[1] = replace(
+        specs[1], source_id="sec-pit-features",
+        output=SpecialistOutput(
+            stance="support" if mom > -0.2 else "oppose",
+            claim=f"SEC PIT momentum_3={mom:.4f} over {features['bar_count']} resolved periods.",
+            source_family="sec_edgar_pit", origin=packet["sec-pit-features"].origin,
+            uncertainty=0.3),
+    )
+    council = _council(snap, packet, tuple(specs))
+    proposal = council.proposal
+    assert proposal is not None
+
+    abstain_specs = (specs[0], replace(specs[1], malformed=True), replace(specs[2], tool_enabled=False))
+    abstain = _council(snap, packet, abstain_specs)
+    assert abstain.proposal is not None and abstain.proposal.abstained
+
+    # 4. DSL candidate + replay verdict over the SEC as-of series
+    resolved = resolve_asof_facts(sec["facts"], sec["as_of"])
+    closes = tuple(Decimal(str(f.val)) for f in resolved)
+    opens = (closes[0],) + closes[:-1]
+    series = {"close": closes, "open": opens}
+
+    def _hit(source: str) -> tuple[float, int, int]:
+        values = dsl.evaluate(dsl.parse(source), series).values
+        correct = total = 0
+        for i in range(len(values) - 1):
+            nxt = closes[i + 1] - opens[i + 1]
+            if values[i] == 0 or nxt == 0:
+                continue
+            total += 1
+            correct += int((values[i] > 0) == (nxt > 0))
+        return (correct / total if total else 0.0, correct, total)
+
+    cand_rate, cand_correct, cand_total = _hit(CANDIDATE_DSL)
+    base_rate, _, _ = _hit(BASELINE_DSL)
+    dsl_hash = dsl.canonical_hash(dsl.parse(CANDIDATE_DSL))
+    dsl_approved = cand_rate >= 0.6 and cand_rate > base_rate
+
+    # 5. Optimizer (explicit scope enable; disabled path tested separately)
+    opt_snapshot_id = f"i9:{run_key}:{proposal.artifact_id}:{dsl_hash}"
+    problem = build_optimizer_problem(ticker=sec["ticker"], features=features,
+                                      snapshot_id=opt_snapshot_id, as_of=sec["as_of"])
+    candidate = solve_mean_variance(problem, enabled=True)
+    recheck = recheck_candidate(candidate, problem)
+    assert not recheck, recheck
+    weight = Decimal(str(candidate.weights[0]))
+
+    # 6. RiskKernel-gated Nautilus backtest (main buy + oversized probe)
+    window, bars_hash, bars_label = _btc_window(work_dir, btc_dir)
+    instrument = InstrumentIdentity(canonical_id=INSTRUMENT_ID, asset_class=AssetClass.CRYPTO,
+                                   venue="approved-venue", venue_symbol="BTCUSDT",
+                                   base_asset="BTC", quote_asset="USDT")
+    main_oid = _uid(run_key, "order:main")
+    probe_oid = _uid(run_key, "order:risk-reject-probe")
+
+    def _prior_close(trigger: int) -> Decimal:
+        return Decimal(str(window[trigger - 1]["adj_close"])).quantize(Decimal("0.01"))
+
+    planned_main = planned_orders_for(proposal=proposal, weight=weight,
+                                      trigger_price=_prior_close(10), main_order_id=main_oid)
+    probe_price = _prior_close(20)
+    probe_qty = ((MAX_ORDER_NOTIONAL * 3) / probe_price).quantize(Decimal("0.0001"), rounding=ROUND_DOWN)
+    planned_probe = PlannedNativeOrder(advisor_order_id=probe_oid, side="buy",
+                                       quantity=probe_qty, trigger_bar_index=20)
+    planned = (*planned_main, planned_probe) if planned_main else ()
+    orders = {
+        main_oid: _make_order(oid=main_oid, run_key=run_key, side="buy",
+                              qty=planned_main[0].quantity, price=_prior_close(10),
+                              ts=window[9]["_close_dt"], instrument=instrument),
+        probe_oid: _make_order(oid=probe_oid, run_key=run_key, side="buy", qty=probe_qty,
+                               price=probe_price, ts=window[19]["_close_dt"], instrument=instrument),
+    }
+
+    ledgers = SqliteLedgers(work_dir / "ledgers.sqlite3")
+    oms = OrderManager(ledgers, PaperVenueAdapter())
+    policy = RiskPolicy(policy_version="risk-v1",
+                        effective_at=window[0]["_close_dt"] - timedelta(days=1),
+                        hard_limits=(RiskLimit(name="max_order_notional", limit=MAX_ORDER_NOTIONAL, unit="USD"),),
+                        approved_by="i9-integrated-demonstration")
+    gate: dict[UUID, bool] = {}
+    gate_reasons: dict[UUID, str] = {}
+
+    def risk_gate(order_id: UUID, prior_close: Decimal, ts) -> bool:
+        order = orders[order_id]
+        check = RiskKernel(KillSwitch()).check_order(
+            order=order, account=AccountState(cash=STARTING_CASH, as_of=ts),
+            market=RiskMarketState(marks={INSTRUMENT_ID: prior_close}), policy=policy)
+        gate[order_id] = check.approved
+        gate_reasons[order_id] = ";".join(check.reasons)
+        if check.approved:
+            oms.create(order)
+            oms.approve_risk(order.artifact_id, RiskDecision(
+                target_portfolio_id=_uid(run_key, "target"), risk_policy_id=policy.artifact_id,
+                outcome=RiskOutcome.APPROVED,
+                authoritative_state_hash=check.authoritative_state_hash or ""), order_check=check)
+        return check.approved
+
+    result = run_nautilus_backtest(window, planned_orders=planned, risk_gate=risk_gate,
+                                   starting_cash_usdt=STARTING_CASH)
+    account_ledger = AccountLedger(ledgers, AccountState(cash=STARTING_CASH, as_of=window[0]["_close_dt"]))
+    for oid in result.risk_rejected_order_ids:
+        oms.create(orders[oid])
+        oms.transition(oid, OrderState.REJECTED)
+    contract_fill_ids = []
+    for fill in result.fills:
+        oid = UUID(fill.client_order_id)
+        oms.transition(oid, OrderState.ROUTED)
+        oms.transition(oid, OrderState.ACKNOWLEDGED)
+        contract_fill = fill.to_contract_fill(order_id=oid)
+        contract_fill_ids.append(str(contract_fill.artifact_id))
+        oms.record_fill(contract_fill, fill.side)
+        account_ledger.apply_fill(contract_fill, fill.side, INSTRUMENT_ID)
+    for oid in orders:
+        if oid in oms.orders and oms.orders[oid].state in {OrderState.FILLED, OrderState.REJECTED}:
+            oms.reconcile(oid)
+
+    # 7. Reconciliation against independent engine-final projection
+    expected_cash = expected_cash_after_fills(STARTING_CASH, result.fills)
+    assert result.final_cash_usdt == expected_cash
+    local_snap = account_ledger.account.snapshot()
+    reconciliation = ReconciliationService(ledgers).run(
+        account=account_ledger.account, orders=oms, account_ledger=account_ledger,
+        venue_snapshot=VenueAccountSnapshot(
+            as_of=window[-1]["_close_dt"] + timedelta(days=1),
+            cash=result.final_cash_usdt or Decimal("0"),
+            positions={INSTRUMENT_ID: result.final_base_asset or Decimal("0")},
+        ),
+    )
+
+    # 8. Registry outcome record linking every stage
+    token = f"i9e2e-{run_key[:12]}"
+    registry = ResearchRegistry(work_dir / "research.sqlite3")
+    hyp_id, factor_id = _uid(run_key, "hypothesis"), _uid(run_key, "factor")
+    exp_id, val_id = _uid(run_key, "experiment"), _uid(run_key, "validation")
+    fixed = sec["as_of"]
+    registry.store(HypothesisCard(
+        artifact_id=hyp_id, created_at=fixed,
+        economic_rationale=f"{token}: SEC PIT momentum proposal {proposal.artifact_id} "
+                            f"drives bounded optimizer sizing; DSL verdict recorded.",
+        universe=f"SEC:{sec['ticker']}+BTCUSDT-{bars_label}",
+        horizon="1bar-fixture-replay",
+        point_in_time_inputs=("sec_pit_assets", "hamilton_features"),
+        baseline="negated momentum DSL",
+        preregistered_plan="candidate hit-rate >= 0.6 and beats negated baseline on SEC as-of series",
+        failure_modes=("fixture labels where stated", "no trading authority"),
+        owner="i9-integrated-demo", expires_at=datetime(2027, 6, 1, tzinfo=UTC)), record_type="hypothesis")
+    registry.store(CandidateFactorArtifact(
+        artifact_id=factor_id, created_at=fixed, dsl_ast_hash=dsl_hash, dsl_source=CANDIDATE_DSL,
+        lineage=(f"sec:{run_key}", f"council-proposal:{proposal.artifact_id}", f"hypothesis:{hyp_id}"),
+        feature_versions=("hamilton-i9-v1",), lookbacks=(1,),
+        universe=f"SEC:{sec['ticker']}", hypothesis_card_id=hyp_id,
+        status=ArtifactStatus.PROPOSED), record_type="factor")
+    registry.link(hyp_id, factor_id, "hypothesis_proposes_factor")
+    env_hash = _sha256(f"i9:{candidate.cvxpy_version}:{result.nautilus_version}".encode())
+    stage_labels = {"sec": sec["label"], "btc_bars": bars_label,
+                    "dsl_series": "SEC_ASOF_SERIES", "council_model": council.model_kind}
+    experiment = ExperimentArtifact(
+        artifact_id=exp_id, created_at=fixed, candidate_id=factor_id,
+        code_hash=_sha256(Path(__file__).read_bytes()), data_snapshot_hash=run_key,
+        environment_hash=env_hash, windows=("sec-asof-all-resolved", "btc-60bar-window"),
+        trial_count=1,
+        status=ArtifactStatus.VALIDATED if (dsl_approved and reconciliation.reconciled) else ArtifactStatus.REJECTED,
+        metrics={
+            "token": token,
+            "sec_normalized_sha256": run_key,
+            "council_proposal_id": str(proposal.artifact_id),
+            "council_snapshot_id": str(proposal.snapshot_id),
+            "sec_observation_id": str(obs[4]),
+            "dsl_hash": dsl_hash, "dsl_approved": str(dsl_approved),
+            "candidate_hit_rate": f"{cand_rate:.4f}", "baseline_hit_rate": f"{base_rate:.4f}",
+            "optimizer_input_hash": candidate.input_hash,
+            "optimizer_weights": ",".join(f"{w:.8f}" for w in candidate.weights),
+            "optimizer_snapshot_id": opt_snapshot_id,
+            "main_order_id": str(main_oid), "risk_probe_order_id": str(probe_oid),
+            "risk_main_approved": str(gate.get(main_oid)),
+            "risk_probe_approved": str(gate.get(probe_oid)),
+            "venue_fill_ids": ",".join(f.venue_fill_id for f in result.fills),
+            "reconciliation_id": str(reconciliation.artifact_id),
+            "reconciliation_reconciled": str(reconciliation.reconciled),
+            "stage_labels": json.dumps(stage_labels, sort_keys=True),
+            "trading_authority": "none",
+        })
+    registry.store(experiment, record_type="experiment")
+    registry.link(factor_id, exp_id, "factor_tested_by_experiment")
+    approved = bool(dsl_approved and reconciliation.reconciled and gate.get(main_oid) is True
+                    and gate.get(probe_oid) is False)
+    registry.store(ValidationReport(
+        artifact_id=val_id, created_at=fixed, experiment_id=exp_id,
+        leakage_check="Hamilton/SEC as-of resolution is past-only by construction",
+        temporal_validation="DSL scored vs next resolved period only",
+        multiple_testing="one preregistered candidate + negated baseline, both retained",
+        independent_replay=f"optimizer recheck={list(recheck)}; engine cash == expected cash; "
+                           f"reconciliation={reconciliation.reconciled}",
+        stability="deterministic ids from SEC normalized hash; Nautilus deterministic seed path",
+        portfolio_incrementality="CVXPY candidate rechecked independently; no trading authority",
+        approved=approved,
+        rationale=f"{token} approved={approved}: dsl={dsl_approved} reconciled={reconciliation.reconciled}"),
+        record_type="validation")
+    registry.link(exp_id, val_id, "experiment_validated_by")
+
+    def _ver(pkg: str) -> str:
+        try:
+            return str(importlib.metadata.version(pkg))
+        except importlib.metadata.PackageNotFoundError:
+            return "unknown"
+
+    manifest = {
+        "run_key_sec_normalized_sha256": run_key,
+        "stage_labels": stage_labels,
+        "sec": {"ticker": sec["ticker"], "fact_count": sec["fact_count"],
+                "resolved_periods": sec["resolved_periods"], "as_of": sec["as_of"].isoformat()},
+        "features": {k: (float(v) if isinstance(v, (int, float)) else v) for k, v in features.items()},
+        "council": {
+            "proposal_id": str(proposal.artifact_id), "snapshot_id": str(proposal.snapshot_id),
+            "stance": proposal.stance.value, "abstained": proposal.abstained,
+            "evidence_ids": [str(e) for e in proposal.evidence_ids],
+            "sec_observation_id": str(obs[4]),
+            "model_kind": council.model_kind, "live_llm_call": council.live_llm_call,
+            "pydantic_ai_version": _ver("pydantic-ai"),
+            "abstain_scenario": {"stance": abstain.proposal.stance.value if abstain.proposal else None,
+                                 "abstained": abstain.proposal.abstained if abstain.proposal else None,
+                                 "planned_orders": 0},
+        },
+        "dsl": {"hash": dsl_hash, "approved": dsl_approved,
+                "candidate_hit_rate": round(cand_rate, 4), "baseline_hit_rate": round(base_rate, 4),
+                "correct": cand_correct, "predictions": cand_total},
+        "optimizer": {"input_hash": candidate.input_hash, "problem_hash": problem_hash(problem),
+                      "snapshot_id": opt_snapshot_id, "weights": list(candidate.weights),
+                      "solver": candidate.solver, "solver_status": candidate.solver_status,
+                      "cvxpy_version": candidate.cvxpy_version, "recheck": list(recheck)},
+        "execution": {
+            "nautilus_version": result.nautilus_version, "engine_class": result.engine_class,
+            "bars_hash": bars_hash, "bars_processed": result.bars_processed,
+            "planned_order_ids": [str(p) for p in result.planned_order_ids],
+            "submitted_client_order_ids": list(result.submitted_client_order_ids),
+            "risk_rejected_order_ids": [str(p) for p in result.risk_rejected_order_ids],
+            "gate": {str(k): v for k, v in gate.items()},
+            "gate_reasons": {str(k): v for k, v in gate_reasons.items()},
+            "fills": [{"venue_fill_id": f.venue_fill_id, "client_order_id": f.client_order_id,
+                       "side": f.side, "quantity": str(f.quantity), "price": str(f.price),
+                       "fee": str(f.fee)} for f in result.fills],
+            "contract_fill_ids": contract_fill_ids,
+            "final_cash_usdt": str(result.final_cash_usdt), "expected_cash_usdt": str(expected_cash),
+            "ledger_cash_usdt": str(local_snap.cash),
+            "final_base_asset": str(result.final_base_asset),
+        },
+        "reconciliation": {"id": str(reconciliation.artifact_id),
+                           "account_state_hash": reconciliation.account_state_hash,
+                           "reconciled": reconciliation.reconciled,
+                           "discrepancies": list(reconciliation.discrepancies),
+                           "order_ids": [str(o) for o in reconciliation.order_ids],
+                           "fill_ids": [str(f) for f in reconciliation.fill_ids]},
+        "registry": {"hypothesis_id": str(hyp_id), "factor_id": str(factor_id),
+                     "experiment_id": str(exp_id), "validation_id": str(val_id),
+                     "validation_approved": approved, "token": token},
+        "versions": {"cvxpy": candidate.cvxpy_version, "nautilus_trader": result.nautilus_version,
+                     "pydantic_ai": _ver("pydantic-ai"), "sf-hamilton": _ver("sf-hamilton")},
+        "resources": {"elapsed_s": round(time.perf_counter() - started, 3),
+                      "max_rss_kb": resource.getrusage(resource.RUSAGE_SELF).ru_maxrss},
+        "gaps": [
+            "no production join Hamilton-features -> council packet (demo glue only)",
+            "no production join DSL verdict -> optimizer gating (verdict carried as metadata)",
+            "no production join optimizer weights -> order sizing (demo glue only)",
+            "council non-SEC sources remain I2 frozen packet; FunctionModel, no live LLM",
+            "Hermes builder #250 not merged: no code-candidate generation stage",
+            "Nautilus venue is simulated exchange on labeled BTC bars; no venue/paper admission",
+        ],
+    }
+    (work_dir / "manifest.json").write_text(json.dumps(manifest, sort_keys=True, indent=2))
+    return manifest
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--work-dir", type=Path, default=Path("/tmp/i9-e2e-evidence"))
+    parser.add_argument("--sec-dir", type=Path, default=None)
+    parser.add_argument("--btc-dir", type=Path, default=None)
+    args = parser.parse_args()
+    print(json.dumps(run_i9(args.work_dir, sec_dir=args.sec_dir, btc_dir=args.btc_dir),
+                     sort_keys=True, indent=2))
+
+
+if __name__ == "__main__":
+    main()
