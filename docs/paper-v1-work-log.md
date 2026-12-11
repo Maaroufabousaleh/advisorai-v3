@@ -483,3 +483,116 @@ Credentials and raw private data never enter this log.
   rot is caught by CI, not at rehearsal time.
 - Verification: 2 passed in ~15s; `ruff check` + `format --check`
   clean. Rows stay OPEN. No tracker row change.
+
+## 2026-12-10 — Autonomous integration checkpoint (draft PRs #230–#233)
+
+- Base `072e7c7` (origin/main). Tracker unchanged: **6/10 DONE (P01–P05, P07),
+  NOT READY.** No row flips; no merges performed by this session.
+- P06 forward qualification (draft PR #231, commit `6a3b49a`): forward
+  window 6/181 decisions, unscoreable; `SHADOW_LIVE_ARMED` unset and NOT
+  armed by agents. New one-command offline scorer
+  (`scripts/score_btc_forward.py`) fixture-proven; live view exits
+  INCOMPLETE naming `record 2026-12-04`. Owner action (exact, in PR #231,
+  as corrected by audit PR #236):
+  after merge to `main`, `gh variable set SHADOW_LIVE_ARMED --body "true"`,
+  then one-off live dispatch `dates=2026-12-04…2026-12-08` (Dec 9
+  quarantine / Dec 10 schedule nuances per audit PR #236); earliest
+  guaranteed verdict 2027-06-05. Dry-run schedule green daily; live
+  record schedule fails daily at the arm gate (expected).
+- P08/P09 integration prep (draft PR #232, commits `e4abe49` + lint fix
+  `de4517b`): prep harness extended with `--strategy-descriptor`
+  (NON-APPROVED-stamped), `--risk-reject-cycles`,
+  `--unapproved-attempts`, `--fault {stale,outage,ambiguous-ack,mismatch,estop}`;
+  shared-OMS hydration bug fixed. 10/10 black-box tests pass. Gap map:
+  `docs/paper-v1-p08-integration-gapmap.md`. P08/P09 stay OPEN (need
+  P06-approved strategy + integrated venue fault evidence). Pre-existing:
+  `test_strategy_approval_gate.py` 6 failures identical on clean base
+  (pydantic drift, untouched by #232).
+- Portfolio optimization bakeoff (draft PRs #230 CVXPY `e184649`, #233
+  skfolio `104565f`): both disabled-by-default, research-env only. CVXPY
+  leg agrees with skfolio challenger (weights [0.48667, 0.51333] vs
+  [0.48968, 0.51032]; utility gap 6.8e-8); both beat required benchmarks
+  on the frozen fixture moments. RESEARCH ONLY; no admission sought.
+- CI observed 2026-12-10: #230 and #231 fully green incl. Dashboard build;
+  #232 lint green after `de4517b`; #233 pending at log time. Upstream
+  picomatch still 4.0.7 (no patched release); audit gate not modified.
+- Blockers unchanged: forward data accumulation (P06), owner strategy
+  approval, picomatch upstream fix. No venue writes, no secrets loaded,
+  no orders submitted by this session.
+- Independent AI review (fresh reviewer session, comments on each PR):
+  all four CHANGES REQUESTED — #230 P2 recheck failures ignored;
+  #231 P1 scorer horizon rejected final-day T+2 fill; #232 P2 alternate
+  approval claims preserved; #233 P2 fabricated solver status. Fixes
+  pushed same session: #230 `09028ac`, #231 `db2f922`, #232 `e780716`,
+  #233 `b212d17`, each with regression tests; re-review + CI rerun are
+  the remaining step before any owner merge decision. No approvals
+  given by agents; merges remain owner-ordered.
+- Re-review at fixed heads (CI reruns green on all four): #230, #232,
+  #233 APPROVE on first re-review; #231 needed one round-2 fix
+  (drawdown horizon, `27c560f`) and then APPROVE. All verdicts are
+  review comments only; no GitHub approvals or merges by agents.
+  Merges of #230–#233 (+ this log PR) remain owner-ordered.
+
+## 2026-12-10 — Waves 2–4 checkpoint (full roadmap, draft PRs #235–#244)
+
+- PAPER-V1 unchanged: 6/10, NOT READY. P06 audit (#236): 181 decisions
+  derived from preregistered Amendments 1–2; earliest guaranteed verdict
+  corrected to **2027-06-05**; Dec 4–8 dispatch valid-missed, Dec 9
+  quarantined, Dec 10 via schedule. PR #231 packet corrected accordingly.
+- Picomatch (#235): advisory GHSA-fc5q-39xc-vjpf **withdrawn 2026-11-18**;
+  latest release still 4.0.7, no patched version. Dashboard CI green via
+  withdrawal; gate untouched; watch criteria in memo.
+- I1 Nautilus (#238 @40f2a5c): real BacktestEngine 1.231.0 replay joined to
+  RiskKernel/OMS identity map; APPROVE. I3 Prefect+Hamilton (#237
+  @649007c): native retry recovery + PIT Hamilton graph; APPROVE.
+- Defects (#239 @51165f0): strategy-gate failures = editable-install src
+  shadowing (fixed via pytest pythonpath src-first); LightGBM test =
+  missing optional-extra guard (fixed). APPROVE.
+- I2 PydanticAI (#241 @883a64e): real agent-loop council, FunctionModel
+  honestly labeled (live call pending credentials); APPROVE.
+- I4 LightGBM fabric (#240): real inference vs baseline
+  (`adds_marginal_value=false` recorded); provenance-label P2 fix +
+  Chronos-2-small/TTM-R2 weights inference in progress on same branch.
+- I7 Qlib (#242 @e4a71b9): real benchmark on frozen private snapshot,
+  challenger **not promoted** (net +2063.63 vs buy-hold +8767.23 bps);
+  pinned mlflow==3.18.1 install set re-proven clean.
+- I5 SEC EDGAR (#243 @4ccfae0): real keyless PIT filing snapshot (AAPL,
+  acceptance-timestamp semantics); reuse-identity P1 fixed.
+- E-registry GitHub verification (#244 @cf05b09): digest-verified release
+  assets in Scout, live smoke passed; APPROVE.
+- Environment limit hit 2026-12-10: OpenCode Go 5h usage limit (reviewer
+  models 402/429, resets ~4h). Fix re-reviews for #240/#242/#243 pending
+  reset; coordinator spot-checked #242/#243 fixes (sound). CI green on
+  all wave heads observed. No merges/approvals by agents.
+- Wave 5: I1.5 lifecycle (#246 @12923f4, stacked on #238): kill-switch/
+  stale variants zero-submission; restart recovers via canonical ledger
+  (engine re-instantiated, honest); ETH fixture slice cash-exact.
+  I5 company-facts (#245 @c8ae2c2): real AAPL us-gaap/Assets PIT snapshot
+  (acceptance-joined, 16 facts). Both CI green; coordinator spot-checked.
+- Wave 6: I6 Research Brain (#247 @e245efb): bounded Scout→hypothesis→
+  DSL→replay→registry cycle, idempotent restart, accepted+rejected
+  retrievable, no trading authority; Hermes still OPEN honestly. CI green.
+- I4 follow-up (#240 @24dcb22): Chronos-2-small + TTM-R2 pinned weights
+  (110 MB total) in shared HF cache; real Chronos2 inference MAE 107.43
+  vs naive 107.83 bps (CPU); provenance P2 fixed. TTM forward pass pending.
+- Pending: Prefect persistent-server recovery (I3 follow-up running);
+  independent re-reviews #240/#242/#243/#245/#246/#247 blocked on
+  provider 5h usage limit (resets ~2026-12-11T02:00Z approx).
+- Wave 7: I3 persistent-server recovery (#248 @e9b85a5, stacked on #237):
+  real Prefect server stop/restart, exactly-one artifact, RSS recorded.
+  I3↔I5 qualified flow (#249 @7d2978c, stacked on #248): Hamilton features
+  over real SEC PIT facts, hash fail-closed, leakage invariance;
+  **I3 → PASS (INTEGRATION)** (not paper-admitted). CI green both.
+- I4 TTM-R2 (#240 @7aafc0b): real forward pass MAE 153.16 vs naive
+  107.83 bps — worse on the synthetic window, recorded honestly.
+  CI green. Kronos/FinBERT slice in progress on same branch.
+- Re-review backlog complete (fresh-session reviewers; reviewer-model
+  route credit-blocked 402, task-route used — independence preserved):
+  APPROVE #240 @4f2657b (Kronos loader/Chronos quarantine/provenance
+  fixes), #242 @e4a71b9, #243 @d25629e (end-of-day fallback + bounded
+  gzip), #245 @37f1ff0, #246 @12923f4, #247 @e245efb, #248 @e9b85a5,
+  #249 @7972234 (combined persistent+SEC test; I3 PASS (INTEGRATION)).
+  All wave heads CI green. Every draft PR #230–#249 now has CI green +
+  independent APPROVE comment. Merges remain owner-ordered; suggested
+  order in RESUME state. PAPER-V1 still 6/10 NOT READY; P06 verdict
+  2027-06-05 pending owner arm.

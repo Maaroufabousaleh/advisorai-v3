@@ -26,6 +26,12 @@ from .cards import (
     ResearchSourceFamily,
     ResearchSourceUse,
 )
+from .github_release import (
+    GitHubReleaseAsset,
+    fetch_github_asset_body,
+    parse_github_release_assets,
+    verify_asset_bytes,
+)
 from .jobs import JobState, ResearchCoordinator, ResearchJob, ResearchRole
 from .registry import ResearchRegistry
 from .source_policy import ResearchSourcePolicy
@@ -79,6 +85,7 @@ class _SourceMetadata:
     source_document_reference: str | None = None
     work_reference: str | None = None
     openalex_best_location: bool = False
+    github_release_assets: tuple[GitHubReleaseAsset, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -409,6 +416,11 @@ class ResearchMetadataScout:
         source_document_reference = None
         work_reference = None
         openalex_best_location = False
+        github_release_assets: tuple[GitHubReleaseAsset, ...] = ()
+        if provider is ResearchMetadataProvider.GITHUB_RELEASE_API:
+            raw_assets = parsed.get("github_release_assets")
+            if isinstance(raw_assets, tuple):
+                github_release_assets = raw_assets
         if provider in {
             ResearchMetadataProvider.OPENALEX_API,
             ResearchMetadataProvider.CROSSREF_API,
@@ -531,6 +543,7 @@ class ResearchMetadataScout:
             source_document_reference=source_document_reference,
             work_reference=work_reference,
             openalex_best_location=openalex_best_location,
+            github_release_assets=github_release_assets,
         )
 
     def _verify_arxiv_source(
@@ -822,6 +835,19 @@ class ResearchMetadataScout:
             metadata.version_reference,
             license_file,
         )
+        if metadata.github_release_assets:
+            asset_client = self.source_clients.get("github_release_asset")
+            if asset_client is None:
+                raise ValueError("GitHub release asset client is unavailable")
+            for asset in metadata.github_release_assets:
+                if cancelled() or time.monotonic() >= deadline:
+                    raise _RateBudgetExpired(
+                        "GitHub release asset exceeds the remaining Scout budget"
+                    )
+                body, _observed = fetch_github_asset_body(
+                    asset_client, asset, timeout_seconds=_METADATA_TIMEOUT_SECONDS
+                )
+                verify_asset_bytes(asset, body, max_asset_bytes=_MAX_SOURCE_DOCUMENT_BYTES)
         return _VerifiedGitHubRelease(
             license_claim=license_claim,
             license_evidence_sha256=license_sha256,
@@ -1170,6 +1196,12 @@ class ResearchMetadataScout:
                     version_reference=version_reference,
                     version_label=version_label,
                     source_document_reference=document_reference,
+                    github_release_assets=parse_github_release_assets(
+                        data.get("assets"),
+                        owner=_github_release_source_parts(source_url)[0],
+                        repository=_github_release_source_parts(source_url)[1],
+                        tag=version_label,
+                    ),
                 )
             return parsed
         if provider is ResearchMetadataProvider.FRED_API:
@@ -1387,6 +1419,20 @@ class ResearchMetadataScout:
             "github_release_archive": SafeHttpClient(
                 HttpClientConfig(
                     allowed_hosts=("codeload.github.com",),
+                    timeout_seconds=_METADATA_TIMEOUT_SECONDS,
+                    max_retries=0,
+                    requests_per_second=1,
+                    max_response_bytes=_MAX_SOURCE_DOCUMENT_BYTES,
+                    user_agent="advisorai-v3/research-metadata-scout",
+                )
+            ),
+            "github_release_asset": SafeHttpClient(
+                HttpClientConfig(
+                    allowed_hosts=(
+                        "github.com",
+                        "objects.githubusercontent.com",
+                        "release-assets.githubusercontent.com",
+                    ),
                     timeout_seconds=_METADATA_TIMEOUT_SECONDS,
                     max_retries=0,
                     requests_per_second=1,

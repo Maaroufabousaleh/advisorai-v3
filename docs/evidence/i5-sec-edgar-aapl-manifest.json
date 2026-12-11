@@ -1,0 +1,32 @@
+{
+  "acceptance_fallback_count": 0,
+  "cik": "0000320193",
+  "coverage_note": "recent-filings window only; older EDGAR citation archives not fetched",
+  "duplicate_accessions_skipped": 0,
+  "earliest_accepted_at": "2024-02-01T23:03:38+00:00",
+  "fact_count": 12,
+  "filing_count": 12,
+  "forms": {
+    "10-K": 3,
+    "10-Q": 9
+  },
+  "latest_accepted_at": "2026-11-03T13:05:15+00:00",
+  "max_gap_between": [
+    "0000320193-26-000020",
+    "0000320193-26-000026"
+  ],
+  "max_gap_days": 95.12792824074074,
+  "missing_report_date_count": 0,
+  "normalized_sha256": "7b81c9d9f621e9f8ca2dbf1fb9d5f04a0a4990a9ec9b71d46cbdbeaa9eff2be3",
+  "raw_bytes": 163708,
+  "raw_sha256": "ca5b426d5a337ffab725490acd7d096fdeb0a345e85daa845fcb111101db780a",
+  "report_date_range": [
+    "2023-12-30",
+    "2026-09-26"
+  ],
+  "retrieved_at": "2026-12-10T21:32:07.631465+00:00",
+  "source": "sec_edgar_submissions",
+  "source_url": "https://data.sec.gov/submissions/CIK0000320193.json",
+  "ticker": "AAPL",
+  "unusable_rows_skipped": 0
+}
