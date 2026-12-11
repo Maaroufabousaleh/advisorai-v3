@@ -145,4 +145,11 @@ CPU only; RSS/elapsed recorded in the run log, not the manifest.
 
 ## Deviations
 
-None at registration time (2026-12-10).
+- **2026-12-10 (before main run; found by unit tests on a synthetic test
+  series only, no evaluation results seen):** the deepest-horizon training
+  set is empty/<10 rows at the earliest cutoffs. Ridge and LightGBM then
+  predict 0.0 (identical to naive-zero) at that cutoff — mirroring the
+  existing runner's <10-row `ModelUnavailable` threshold, without dropping
+  cutoffs from paired comparisons. Affects only the earliest screen
+  cutoffs; holdout/validation unaffected (verified in results by
+  active-fraction and row counts).
