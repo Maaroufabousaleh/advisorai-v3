@@ -11,7 +11,6 @@ import json
 import subprocess
 import sys
 from pathlib import Path
-from uuid import uuid4
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src"))
@@ -40,7 +39,7 @@ def _secrets_file(tmp_path: Path, *, key: str = _SECRET) -> Path:
     path.write_text(
         "\n".join(
             (
-                f'export ADVISORAI_LLM_PROVIDER="openrouter"',
+                'export ADVISORAI_LLM_PROVIDER="openrouter"',
                 'export ADVISORAI_LLM_MODEL="synthetic/model-v1"',
                 'export ADVISORAI_LLM_BASE_URL="https://openrouter.ai/api/v1"',
                 f'export ADVISORAI_LLM_API_KEY="{key}"',
