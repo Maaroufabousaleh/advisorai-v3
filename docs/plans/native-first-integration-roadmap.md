@@ -345,6 +345,25 @@ universe wider than SPY/TLT (rank IC here is a 2-asset sanity check, not evidenc
 [research-replay-v1.md](research-replay-v1.md) baseline, frozen snapshot manifest
 hash `86183246194fb712…` (private data stays local; only aggregates recorded here).
 
+**Universe expansion 2026-12-10 — dataset v1 built, survivorship caveat explicit:**
+`scripts/build_qlib_universe.py` builds a 2010-01-01–2025-12-31 daily universe with
+`available_at` (16:00 America/New_York) semantics, Yahoo chart OHLC (split-adjusted,
+dividend-unadjusted) kept separate from total-return `close_adj` and per-day
+`adj_factor`, SEC EDGAR CIK identity, and a gap-aligned (NaN-filled) Qlib provider.
+Attempted 128 tickers (105 current incl. SPY/QQQ/TLT/GLD, 17 delisted, 6 former);
+105 present-day names are in the provider, **0 delisted** — Yahoo 404'd every
+delisted ticker, Nasdaq likewise, and Stooq's CSV/bulk routes were gated or
+denied in this environment (terms also bar redistribution) — so this is **not**
+PIT index membership and carries HIGH residual survivorship bias; no unbiased
+performance claim may cite it. Qlib Alpha158 smoke over the provider passes at
+universe scale (105/105 instruments, 158 features, 2024 sample; features only, no
+model or returns). Downloads 43.4 MB total, single cached downloads; raw/provider
+stay in gitignored `artifacts/`, hashes+coverage in
+`docs/evidence/qlib-universe-manifest.json`. Full source evaluation, coverage/gap
+report and bias caveats: [qlib-universe-source-evaluation-2026-12-10.md](../evidence/qlib-universe-source-evaluation-2026-12-10.md).
+The “any universe wider than SPY/TLT” item above is satisfied for *features* only;
+strategy evidence still requires a licensed PIT/delisted universe. I7 status unchanged.
+
 **Scoped candidates:** Trading-R1 for a distinct difficult financial reasoning role; ai-hedge-fund for a reproducible valuation method; EdgarTools for parser robustness; skfolio/CVXPY for one allocation need; LEAN for occasional cross-engine checks; Freqtrade for selected lookahead-test methods; QuantaAlpha/AlphaAgent/WorldQuant tools only after exact code/license/rights/role reviews. FinceptTerminal was accepted as a UX and connector reference. Run an explicit evaluation of one named separable component against the existing UI or a direct client before adopting code. Record maintenance, license and provider rights, measured incremental value and the resulting decision. OpenTerminal remains a separate reference. Reject duplicating OMS, risk, data truth or execution just to increase library count.
 
 **PASS:** each selected initial tool executes its native implementation, emits a typed, reproducible result, and has a named value/cost comparison. A challenger that loses a fair benchmark is recorded as rejected; no pretend improvement.
