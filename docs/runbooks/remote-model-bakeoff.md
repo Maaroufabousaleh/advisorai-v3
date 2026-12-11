@@ -96,6 +96,26 @@ latency, token counts, billed cost, safe failure classes, and whether a tool
 was called. They explicitly record `tool_execution_status=not_executed`; a
 gateway probe never claims that a deterministic evidence tool ran.
 
+### Free-model qualification matrix (2026-12-11)
+
+`docs/plans/free-model-qual-matrix-2026-12-11.md` records a bounded
+zero-price benchmark (`scripts/run_free_model_qual_matrix.py`, $0 billed)
+of the structured-capable free set on extraction / reasoning / JSON-only
+tasks. Per-task guidance:
+
+- **L1 base (default): `meta/muse-ember-1.1:free`** — clean passes on
+  structured extraction and JSON-only tasks; financial-reasoning cell
+  unproven (`blank_content` on its only attempt) — retest at ≥180 s
+  spacing before relying on it for reasoning-format roles.
+- **First recorded fallback (429/breaker only):**
+  `nvidia/nemotron-3.5-super-vl:free` (only model passing all three
+  tasks), then the `openrouter/free` router / pinned
+  `nvidia/nemotron-3-ultra-550b-a55b:free` (T1-proven).
+- Every fallback id must be pricing-zero-verified against live `/models`
+  at preflight; pin fallbacks to free ids only (never a priced model
+  behind a `:free` entry), and record `actual_model` per call because
+  resolved dated snapshots rotate.
+
 ## Historical exact-route stability window / optional endurance diagnostic
 
 The short bake-off is not a 24-hour route gate. The resumable stability runner
