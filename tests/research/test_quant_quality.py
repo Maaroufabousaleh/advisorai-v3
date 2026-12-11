@@ -94,6 +94,17 @@ def test_predict_all_deterministic_past_only(bars: list[dict[str, object]]) -> N
         assert second[name][21][-1] == pytest.approx(first[name][21][-1], abs=1e-12)
 
 
+def test_predict_all_finite_at_early_cutoff(bars: list[dict[str, object]]) -> None:
+    # Regression (2026-12-10): at index 251 mom_252 is undefined; every
+    # model/horizon prediction must still be finite (naive-zero fallback).
+    closes = [float(b["adj_close"]) for b in bars]
+    preds = predict_all(closes, [251])
+    for name in MODEL_NAMES:
+        for h in (1, 5, 21):
+            assert math.isfinite(preds[name][h][0]), (name, h)
+    assert preds["momentum_drift"][21] == [0.0]
+
+
 def test_evaluate_series_reproducible(bars: list[dict[str, object]]) -> None:
     a = evaluate_series("SPY", bars, dataset_label="synthetic-fixture")
     b = evaluate_series("SPY", bars, dataset_label="synthetic-fixture")

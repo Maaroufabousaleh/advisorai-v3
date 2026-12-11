@@ -153,6 +153,8 @@ agent path.
 
 **PASS:** selected real inference works and contributes valid typed evidence under tested resource/failure limits. Models that fail resource or model-specific tests remain explicitly BLOCKED without blocking every other model.
 
+**Quant-quality diagnosis 2026-12-10 (research only, no promotion):** preregistered paired comparison (naive-zero, momentum-drift, EWMA63, ridge, LightGBM) on the synthetic fixture + private SPY/TLT snapshot, 120 month-end cutoffs each, horizons 1/5/21. No candidate passes the preregistered both-symbols holdout gate (C1–C3); all are REJECTED FOR PROMOTION in the [negative-results log](negative-results-log.md) (NR-2026-12-10-01/02). LightGBM's only holdout win is single-symbol (private SPY net 5864.79 > buy-and-hold 5327.27 bps; TLT −3221.08 ≪ −1571.58). Foundation-model n=1-window results from PR #240 remain inconclusive/worse-than-naive as recorded there. I4 status unchanged.
+
 ## I5 — Qualified financial data, equities and event intelligence
 
 **Goal:** Give agents and models authoritative, time-aware evidence for crypto **and** U.S. equities, ETFs and bonds.
@@ -207,6 +209,8 @@ rights are unavailable.
 **Scoped candidates:** Trading-R1 for a distinct difficult financial reasoning role; ai-hedge-fund for a reproducible valuation method; EdgarTools for parser robustness; skfolio/CVXPY for one allocation need; LEAN for occasional cross-engine checks; Freqtrade for selected lookahead-test methods; QuantaAlpha/AlphaAgent/WorldQuant tools only after exact code/license/rights/role reviews. FinceptTerminal was accepted as a UX and connector reference. Run an explicit evaluation of one named separable component against the existing UI or a direct client before adopting code. Record maintenance, license and provider rights, measured incremental value and the resulting decision. OpenTerminal remains a separate reference. Reject duplicating OMS, risk, data truth or execution just to increase library count.
 
 **PASS:** each selected initial tool executes its native implementation, emits a typed, reproducible result, and has a named value/cost comparison. A challenger that loses a fair benchmark is recorded as rejected; no pretend improvement.
+
+**Simple-baseline benchmark 2026-12-10 (precondition note for I7.1):** the preregistered quant-quality comparison (see I4 note above) is the simple-alternative baseline any Qlib/Alpha158+LightGBM claim must beat: on the private holdout no lagged-return model — LightGBM included — beats naive MAE on TLT or buy-and-hold net on both symbols after costs. Qlib/RD-Agent/Optuna work stays gated on beating these recorded baselines on untouched windows; all trials and rejections retained per I7.3/I7.5. I7 status unchanged.
 
 ## I8 — Multi-asset paper trading
 

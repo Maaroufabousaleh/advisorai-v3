@@ -153,3 +153,18 @@ CPU only; RSS/elapsed recorded in the run log, not the manifest.
   cutoffs from paired comparisons. Affects only the earliest screen
   cutoffs; holdout/validation unaffected (verified in results by
   active-fraction and row counts).
+- **2026-12-10 (after first run, bugfix; run-1 payload `a2ef8334…ada71`
+  DISCARDED):** private screen `momentum_drift` MAE was NaN — the first
+  private cutoff is index 251, where `mom_252` is undefined (features need
+  ≥252 bars). Fix: momentum-drift predicts 0.0 (naive) when `mom_252` is
+  non-finite; finite-output regression test added. Holdout/validation
+  cutoffs (index ≫ 252) were unaffected, but only the rerun counts.
+
+## Results (post-run pointer, added 2026-12-10)
+
+All outcomes, hypothesis verdicts (H1–H5), and gate C1–C3 verdicts are
+recorded in the permanent [negative-results log](negative-results-log.md)
+(NR-2026-12-10-01). Payload sha256
+`91b98fd512797e8599d14d35389242ca9175d51528d71ce2d3970474f7e0977e`
+(two runs byte-identical). No candidate passed; no promotion claimed.
+

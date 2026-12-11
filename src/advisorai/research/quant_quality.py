@@ -111,7 +111,7 @@ def predict_all(
         name: {h: [] for h in HORIZONS} for name in MODEL_NAMES
     }
     for t in cutoffs:
-        mom252 = float(feats[t][3])
+        mom252 = float(feats[t][3]) if np.isfinite(feats[t][3]) else 0.0
         for h in HORIZONS:
             out["naive_zero"][h].append(0.0)
             out["momentum_drift"][h].append(mom252 * h / 252.0)
