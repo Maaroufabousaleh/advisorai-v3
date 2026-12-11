@@ -94,7 +94,7 @@ not capture where its return comes from.
 
 **No strategy meets the preregistered candidate gate.** All model
 strategies are REJECTED FOR PROMOTION in this scope (negative-results
-log NR-2026-12-10-04).
+log NR-2026-12-10-05).
 
 ## Verdicts (framework vs strategy, separated)
 

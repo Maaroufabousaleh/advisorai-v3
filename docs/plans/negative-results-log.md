@@ -106,7 +106,7 @@ Reopen trigger: licensed PIT constituents + delisted bars (paid procurement
 decision), or explicit Stooq bulk consent — never gate circumvention.
 SEC EDGAR identity metadata remains adopted (CIKs resolved 15/17 delisted names).
 
-## NR-2026-12-10-04 — Qlib corrected experiment: no 105-ticker strategy passes the preregistered gate (2026-12-11)
+## NR-2026-12-10-05 — Qlib corrected experiment: no 105-ticker strategy passes the preregistered gate (2026-12-11)
 
 Preregistration: `qlib-corrected-experiment-preregistration-2026-12-10.md`
 (committed before any run; deviations D0/D1 logged there). Results:
