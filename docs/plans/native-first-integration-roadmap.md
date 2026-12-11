@@ -153,6 +153,16 @@ agent path.
 
 **PASS:** selected real inference works and contributes valid typed evidence under tested resource/failure limits. Models that fail resource or model-specific tests remain explicitly BLOCKED without blocking every other model.
 
+**I4 size-blocked sentiment models measured 2026-12-10 (SYNTHETIC_TEXT_FIXTURE, CPU, transformers 5.5.4 / torch 2.10.0+cpu, one model per process):** `finsentiment-deberta-v3` (`anabdd/finsentiment-deberta-v3-base@f2312de9…`, 737,722,356 B, sha256 `04102b01…1af5bc`, Apache-2.0) and ModernFinBERT (`tabularisai/ModernFinBERT@6c6de833…`, 598,442,860 B, sha256 `498df8a3…a78dec`, Apache-2.0) were downloaded once into the shared HF cache; the earlier `BLOCKED_SIZE_BUDGET` was a self-imposed 600 MB wave cap, not a host limit (~852G free). Benchmark: `scripts/run_i4_size_blocked_sentiment.py --candidate <name>` on a 12-headline labeled synthetic fixture (first 3 are the PR #240 finbert-minilm headlines, so the original subset stays comparable), ModernFinBERT `bearish/bullish` labels normalized explicitly (`bullish→positive`, `bearish→negative`), raw labels retained.
+
+| Candidate | Weights | Agreement (12 synthetic / original 3) | Inference ms/headline | Peak RSS (own process) | Disposition |
+|---|---|---|---|---|---|
+| finbert-minilm (baseline) | 133,467,916 B, sha256 `6472624b…36857e`, MIT | 12/12 (3/3) | 34.6 | 505 MiB | **Keep as primary fast sentiment** (unchanged) |
+| ModernFinBERT | 598,442,860 B, sha256 `498df8a3…a78dec`, Apache-2.0 | 12/12 (3/3) | 128.8 | 881 MiB | **Keep as qualified challenger only** — 4.5× baseline weights, 3.7× latency, 1.7× RSS, zero measured gain on this fixture; training-data provenance review (license audit) still outstanding; re-evaluate on real labeled headlines before any primary role |
+| finsentiment-deberta-v3 | 737,722,356 B, sha256 `04102b01…1af5bc`, Apache-2.0 | 12/12 (3/3) | 141.6 | 884 MiB | **Drop from active roster** — largest and slowest per headline with no measured gain over the 133 MB baseline; benchmark evidence and cache retained, re-admit only if it beats finbert-minilm on a real labeled finance-sentiment set |
+
+All three tie on this fixture — it is deliberately easy synthetic text, so **no accuracy advantage is claimed for either large model**; differentiation above is size/latency/RSS only. Load wall-clock (47–65 s incl. tokenizer+weights on this host, similar for the 133 MB baseline) is host/IO-bound and not model-discriminating; per-headline inference and peak RSS are. Acceptance: `tests/native_delivery/test_i4_size_blocked_sentiment.py` — 3 passed locally with weights cached (169 s), skip-guarded in CI (no downloads in tests); evidence hashes recorded in the benchmark JSON (`f460b781…` finsentiment, `4b6d4882…` ModernFinBERT, `19750b0c…` finbert-minilm). No promotion, no orders, no silent replacement. Credential packets for the remaining I4/I8 blockers (live LLM call, IBKR Paper scope/account, Binance testnet confirmation, BEA rotation): `docs/operations/credential-gaps-2026-12-10.md`.
+
 ## I5 — Qualified financial data, equities and event intelligence
 
 **Goal:** Give agents and models authoritative, time-aware evidence for crypto **and** U.S. equities, ETFs and bonds.
