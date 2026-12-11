@@ -584,6 +584,28 @@ def test_host_sandbox_shallow_interpreter_root_fails_closed(monkeypatch):
     assert result.output is None
 
 
+def test_host_sandbox_binds_mount_shallower_roots_first(tmp_path, monkeypatch):
+    """Bind-stacking regression: when the venv prefix lives under the repo
+    cwd (CI layout), the parent bind must be mounted before the child bind
+    or it shadows sys.executable (bwrap execvp ENOENT)."""
+    from advisorai.capabilities.foundry import _host_sandbox_readonly_roots
+
+    repo = tmp_path / "repo"
+    venv = repo / ".venv"
+    (venv / "bin").mkdir(parents=True)
+    monkeypatch.chdir(repo)
+    monkeypatch.setattr(sys, "prefix", str(venv))
+    monkeypatch.setattr(sys, "base_prefix", "/usr")
+    monkeypatch.setattr(sys, "executable", str(venv / "bin" / "python"))
+    roots = _host_sandbox_readonly_roots(_credential_names_task)
+    repo_root = repo.resolve()
+    venv_root = venv.resolve()
+    assert repo_root in roots
+    assert venv_root in roots
+    assert roots.index(repo_root) < roots.index(venv_root)
+    assert roots == sorted(roots, key=lambda root: len(root.parts))
+
+
 @pytest.mark.skipif(not _BWRAP_AVAILABLE, reason="bubblewrap execution unavailable on this host")
 def test_host_sandbox_result_payload_cannot_execute_in_parent(tmp_path):
     """Privilege-inversion regression: a task result whose __reduce__

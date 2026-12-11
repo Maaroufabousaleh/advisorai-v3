@@ -868,7 +868,10 @@ def _host_sandbox_readonly_roots(task: Callable[[], object]) -> list[Path]:
         if any(candidate == root or candidate.is_relative_to(root) for root in roots):
             continue
         roots.append(candidate)
-    return roots
+    # Mount shallower roots first: a later bind at a parent path (e.g. the
+    # repo cwd) would otherwise shadow an earlier bind at a child path
+    # (e.g. the venv prefix under it), making sys.executable vanish.
+    return sorted(roots, key=lambda root: len(root.parts))
 
 
 def _host_sandbox_pythonpath(task: Callable[[], object], roots: list[Path]) -> list[str]:
