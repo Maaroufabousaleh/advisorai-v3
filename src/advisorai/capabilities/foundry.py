@@ -90,6 +90,13 @@ class HermesSandboxPolicy(BaseModel):
     memory_mib: int = Field(gt=0)
     wall_time_seconds: int = Field(gt=0)
     require_host_sandbox: bool = False
+    # Opt-in loopback-relay port: when set (with the runner's
+    # loopback_proxy_socket), the host sandbox keeps its unshared netns
+    # and reaches exactly one host proxy via TCP(127.0.0.1) -> in-sandbox
+    # shim -> bound unix socket -> host relay -> TCP loopback proxy.
+    # The python network guard then allowlists loopback hosts only; the
+    # netns itself (lo only, no route) is the egress denial.
+    loopback_proxy_port: int | None = Field(default=None, ge=1, le=65535)
     forbidden_actions: tuple[str, ...] = (
         "submit_order",
         "change_risk_limit",
@@ -898,9 +905,7 @@ def _require_safe_bind_root(candidate: Path) -> Path:
     """
     resolved = candidate.resolve()
     if resolved not in _HOST_SANDBOX_BIND_ALLOWLIST and len(resolved.parts) - 1 < 2:
-        raise _UnsafeInterpreterRootError(
-            f"host_sandbox_interpreter_root_unsafe:{resolved}"
-        )
+        raise _UnsafeInterpreterRootError(f"host_sandbox_interpreter_root_unsafe:{resolved}")
     return resolved
 
 
@@ -1087,11 +1092,25 @@ class HermesIsolationRunner:
 
     policy: HermesSandboxPolicy
     use_host_sandbox: bool | None = None
+    # Host unix socket published by a loopback_relay host process. Paired
+    # with policy.loopback_proxy_port; both-or-neither, host sandbox only.
+    # Only this single socket file is bound into the sandbox.
+    loopback_proxy_socket: Path | None = None
 
     def __post_init__(self) -> None:
         if self.policy.require_host_sandbox and self.use_host_sandbox is False:
+            raise ValueError("use_host_sandbox=False cannot override require_host_sandbox=True")
+        relay_port = self.policy.loopback_proxy_port
+        if (relay_port is None) != (self.loopback_proxy_socket is None):
             raise ValueError(
-                "use_host_sandbox=False cannot override require_host_sandbox=True"
+                "loopback_proxy_socket and policy.loopback_proxy_port must be set together"
+            )
+        if relay_port is not None and not (
+            self.policy.require_host_sandbox or self.use_host_sandbox is True
+        ):
+            raise ValueError(
+                "loopback_proxy_socket requires the host sandbox "
+                "(require_host_sandbox=True or use_host_sandbox=True)"
             )
 
     def run(self, *, task_name: str, task: Callable[[], object]) -> HermesTaskResult:
@@ -1191,8 +1210,27 @@ class HermesIsolationRunner:
                 error=error,
             )
 
-        if self.policy.allowed_network_hosts:
+        relay_port = self.policy.loopback_proxy_port
+        relay_socket = (
+            Path(self.loopback_proxy_socket) if self.loopback_proxy_socket is not None else None
+        )
+        loopback_hosts = {"127.0.0.1", "localhost"}
+        extra_hosts = set(self.policy.allowed_network_hosts) - loopback_hosts
+        if extra_hosts or (self.policy.allowed_network_hosts and relay_port is None):
             return unavailable("host_sandbox_network_allowlist_unsupported")
+        effective_allowed_hosts: tuple[str, ...] = (
+            ("127.0.0.1", "localhost") if relay_port is not None else ()
+        )
+        relay_source: str | None = None
+        if relay_port is not None and relay_socket is not None:
+            # Fail closed before launch: the one bound socket must exist
+            # and be a socket, and the in-sandbox shim source must exist.
+            if not relay_socket.is_socket():
+                return unavailable("host_sandbox_loopback_proxy_socket_unavailable")
+            relay_path = Path(__file__).resolve().with_name("loopback_relay.py")
+            if not relay_path.is_file():
+                return unavailable("host_sandbox_loopback_relay_missing")
+            relay_source = relay_path.read_text(encoding="utf-8")
         try:
             roots = _host_sandbox_readonly_roots(task)
         except _UnsafeInterpreterRootError as exc:
@@ -1212,7 +1250,7 @@ class HermesIsolationRunner:
                         name: _encode_task_global(value)
                         for name, value in _snapshot_task_globals(task).items()
                     },
-                    "allowed_hosts": list(self.policy.allowed_network_hosts),
+                    "allowed_hosts": list(effective_allowed_hosts),
                     "read_only": self.policy.read_only_snapshot,
                 }
             )
@@ -1229,6 +1267,8 @@ class HermesIsolationRunner:
             (sandbox_dir / "tmp").mkdir()
             (sandbox_dir / "task.json").write_text(task_text, encoding="utf-8")
             (sandbox_dir / "bootstrap.py").write_text(_HOST_SANDBOX_BOOTSTRAP, encoding="utf-8")
+            if relay_source is not None:
+                (sandbox_dir / "loopback_relay.py").write_text(relay_source, encoding="utf-8")
             command: list[str] = [
                 bwrap,
                 "--unshare-all",
@@ -1250,6 +1290,23 @@ class HermesIsolationRunner:
             ]
             for root in roots:
                 command.extend(["--ro-bind", str(root), str(root)])
+            if relay_port is not None and relay_socket is not None:
+                # Exactly one socket file crosses the boundary (read-only
+                # bind of the socket inode); no --share-net, so the netns
+                # still contains loopback only.
+                command.extend(["--ro-bind", str(relay_socket), str(relay_socket)])
+            inner_argv: list[str] = [interpreter, "/sandbox/bootstrap.py"]
+            if relay_port is not None and relay_socket is not None:
+                inner_argv = [
+                    interpreter,
+                    "/sandbox/loopback_relay.py",
+                    "--tcp-listen-port",
+                    str(relay_port),
+                    "--uds",
+                    str(relay_socket),
+                    "--exec",
+                    *inner_argv,
+                ]
             command.extend(
                 [
                     "--bind",
@@ -1271,8 +1328,7 @@ class HermesIsolationRunner:
                     "PYTHONPATH",
                     ":".join(pythonpath_entries),
                     "--",
-                    interpreter,
-                    "/sandbox/bootstrap.py",
+                    *inner_argv,
                 ]
             )
             timed_out = False
