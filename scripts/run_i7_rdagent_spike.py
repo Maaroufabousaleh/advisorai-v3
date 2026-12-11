@@ -27,6 +27,7 @@ Run (isolated venv, pandas pinned <3 for the runner import):
   uv pip install --python /tmp/rdagent-spike-venv/bin/python rdagent==1.0.0 pandas==2.2.3
   /tmp/rdagent-spike-venv/bin/python scripts/run_i7_rdagent_spike.py
 """
+
 from __future__ import annotations
 
 import argparse
@@ -41,11 +42,11 @@ import pandas as pd
 SEED = 20261210
 NSYM = 30
 NDAYS = 600
-WARMUP = 63          # longest lookback (mom63) must be defined for every candidate
-SEARCH_END = 399     # search t in [WARMUP, 399); t=399 purged (label lands on step day 400)
-STEP_START = 400     # step t in [400, 599); label t->t+1
+WARMUP = 63  # longest lookback (mom63) must be defined for every candidate
+SEARCH_END = 399  # search t in [WARMUP, 399); t=399 purged (label lands on step day 400)
+STEP_START = 400  # step t in [400, 599); label t->t+1
 COST_BPS_PER_UNIT_TURNOVER = 5.0
-TOP_K = 6            # top quintile of 30
+TOP_K = 6  # top quintile of 30
 
 
 def make_fixture(seed: int = SEED) -> tuple[pd.DataFrame, pd.DataFrame, list[str]]:
@@ -86,7 +87,11 @@ def candidate_factors(close: pd.DataFrame, seed: int = SEED) -> dict[str, pd.Dat
         return close / close.shift(n) - 1.0
 
     cands: dict[str, pd.DataFrame] = {
-        "mom1": mom(1), "mom5": mom(5), "mom10": mom(10), "mom21": mom(21), "mom63": mom(63),
+        "mom1": mom(1),
+        "mom5": mom(5),
+        "mom10": mom(10),
+        "mom21": mom(21),
+        "mom63": mom(63),
         "neg_mom5": -mom(5),
         "mom10_div_vol20": mom(10) / vol20,
         "mom21_div_vol20": mom(21) / vol20,
@@ -132,7 +137,9 @@ def evaluate_factor(factor: pd.DataFrame, nxt: pd.DataFrame, t0: int, t1: int) -
     return {
         "n_days": int(len(ics)),
         "mean_rank_ic": float(np.mean(ics)) if ics else float("nan"),
-        "compounded_gross": float(np.prod(1.0 + gross_arr) - 1.0) if len(gross_arr) else float("nan"),
+        "compounded_gross": float(np.prod(1.0 + gross_arr) - 1.0)
+        if len(gross_arr)
+        else float("nan"),
         "compounded_net": float(np.prod(1.0 + net_arr) - 1.0) if len(net_arr) else float("nan"),
         "mean_turnover_units": float(np.mean(turn_daily)) if turn_daily else float("nan"),
         "cost_bps_sum": float(cost_arr.sum() * 1e4) if len(cost_arr) else float("nan"),
@@ -176,9 +183,11 @@ def run_rdagent_slice(cands, nxt) -> dict:
 
     t_start = time.perf_counter()
     evaluators = {
-        "inf": FactorInfEvaluator(), "single_column": FactorSingleColumnEvaluator(),
+        "inf": FactorInfEvaluator(),
+        "single_column": FactorSingleColumnEvaluator(),
         "datetime_daily": FactorDatetimeDailyEvaluator(),
-        "missing": FactorMissingValuesEvaluator(), "equal_value_ratio": FactorEqualValueRatioEvaluator(),
+        "missing": FactorMissingValuesEvaluator(),
+        "equal_value_ratio": FactorEqualValueRatioEvaluator(),
         "correlation_self": FactorCorrelationEvaluator(hard_check=False),
     }
     verdicts: dict[str, dict[str, bool]] = {}
@@ -213,11 +222,20 @@ def run_rdagent_slice(cands, nxt) -> dict:
     rows = {name: evaluate_factor(f, nxt, WARMUP, SEARCH_END) for name, f in cands.items()}
     best = max(rows, key=lambda k: rows[k]["mean_rank_ic"])
     step = evaluate_factor(cands[best], nxt, STEP_START, NDAYS - 1)
-    rejected = [n for n, v in verdicts.items()
-                if not all(ok for k, ok in v.items() if not k.endswith("_error"))]
-    return {"wall_s": time.perf_counter() - t_start, "search": rows, "best": best,
-            "step": step, "evaluator_verdicts": verdicts,
-            "evaluator_rejected": rejected, "dedup": dedup_note}
+    rejected = [
+        n
+        for n, v in verdicts.items()
+        if not all(ok for k, ok in v.items() if not k.endswith("_error"))
+    ]
+    return {
+        "wall_s": time.perf_counter() - t_start,
+        "search": rows,
+        "best": best,
+        "step": step,
+        "evaluator_verdicts": verdicts,
+        "evaluator_rejected": rejected,
+        "dedup": dedup_note,
+    }
 
 
 def llm_blocker_probe() -> dict:
@@ -234,19 +252,24 @@ def llm_blocker_probe() -> dict:
             "core_loop_blocked_no_credentials": LLM_SETTINGS.openai_api_key == "",
         }
     except Exception as exc:
-        return {"rdagent_importable": False, "error": f"{type(exc).__name__}: {exc}"[:300],
-                "core_loop_blocked_no_credentials": True}
+        return {
+            "rdagent_importable": False,
+            "error": f"{type(exc).__name__}: {exc}"[:300],
+            "core_loop_blocked_no_credentials": True,
+        }
 
 
 def main() -> None:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--skip-rdagent-slice", action="store_true",
-                    help="manual loop only (rdagent not installed)")
+    ap.add_argument(
+        "--skip-rdagent-slice", action="store_true", help="manual loop only (rdagent not installed)"
+    )
     args = ap.parse_args()
 
     close, nxt, _ = make_fixture()
     fixture_sha = hashlib.sha256(
-        pd.util.hash_pandas_object(close, index=True).to_numpy().tobytes()).hexdigest()
+        pd.util.hash_pandas_object(close, index=True).to_numpy().tobytes()
+    ).hexdigest()
     cands = candidate_factors(close)
 
     manual = run_manual_loop(cands, nxt)
@@ -260,30 +283,50 @@ def main() -> None:
 
     try:
         from importlib.metadata import version as pkg_version
+
         rd_version = pkg_version("rdagent")
     except Exception:
         rd_version = "not_installed"
 
     evidence = {
-        "fixture": "SYNTHETIC", "fixture_close_sha256_of_rowhashes": fixture_sha,
-        "seed": SEED, "nsym": NSYM, "ndays": NDAYS,
-        "split": {"search_t": [WARMUP, SEARCH_END], "purged_t": SEARCH_END,
-                  "step_t": [STEP_START, NDAYS - 1]},
-        "cost_bps_per_unit_turnover": COST_BPS_PER_UNIT_TURNOVER, "top_k": TOP_K,
+        "fixture": "SYNTHETIC",
+        "fixture_close_sha256_of_rowhashes": fixture_sha,
+        "seed": SEED,
+        "nsym": NSYM,
+        "ndays": NDAYS,
+        "split": {
+            "search_t": [WARMUP, SEARCH_END],
+            "purged_t": SEARCH_END,
+            "step_t": [STEP_START, NDAYS - 1],
+        },
+        "cost_bps_per_unit_turnover": COST_BPS_PER_UNIT_TURNOVER,
+        "top_k": TOP_K,
         "budget_candidates": 16,
         "rdagent_version": rd_version,
         "llm_probe": llm_blocker_probe(),
-        "manual_loop": {"wall_s": manual["wall_s"], "best": manual["best"], "step": manual["step"],
-                        "search_rank_ic": {k: v["mean_rank_ic"] for k, v in manual["search"].items()}},
-        "rdagent_slice": ({"skipped": True} if rd.get("skipped") else
-                          {"wall_s": rd["wall_s"], "best": rd["best"], "step": rd["step"],
-                           "search_rank_ic": {k: v["mean_rank_ic"] for k, v in rd["search"].items()},
-                           "evaluator_rejected": rd["evaluator_rejected"], "dedup": rd["dedup"],
-                           "evaluator_verdicts": rd["evaluator_verdicts"]}),
+        "manual_loop": {
+            "wall_s": manual["wall_s"],
+            "best": manual["best"],
+            "step": manual["step"],
+            "search_rank_ic": {k: v["mean_rank_ic"] for k, v in manual["search"].items()},
+        },
+        "rdagent_slice": (
+            {"skipped": True}
+            if rd.get("skipped")
+            else {
+                "wall_s": rd["wall_s"],
+                "best": rd["best"],
+                "step": rd["step"],
+                "search_rank_ic": {k: v["mean_rank_ic"] for k, v in rd["search"].items()},
+                "evaluator_rejected": rd["evaluator_rejected"],
+                "dedup": rd["dedup"],
+                "evaluator_verdicts": rd["evaluator_verdicts"],
+            }
+        ),
         "rss_peak_kib_after_manual": rss_after_manual_kib,
         "rss_peak_kib_after_rdagent_slice": rss_after_rd_kib,
         "notes": "RD-Agent slice selected the same candidate set with the shared "
-                 "evaluator; discovery (LLM proposing/coding) did not run.",
+        "evaluator; discovery (LLM proposing/coding) did not run.",
     }
     print(json.dumps(evidence, indent=1, sort_keys=True, default=str))
 
