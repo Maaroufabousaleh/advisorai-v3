@@ -1,12 +1,12 @@
 # I2 FULL council real run — PARTIAL completion (2026-12-11)
 
-Status: **partial council completion on both authorized attempts. This is
-not an I2 PASS.** Attempt 1 (below, preserved verbatim): one bounded
-execution, ≥20s spacing, 1/4 specialists validated live. Attempt 2
-(separately authorized, ONLY deviation ≥90s spacing, runner otherwise
-byte-identical): also 1/4 validated live, a different role. Per the
-attempt-2 authorization, partial again means record and STOP — the
-paid-route decision belongs to the owner packet. No attempt 3.
+Status: **attempts 1–2 partial (preserved verbatim below); attempt 3 via the
+merged free-first gateway (#287) also not a PASS — 0/4 specialists validated
+live. This is not an I2 PASS.** Attempt 1: one bounded execution, ≥20s
+spacing, 1/4 validated. Attempt 2 (only deviation ≥90s spacing): 1/4
+validated, a different role. Attempt 3: free-first mode, muse-ember pinned
+first, gateway-owned scheduling, 30-minute wall budget — 0/4 validated,
+US$0.00 billed, gate ABSTAIN. Roadmap I2 stays IN PROGRESS.
 
 ## What ran
 
@@ -155,15 +155,88 @@ retained.
   executions, eight live calls total, US$0.00 billed, zero trading
   writes on both.
 
+## Attempt 3 (free-first via #287, 2026-12-11) — PARTIAL (0/4), STOP
+
+Attempts 1–2 above are preserved verbatim. Attempt 3 was authorized as one
+bounded execution through the merged free-first gateway (#287) on this
+branch: `scripts/run_i2_council.py --free-first` (new free-first mode in
+this PR), TEXT mode, synthetic PUBLIC packet unchanged, `Agent` retries=0,
+`meta/muse-ember-1.1:free` pinned FIRST in the candidate chain with
+`nvidia/nemotron-3.5-super-vl:free` and `liquid/lfm-3-1.7b:free` as the
+recorded fallbacks. The gateway (`build_free_first_gateway`) verified the
+candidates against the live catalogue at zero price, owned spacing
+(10/min token bucket), Retry-After/backoff and rotation on breaker/429;
+runner spacing defaulted to 0 in this mode. Council-wide wall budget
+1800s, deadline-aware (not yet attempted specialists would be recorded
+`not_attempted_deadline`; `deadline_exceeded=false` — wall was not the
+constraint). US$0 enforced in layers: per-call generation budgets capped
+expected/billed at US$0.00, the gateway's catalogue + post-dispatch cost
+verdict (observed live below), and a runner-level priced-response
+rejection. Credentials: `DIRECT_LLM` scope via `CredentialResolver` only
+(`credential_refs: [ADVISORAI_LLM_API_KEY]` by name), `secrets.env` never
+sourced, zero secret values in output. One execution only; not restarted.
+
+- Recorded at `2026-12-11T19:34:45Z`: runner status `failed` (exit 1),
+  mode `free_first`, specialist calls 4, gateway dispatches **6**
+  (derived from the gateway `attempt_index` values recorded per specialist
+  below; the as-run `network_attempts` counter reported 10 because it
+  double-counted delegate attempt entries forwarded inside the gateway's
+  attempt metadata — counting fixed in this PR and unit-tested, execution
+  not restarted), total billed cost US$0.00, wall ≈46s.
+
+| Specialist | Status | Gateway dispatches (candidate → outcome) | Latency |
+|---|---|---|---|
+| `data_verifier` | failed — `FreeRouteError` `transport_error` | 1: `meta/muse-ember-1.1:free` → delegate `blank_content`, `finish_reason=length`, reasoning 1022 tok (1024 output cap consumed before content) | 3646 ms |
+| `technical_flow` | failed — `FreeRouteError` `http_429` (last dispatch) | 3: muse → `paid_response_rejected` (`alias_unverified`, resolved `meta/muse-ember-1.1-20261208:free`); nvidia → `paid_response_rejected` (`alias_unverified`, resolved `nvidia/nemotron-3.5-super-vl-20261015:free`); liquid → `http_429`, `Retry-After` 1.0s (resolved `liquid/lfm-3-1.7b-20261106:free`) | 6870 ms |
+| `skeptic_base_rate` | failed — `FreeRouteError` `transport_error` | 1: `meta/muse-ember-1.1:free` → `blank_content` / `length`, reasoning 1022 tok | 3235 ms |
+| `risk_opportunity` | failed — `FreeRouteError` `transport_error` | 1: `meta/muse-ember-1.1:free` → `blank_content` / `length`, reasoning 1022 tok | 4567 ms |
+
+Graph outcome: gate **not passed** (`source_families:0<2`,
+`factor_families:0<3`, `missing_deterministic_check`); typed **ABSTAIN**
+proposal (`proposal_abstained=true`); roles with evidence `[]`; all four
+roles abstained with dissent retained. Zero trading-state writes.
+
+- Diagnostics (`[INFERENCE]` where marked): (a) the pinned muse model
+  repeatedly consumed the 1024 output-token cap on reasoning and returned
+  blank content (same failure mode as attempt 2's fourth call), and the
+  free gateway treated that as a non-retryable transport error — three
+  roles stopped after a single dispatch with **no rotation** to the
+  fallback candidates. (b) Where muse/nvidia did return content, the
+  gateway's post-dispatch cost verdict rejected it as `alias_unverified`:
+  the resolved dated variant ids were not verified against the catalogue
+  candidate ids. Fail-closed held — US$0.00 billed and no priced response
+  was accepted — but the verdict blocked otherwise-free responses.
+  `[INFERENCE]` Both (a) and (b) are gateway follow-ups in the #287
+  scheduler/verdict, not runner bounds; neither was changed here because
+  attempt 3 had to execute the merged gateway as-is, exactly once.
+- **Label exactly: PARTIAL (0/4 specialists validated live). I2 stays
+  IN PROGRESS; no I2 PASS claimed.** Next step is a gateway follow-up
+  (rotate on blank/length; verify dated alias resolutions against the
+  catalogue) followed by one fresh authorized execution — or the owner's
+  paid-route decision from attempts 1–2. No attempt 4 under this
+  authorization.
+
+### Attempt 3 criteria mapping
+
+| Criterion | Attempt 3 |
+|---|---|
+| I2.1 native invocation + verified model, ≥3 live roles | **Not met:** 4 specialist calls / 6 gateway dispatches attempted with candidate + resolved model ids recorded, but 0 specialists typed-validated live. |
+| I2.2 syndication/source-family dedup | Not exercised live (0 validated outputs); offline evidence unchanged. |
+| I2.3 contradictory sources + skeptic dissent retained | **Partially:** all four abstention records retained into the proposal input; no live specialist dissent produced. |
+| I2.4 denied/invalid → explicit abstention, zero mutation, $0 | **Met for live handling:** typed failures became abstentions, two priced/alias responses rejected and recorded by the gateway verdict, US$0.00 billed, zero trading-state writes. |
+| I2.5 valid typed proposal or auditable ABSTAIN | **Met:** gate failed honestly; typed ABSTAIN naming the missing families. |
+
 ## Tests (offline, no network in CI)
 
-`tests/native_delivery/test_i2_council.py` (6 tests, fake adapters):
-all-specialist TEXT-mode run with retries=0 shape joining to gate +
-proposal; ≥spacing waits between call starts; per-specialist typed 429
-recorded as partial (not PASS) with later specialists still attempted;
-cumulative cost cap stops further attempts; fail-closed with no key and
-zero dispatch; script refuses network without
-`ADVISORAI_RUN_NETWORK_COUNCIL=1`. Run:
+`tests/native_delivery/test_i2_council.py` (10 tests, fake adapters): the
+original 6 (all-specialist TEXT-mode run with retries=0 shape joining to
+gate + proposal; ≥spacing waits; per-specialist typed failure recorded as
+partial; cumulative cost cap; fail-closed with no key; env gate) plus 4
+free-first tests: muse-ember pinned first with zero per-call budgets and
+no runner spacing, priced response rejected and recorded with the budget
+cap stopping further attempts, wall-deadline expiry recorded as
+`not_attempted_deadline` with zero dispatch, and dispatch counting from
+gateway `attempt_index` rather than forwarded delegate entries. Run:
 `PYTHONPATH=src .venv/bin/python -m pytest tests/native_delivery/test_i2_council.py -q`
-→ 6 passed. Existing `test_i2_smoke.py` / `test_i2_pydanticai.py`
+→ 10 passed. Existing `test_i2_smoke.py` / `test_i2_pydanticai.py`
 untouched.

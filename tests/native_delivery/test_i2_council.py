@@ -22,7 +22,12 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src"))
 
 pytest.importorskip("pydantic_ai")
 
-from run_i2_council import MAX_TOTAL_COST_USD, run_council  # noqa: E402
+import run_i2_council as council_script  # noqa: E402
+from run_i2_council import (  # noqa: E402
+    FREE_FIRST_PINNED_MODEL,
+    MAX_TOTAL_COST_USD,
+    run_council,
+)
 
 from advisorai.integrations.llm import GatewayTransportError  # noqa: E402
 from advisorai.ports import (  # noqa: E402
@@ -236,8 +241,105 @@ def test_council_script_refuses_network_without_explicit_env_gate(tmp_path):
         cwd=tmp_path,
         capture_output=True,
         text=True,
-        env={"PATH": "/usr/bin:/bin"},
+        env={"PATH": "/usr/bin:/bin", "PYTHONPATH": str(_REPO / "src")},
         timeout=60,
     )
     assert completed.returncode != 0
     assert "refusing network access" in (completed.stderr + completed.stdout)
+
+
+def test_free_first_mode_pins_muse_first_with_zero_budgets(tmp_path, monkeypatch):
+    captured: dict[str, object] = {}
+    adapter = _FakeAdapter()
+
+    def fake_build(settings, route, **kwargs):
+        captured.update(kwargs)
+        captured["route_model"] = route.model
+        return adapter
+
+    monkeypatch.setattr(council_script, "build_free_first_gateway", fake_build)
+    waits: list[float] = []
+    payload = run_council(
+        secrets_path=_secrets_file(tmp_path),
+        mode="free_first",
+        sleeper=waits.append,
+    )
+    assert payload["status"] == "passed"
+    assert payload["mode"] == "free_first"
+    assert payload["free_first_pinned_model"] == FREE_FIRST_PINNED_MODEL
+    assert captured["pinned_model"] == "meta/muse-ember-1.1:free"
+    assert captured["candidate_models"][0] == "meta/muse-ember-1.1:free"
+    assert captured["overall_deadline_seconds"] == 1800.0
+    assert waits == []  # gateway owns spacing in free mode
+    for request in adapter.requests:
+        assert request.invocation_mode is GatewayInvocationMode.TEXT
+        assert request.generation_budget.max_billed_cost_usd == 0.0
+        assert request.generation_budget.max_expected_cost_usd == 0.0
+    assert payload["graph"]["gate_passed"] is True
+    assert _SECRET not in json.dumps(payload, default=str)
+
+
+def test_free_first_priced_response_is_rejected_and_recorded(tmp_path):
+    adapter = _FakeAdapter(billed_cost_usd=0.01)
+    payload = run_council(
+        secrets_path=_secrets_file(tmp_path),
+        adapter=adapter,
+        mode="free_first",
+        spacing_seconds=0.0,
+        sleeper=lambda _s: None,
+    )
+    by_role = {s["specialist"]: s for s in payload["specialists"]}
+    first = by_role["data_verifier"]
+    assert first["status"] == "failed"
+    assert first["error"]["error_class"] == "_PricedResponseRejectedError"
+    assert first["billed_cost_usd"] == 0.01
+    assert payload["status"] == "failed"
+    assert payload["total_billed_cost_usd"] >= 0.01
+    assert [s["status"] for s in payload["specialists"][1:]] == ["not_attempted_budget_cap"] * 3
+    assert _SECRET not in json.dumps(payload, default=str)
+
+
+def test_free_first_wall_deadline_records_not_attempted_without_dispatch(tmp_path):
+    adapter = _FakeAdapter()
+    ticks = iter([0.0, 100.0, 200.0, 300.0, 400.0, 500.0, 600.0, 700.0])
+    payload = run_council(
+        secrets_path=_secrets_file(tmp_path),
+        adapter=adapter,
+        mode="free_first",
+        wall_budget_seconds=10.0,
+        sleeper=lambda _s: None,
+        clock=lambda: next(ticks),
+    )
+    assert payload["status"] == "failed"
+    assert payload["deadline_exceeded"] is True
+    assert payload["model_calls"] == 0
+    assert adapter.requests == []
+    assert all(s["status"] == "not_attempted_deadline" for s in payload["specialists"])
+
+
+def test_free_first_dispatch_count_uses_attempt_index_not_forwarded_entries(tmp_path):
+    adapter = _FakeAdapter(
+        fail_roles={
+            "data_verifier": GatewayTransportError(
+                "synthetic blank",
+                failure_metadata={"error_type": "transport_error"},
+                attempt_metadata=(
+                    {"error_type": "blank_content", "finish_reason": "length"},
+                    {"attempt_index": 0, "model": "meta/muse-ember-1.1:free"},
+                ),
+            )
+        }
+    )
+    payload = run_council(
+        secrets_path=_secrets_file(tmp_path),
+        adapter=adapter,
+        mode="free_first",
+        spacing_seconds=0.0,
+        sleeper=lambda _s: None,
+    )
+    by_role = {s["specialist"]: s for s in payload["specialists"]}
+    assert by_role["data_verifier"]["network_attempts"] == 1
+    assert payload["model_calls"] == 4
+    assert payload["network_attempts"] == 4
+    attempts = by_role["data_verifier"]["error"]["attempts"]
+    assert attempts[1]["model"] == "meta/muse-ember-1.1:free"
