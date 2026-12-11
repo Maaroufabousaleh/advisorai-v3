@@ -34,7 +34,6 @@ import hashlib
 import json
 import resource
 import time
-from pathlib import Path
 
 import numpy as np
 import pandas as pd
@@ -61,8 +60,6 @@ def make_fixture(seed: int = SEED) -> tuple[pd.DataFrame, pd.DataFrame, list[str
 
     # Pre-plant daily returns: noise, then add the planted signal day by day.
     rets = rng.normal(0.0, 0.012, size=(NDAYS, NSYM))
-    mom10 = np.full((NDAYS, NSYM), np.nan)
-    vol20 = np.full((NDAYS, NSYM), np.nan)
     for t in range(NDAYS):
         if t >= 20:
             # momentum/vol computed from prices implied so far (returns < t)
@@ -169,8 +166,12 @@ def _to_long(wide: pd.DataFrame, name: str) -> pd.DataFrame:
 def run_rdagent_slice(cands, nxt) -> dict:
     """RD-Agent's own non-LLM evaluators + dedup; quality via the shared evaluator."""
     from rdagent.components.coder.factor_coder.eva_utils import (
-        FactorCorrelationEvaluator, FactorDatetimeDailyEvaluator, FactorEqualValueRatioEvaluator,
-        FactorInfEvaluator, FactorMissingValuesEvaluator, FactorSingleColumnEvaluator,
+        FactorCorrelationEvaluator,
+        FactorDatetimeDailyEvaluator,
+        FactorEqualValueRatioEvaluator,
+        FactorInfEvaluator,
+        FactorMissingValuesEvaluator,
+        FactorSingleColumnEvaluator,
     )
 
     t_start = time.perf_counter()
