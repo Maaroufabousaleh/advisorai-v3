@@ -480,10 +480,13 @@ def run_i9(work_dir: Path, *, sec_dir: Path | None = None, btc_dir: Path | None 
     target_portfolio_id: UUID | None = None
     if candidate is not None:
         trigger_price = _prior_close(10)
+        portfolio_builder = TargetPortfolioBuilder()
         targets = sized_targets_from_weights(
             weights={instrument: Decimal(str(candidate.weights[0]))},
-            equity=STARTING_CASH, marks={INSTRUMENT_ID: trigger_price})
-        built_portfolio = TargetPortfolioBuilder().build(
+            equity=STARTING_CASH, marks={INSTRUMENT_ID: trigger_price},
+            cost_bps=(portfolio_builder.fee_bps + portfolio_builder.spread_bps
+                      + portfolio_builder.impact_bps))
+        built_portfolio = portfolio_builder.build(
             snapshot=snap,
             account=AccountState(cash=STARTING_CASH, as_of=window[9]["_close_dt"]),
             targets=targets, marks={INSTRUMENT_ID: trigger_price},

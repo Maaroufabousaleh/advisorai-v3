@@ -339,7 +339,8 @@ def test_i9_accepted_dsl_invokes_optimizer_and_sizing(demo) -> None:
         constraints=PortfolioConstraints(
             max_position_notional=Decimal("100000"),
             max_gross_notional=Decimal("100000")))
-    raw_qty = Decimal("100000") * Decimal(str(candidate.weights[0])) / mark
+    # Cost-aware scaling: sizing reserves the builder's 10bps default fee.
+    raw_qty = Decimal("100000") * Decimal(str(candidate.weights[0])) / mark / Decimal("1.001")
     assert 0 <= raw_qty - built.positions[0].target_quantity < Decimal("0.001")
     assert built.positions[0].target_quantity > 0
 
@@ -357,3 +358,43 @@ def test_i9_accepted_dsl_invokes_optimizer_and_sizing(demo) -> None:
         sized_targets_from_weights(
             weights={instrument: Decimal("1.5")}, equity=Decimal("100000"),
             marks={instrument.canonical_id: mark})
+
+
+def test_i9_sizing_cost_aware_full_investment_and_quantum_increment() -> None:
+    """Review regressions (PR #257 P1/P2) for sized_targets_from_weights.
+
+    P1: weights summing to one on an all-cash account must build
+    successfully — gross notional plus builder-estimated costs must not
+    exceed equity.  P2: quantity_quantum is an increment — raw 0.535 at
+    quantum 0.05 floors to 0.50, never rounds to 0.53.
+    """
+    from datetime import UTC, datetime
+
+    from advisorai.contracts import AssetClass, InstrumentIdentity, Snapshot
+    from advisorai.execution.account import AccountState
+    from advisorai.execution.portfolio import (
+        TargetPortfolioBuilder,
+        sized_targets_from_weights,
+    )
+
+    instrument = InstrumentIdentity(
+        canonical_id="crypto:BTC-USDT:approved-venue:spot", asset_class=AssetClass.CRYPTO,
+        venue="approved-venue", venue_symbol="BTCUSDT", base_asset="BTC", quote_asset="USDT")
+    marks = {instrument.canonical_id: Decimal("100")}
+    now = datetime.now(UTC)
+    # P1: full investment, all-cash account, default builder costs.
+    targets = sized_targets_from_weights(
+        weights={instrument: Decimal("1.0")}, equity=Decimal("100000"), marks=marks)
+    built = TargetPortfolioBuilder().build(
+        snapshot=Snapshot(as_of=now, purpose="i9-sizing-p1-test"),
+        account=AccountState(cash=Decimal("100000"), as_of=now),
+        targets=targets, marks=marks)
+    gross = built.positions[0].target_quantity * marks[instrument.canonical_id]
+    assert gross + built.expected_cost <= Decimal("100000")
+    assert built.cash_target >= 0
+    # P2: quantum is an increment (floor to multiple), cost reserve off.
+    sized = sized_targets_from_weights(
+        weights={instrument: Decimal("0.535")}, equity=Decimal("100"),
+        marks=marks, quantity_quantum=Decimal("0.05"), cost_bps=Decimal("0"))
+    assert sized[instrument] == Decimal("0.5")
+    assert sized[instrument] % Decimal("0.05") == 0
