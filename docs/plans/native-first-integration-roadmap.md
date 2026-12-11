@@ -52,14 +52,14 @@ Suggested direct acceptance test namespace to create as the implementation progr
 | Phase | Owner/capability | Demo you must be able to run | Status on 2026-11-23 |
 | --- | --- | --- | --- |
 | **I1 — NautilusTrader** | Actual native replay and paper execution, joined to RiskKernel/OMS | One real upstream engine backtest on a frozen BTC/ETH snapshot; one bounded, authorized paper-venue lifecycle through the selected native route | **IN PROGRESS** — real NautilusTrader 1.231.0 `BacktestEngine` replay slice demonstrated and reconciled to OMS/ledger (2026-12-10, see I1 evidence below); authorized paper-venue lifecycle (I1.5) still open |
-| **I2 — PydanticAI** | Real PydanticAI/Graph evidence council | Real model-backed specialist runs and a typed, auditable proposal with disagreement and abstention | **OPEN** — callable council exists; upstream agent execution not demonstrated |
+| **I2 — PydanticAI** | Real PydanticAI/Graph evidence council | Real model-backed specialist runs and a typed, auditable proposal with disagreement and abstention | **IN PROGRESS** — real `pydantic_ai.Agent` (2.24.0) executions via deterministic local `FunctionModel` joined to EvidenceCouncil/Graph/DecisionProposal; live LLM call missing (credentialed provider route), so I2.1 PASS criteria remain open. See I2 evidence note below |
 | **I3 — Prefect + Hamilton** | Native durable research flows and feature DAG | Native Prefect run recovers a failed research task; native Hamilton graph computes PIT features | **OPEN** — wrappers/local flow and graph exist |
 | **I4 — Model fabric + gateway** | Actual inference from frozen reference models | Real inference from selected Chronos, TTM-R2, Kronos, LightGBM, FinBERT-family models; measured routing and fallbacks into evidence | **OPEN** — isolated/runtime evidence exists; joined model fabric not demonstrated |
-| **I5 — Data and event intelligence** | Real qualified market, filings and macro data | BTC/ETH source lineage plus equity/ETF/filing/action/macro PIT snapshots with exact-source provenance | **OPEN** — data lake, collector contracts and partial real feeds exist |
+| **I5 — Data and event intelligence** | Real qualified market, filings and macro data | BTC/ETH source lineage plus equity/ETF/filing/action/macro PIT snapshots with exact-source provenance | **OPEN** — data lake, collector contracts and partial real feeds exist; first real bounded SEC EDGAR PIT snapshot delivered 2026-12-10 (AAPL 10-K/10-Q chain, 12 filings, hash-pinned manifest in `docs/evidence/i5-sec-edgar-aapl-manifest.json`), alongside it, a real bounded SEC company-facts PIT snapshot delivered 2026-12-10 (AAPL `us-gaap/Assets` USD, 16 facts, acceptance-joined, hash-pinned manifest in `docs/evidence/i5-sec-facts-aapl-assets-manifest.json`). BTC/ETH lineage, SPY/TLT bars, corporate-action fixture, FRED/ALFRED vintage snapshot (blocked: `ALFRED_API_KEY` required, none in agent env), secondary-feed comparison and OpenBB V5 endpoint still open |
 | **I6 — Hermes + Research Brain** | Real sandboxed builder/research worker and durable experiment memory | Paper → sourced hypothesis → code candidate → independent test → stored accepted/rejected result | **OPEN** — registry and bounded rehearsals exist; native Hermes pipeline not admitted |
-| **I7 — External quant/agent capability suite** | Qlib, TradingAgents, Optuna and scoped external tools | Qlib/RD-Agent benchmark and search on a frozen equity snapshot, plus a TradingAgents dissent trial against the same packet as the Equity Council | **OPEN** — evaluations/design only |
+| **I7 — External quant/agent capability suite** | Qlib, TradingAgents, Optuna and scoped external tools | Qlib/RD-Agent benchmark and search on a frozen equity snapshot, plus a TradingAgents dissent trial against the same packet as the Equity Council | **OPEN** — Qlib Alpha158+LightGBM spike ran for real on the frozen SPY/TLT snapshot 2026-12-10 and is reproducible, but did not beat buy-and-hold and is not promoted; RD-Agent, TradingAgents, Optuna and Nautilus replay of any finalist are still outstanding (see I7 evidence below) |
 | **I8 — Multi-asset paper trading** | U.S. stocks, ETFs and listed options, plus crypto spot | Auditable research and separate order/fill/reconciliation evidence for equity, options, and crypto paper profiles | **OPEN** — equity research and fixtures exist. Stock and options routes still need qualification. |
-| **I9 — Autonomous integrated paper workstation** | Whole native pipeline, supervision, outcome feedback | Operator starts session; approved strategy drives paper decision/orders/reconciliation; recovery and research outcomes survive restart | **OPEN** — strategy and integrated crypto evidence plus stock and options profile proofs are outstanding. Follow the [PAPER-V1 tracker](../../AdvisorAI_Paper_Readiness_Tracker.md) for the current count. |
+| **I9 — Autonomous integrated paper workstation** | Whole native pipeline, supervision, outcome feedback | Operator starts session; approved strategy drives paper decision/orders/reconciliation; recovery and research outcomes survive restart | **OPEN** — strategy and integrated crypto evidence plus stock and options profile proofs are outstanding. Follow the [PAPER-V1 tracker](../../AdvisorAI_Paper_Readiness_Tracker.md) for the current count. P06 forward-window audit 2026-12-10 (read-only): 181-decision derivation confirmed, earliest guaranteed verdict corrected to 2027-06-05, Dec 4–10 backfill audited per-date; zero scored prospective evidence exists. See I9 presentation below. |
 
 No percentage of project completeness should be inferred from the number of passed milestones. The current evidence snapshots are not newly executed audit results.
 
@@ -130,6 +130,14 @@ safe handling of denied tools and invalid responses, and a valid typed
 decision or abstention. There must be zero trading-state writes from the
 agent path.
 
+**Evidence note (2026-12-10, branch `omp/i2-pydantic`, IN PROGRESS — not PASS):**
+
+- **Now works:** `run_pydantic_council` in `src/advisorai/agents/pydantic_council.py` runs real `pydantic_ai.Agent` executions (pydantic-ai 2.24.0, pinned `runtimes` extra) for four roles (`data_verifier`, `technical_flow`, `skeptic_base_rate`, `risk_opportunity`) on a frozen packet: registered `lookup_source@v1` tool call inside the agent loop, typed `SpecialistOutput` validation with retries, then `EvidenceCouncil.run_wave` → `EvidenceGraph.gate` → `DecisionProposal` (LONG when the gate passes with ≥2 supporting roles; typed ABSTAIN otherwise). Copyable check: `PYTHONPATH=src .venv/bin/python -m pytest tests/native_delivery/test_i2_pydanticai.py -q` (observed: 5 passed in this PR; excerpt `pydantic_ai_version=2.24.0 gate_passed=True stance=long disagreement=('skeptic_base_rate: …45%…',)`).
+- **Acceptance:** I2.2 syndication discount PASS (test); I2.3 retained dissent PASS; I2.4 revoked-tool/malformed/timeout → explicit abstention with no evidence PASS, injection text cannot enter claims or create an order PASS; I2.5 typed proposal/abstain PASS; I2.1 **partial** — native invocation, model identity (`function_model_local_deterministic:<role>`), prompt/tool versions, timestamps and AgentRun token/latency fields captured, but the model is the deterministic local `FunctionModel`, **not** a live LLM.
+- **Still missing:** the exact missing piece for an I2 PASS is one credentialed live provider model call (provider/model route loaded via CredentialResolver; never `secrets.env`) executed through the same `Agent` path, recorded with real token/cost usage. Owner: I2/I4 model-fabric qualification. No live order/RiskKernel state is written by this path (proposal only).
+- **Next deliverable:** rerun the same four-role council with a live provider `Model` behind `run_pydantic_council` and record the verified model request + token/cost in the trace; only then may I2.1 be marked PASS.
+- **Links:** code `src/advisorai/agents/pydantic_council.py`; tests `tests/native_delivery/test_i2_pydanticai.py`; upstream docs https://ai.pydantic.dev/ (pydantic-ai 2.24.0).
+
 ## I3 — Prefect + Hamilton: use the actual workflow and feature libraries
 
 **Goal:** Native Prefect flows manage bounded research jobs; native Hamilton driver computes versioned, cutoff-safe features.
@@ -167,6 +175,10 @@ agent path.
 **Demo:** real BTC/ETH source capture plus qualified dated AAPL, SPY and TLT bars; one SEC 10-K/10-Q amendment chain; a split/dividend/inactive-symbol fixture; and one vintage-aware macro observation. Read each as it would have been known at a historical decision cutoff.
 
 **Tests:** store publisher/feed identity, exact endpoint and entitlement, instrument identifier, exchange/calendar, raw hash, event/effective/acceptance/first-available/ingestion timestamps, adjustments and revisions. Reject future filings/revised macro data at earlier cutoffs. Compare a secondary feed where required and do not count two wrappers of the same publisher as independent. Exercise source loss, gap detection, duplicate/revised bar handling and bounded rate-limit fallback. No unreviewed provider rights or secret in logs.
+
+**Evidence so far (2026-12-10, I5 remains OPEN):** `src/advisorai/collectors/sec_facts_pit.py` normalizes one bounded XBRL companyconcept series (public EDGAR, declared User-Agent only, no key read or sent) into `SecEdgarCollector` facts whose `first_available_at` is the filing accession's SEC acceptance timestamp, joined from the submissions document; accessions outside that join window fall back conservatively to the end of their `filed` date and are flagged/counted. `scripts/fetch_sec_facts_pit_snapshot.py` fetched AAPL (CIK 0000320193) `us-gaap/Assets` USD once: 16 most-recent facts (4× 10-K, 12× 10-Q; published 2025-01-31→2026-11-03; period ends 2024-09-28→2026-09-26; 2 restated periods from comparative columns; 0 acceptance fallbacks; max publication gap ≈95.1 days), concept raw 20,242 bytes (`raw_sha256=72602d24…9957`), submissions raw 163,708 bytes (`submissions_raw_sha256=ca5b426d…780a`, identical to PR #243's filings slice), `normalized_sha256=f54d2186…82b46`. Raw/normalized bytes stay outside git in the gitignored `artifacts/i5_sec_facts_aapl_assets/`; the committed manifest is `docs/evidence/i5-sec-facts-aapl-assets-manifest.json`. Stored-snapshot reuse reuses the PR #243 identity-verified pattern (`verify_stored_identity`: ticker/CIK/taxonomy/concept/unit must match exactly or fail closed). `tests/native_delivery/test_i5_data.py` proves facts with acceptance after a cutoff are invisible at that cutoff (including a synthetic-labeled restatement), the flagged fallback is never intraday-known, and reuse refuses identity mismatches; all offline. Still outstanding: real amendment chain, SPY/TLT bars, corporate-action fixture, BTC/ETH lineage, secondary-feed comparison, OpenBB V5, and FRED/ALFRED vintage snapshot (blocked on `ALFRED_API_KEY`).
+
+**Evidence so far (2026-12-10, I5 remains OPEN):** `src/advisorai/collectors/sec_edgar_pit.py` normalizes one bounded slice of the public SEC EDGAR submissions API (declared User-Agent only, no key read or sent) into `SecEdgarCollector` facts whose `first_available_at` is the SEC acceptance timestamp; bulk retrieval time is recorded separately as provenance and never backdated. `scripts/fetch_sec_edgar_pit_snapshot.py` fetched AAPL (CIK 0000320193) once: 12 filings (3× 10-K, 9× 10-Q; accepted 2024-02-01→2026-11-03; report dates 2023-12-30→2026-09-26; no acceptance-date fallbacks; max inter-filing gap ≈95.1 days), raw 163,708 bytes, `raw_sha256=ca5b426d…780a`, `normalized_sha256=7b81c9d9…2be3`. Raw/normalized bytes stay outside git in the gitignored `artifacts/i5_sec_edgar_aapl/`; the committed manifest is `docs/evidence/i5-sec-edgar-aapl-manifest.json`. `tests/native_delivery/test_i5_data.py` proves a later 10-K and a (synthetic-labeled) 10-K/A amendment cannot leak into earlier decision cutoffs, plus hash/gap/coverage and fail-closed fetch behavior; the real AAPL window contains no amendment, so a real amendment chain is still outstanding. FRED/ALFRED vintage snapshots remain blocked on `ALFRED_API_KEY` (absent from the agent environment by design; `AlfredCollector` scaffolding only). SPY/TLT bars, corporate-action fixture, secondary-feed comparison and the OpenBB V5 endpoint are not yet delivered.
 
 **Tool choices:** qualify direct SEC EDGAR/issuer sources, an EdgarTools
 parser comparison, FRED/ALFRED, Alpaca historical SIP and one secondary EOD
@@ -211,6 +223,75 @@ rights are unavailable.
 4. **Fast screening:** use Polars/NumPy or VectorBT only for fast screening, followed by the same native Nautilus independent event replay for finalists.
 5. **RD-Agent:** run the upstream quant workflow as a bounded factor/model search in the Qlib adapter after the reproducible baseline passes. Keep the final holdout unavailable to the search loop. Attempt a future-data read and verify refusal, retain all trials and rejected candidates, and replay a finalist independently. See the [Qlib workflow](equity-data-and-research-integrations.md#qlib-research-workflow).
 
+### Qlib spike evidence (2026-12-10) — real run, challenger not promoted
+
+**Now works** (real market data, frozen private snapshot; aggregates only leave the machine):
+
+```bash
+sha256sum ~/private-advisorai-data/etf-daily-2015-2025-v1/bars.json
+# 86183246194fb712… (matches manifest bars_sha256; SPY/TLT 2766 bars each, raw receipts verified)
+uv venv --python 3.12 /tmp/i7-clean
+uv pip install --python /tmp/i7-clean/bin/python --no-deps pyqlib==0.9.7
+uv pip install --python /tmp/i7-clean/bin/python lightgbm==4.7.0 pandas==3.0.5 \
+  numpy==2.5.1 scikit-learn==1.10.0 scipy==1.18.0 joblib==1.6.0 filelock==4.4.2 \
+  ruamel.yaml==0.19.1 fire==0.7.1 python-redis-lock==4.0.1 redis==8.1.0 \
+  loguru==0.8.0 dill==0.4.1 pydantic-settings==2.14.2 mlflow==3.18.1
+MLFLOW_DISABLE_AGENT_HINT=1 /tmp/i7-clean/bin/python \
+  scripts/run_i7_qlib_benchmark.py \
+  --snapshot ~/private-advisorai-data/etf-daily-2015-2025-v1 --workdir /tmp/i7-final-work
+```
+
+Setup: Alpha158 features (upstream handler) + `qlib.contrib.model.gbdt.LGBModel`
+(`loss=mse, lr=0.05, num_leaves=31, num_threads=1, seed=20261210`); custom 1-day
+label `Ref($close,-1)/$close-1` (not upstream's 2-day label, so prediction at
+close t earns t→t+1); universe SPY+TLT only (2-asset rank IC is degenerate:
+±1/0 per day); splits train 2015-01-01–2019-12-30, valid 2020-01-01–2022-12-29,
+test 2023-01-01–2025-12-30 sample dates — train/valid end one trading day early
+so every label is observed before the next split starts. `close`/`vwap` use
+`adj_close`; raw open/high/low as stored (spike-grade, disclosed in the script).
+Versions: python 3.12.3, pyqlib 0.9.7, mlflow 3.18.1 (full), lightgbm 4.7.0, pandas 3.0.5, numpy 2.5.1.
+Repeated runs in the clean pinned venv above (single-thread + pinned seed;
+multithreaded LightGBM was observed nondeterministic and is not used):
+metrics bit-identical to the first spike run, ~45s each; live test 5 passed in that venv.
+
+**Acceptance (test window 2023-01-03–2025-12-30, 750 obs, costs SPY 4 / TLT 5 bps):**
+
+| Check | Observed | Verdict |
+|---|---|---|
+| Real upstream Qlib train/predict executes (`tests/native_delivery/test_i7_qlib.py::test_live_qlib_alpha158_lightgbm_on_synthetic`) | PASS with qlib installed; skips cleanly without | PASS |
+| Snapshot hash/counts fail-closed (`test_snapshot_hash_mismatch_fails_closed`, `test_frozen_snapshot_hash_when_pointed_at_private_data`) | PASS | PASS |
+| Out-of-sample rank IC (test) | mean 0.040, hit-rate 46.67% (ties count as misses) | FAIL as signal — near zero |
+| Daily top-1 long-only net (Σ bps, after costs) | gross +4335.63, costs 2272.00 (505 turnover units), **net +2063.63** | FAIL vs simple alternative |
+| Buy-and-hold same span (simple alternative) | SPY +8767.23 bps, TLT −256.31 bps | Qlib top-1 loses to SPY buy-and-hold |
+| AdvisorAI replay baseline, holdout 2023–2025 ([research-replay-v1.md](research-replay-v1.md)) | SPY net 5531.91 / baseline 5539.44 (35 monthly obs, 1 trade); TLT −814.96 / −1607.66 (7 trades) | Not like-for-like: monthly TSMOM-252 vs daily top-1; same window/costs/exposures only |
+| Model actually learns | Early stopping at iteration 1 (valid L2 0.500 vs train 0.394) | FAIL — no usable fit on this universe/label |
+
+**Install sizing / shared-venv decision (corrected 2026-12-10 after review):**
+pyqlib 0.9.7 wheel is 1.4 MiB, but full upstream deps dry-run to **95 packages**
+(jupyter/notebook/ipykernel, gym, pymongo, …; 1 certifi swap) — disproportionate
+to force into the shared research venv while other agents use it concurrently,
+so the shared venv was **not** mutated. Correction: the first spike used
+unpinned `mlflow-skinny` with the shared venv's site-packages on `PYTHONPATH`,
+which masked missing deps and cannot prove Qlib's `R` sqlite backend in a
+clean env. Re-proven in a fresh venv with **no** shared site-packages
+(`/tmp/i7-clean`, 677 MB incl. pandas/numpy/scipy/sklearn/lightgbm): the exact
+pinned set in “Now works” above, with full **`mlflow==3.18.1`** (not skinny).
+Benchmark metrics are bit-identical to the first run (net +2063.63 bps, IC 0.040,
+750 obs) and `test_i7_qlib.py` passes 5/5 in that venv. (Skinny 3.18.1 alone
+also passed the clean sqlite probe/run during the fix, but the pinned,
+verified set is full mlflow==3.18.1.) Smallest next step: install that same
+pinned set into the shared venv when it is quiescent
+(`uv pip install --python /mnt/c/projects/advisorai-v3/.venv/bin/python --no-deps pyqlib==0.9.7`, then the named pinned deps), then re-run the script with the shared python.
+
+**Still missing:** NautilusTrader independent replay of any Qlib finalist (none promoted);
+RD-Agent bounded search (next deliverable, after this reproducible baseline);
+TradingAgents dissent trial; Optuna study; shared-venv pin (above); any
+universe wider than SPY/TLT (rank IC here is a 2-asset sanity check, not evidence).
+
+**Links:** `scripts/run_i7_qlib_benchmark.py`, `tests/native_delivery/test_i7_qlib.py`,
+[research-replay-v1.md](research-replay-v1.md) baseline, frozen snapshot manifest
+hash `86183246194fb712…` (private data stays local; only aggregates recorded here).
+
 **Scoped candidates:** Trading-R1 for a distinct difficult financial reasoning role; ai-hedge-fund for a reproducible valuation method; EdgarTools for parser robustness; skfolio/CVXPY for one allocation need; LEAN for occasional cross-engine checks; Freqtrade for selected lookahead-test methods; QuantaAlpha/AlphaAgent/WorldQuant tools only after exact code/license/rights/role reviews. FinceptTerminal was accepted as a UX and connector reference. Run an explicit evaluation of one named separable component against the existing UI or a direct client before adopting code. Record maintenance, license and provider rights, measured incremental value and the resulting decision. OpenTerminal remains a separate reference. Reject duplicating OMS, risk, data truth or execution just to increase library count.
 
 **PASS:** each selected initial tool executes its native implementation, emits a typed, reproducible result, and has a named value/cost comparison. A challenger that loses a fair benchmark is recorded as rejected; no pretend improvement.
@@ -250,6 +331,12 @@ endpoint configuration must fail closed before submission.
 8. For the full workstation, demonstrate the same query → source-linked evidence → agent proposal → eligible paper intent → reconciliation → saved outcome workflow for separately admitted crypto, equity/ETF and options profiles. Test an agent request to submit directly, expand its scope or change risk limits. Each must be denied with no venue call. A missing market or route stays visible in the operator surface.
 
 **PASS (INTEGRATION):** native components and end-to-end fault/recovery proofs all pass. **PAPER ADMITTED:** additionally the exact approved strategy/venue/data/resource profile passes PAPER-V1 with human review. **LIVE:** never implied or authorized by either result.
+
+**P06 forward-window audit presentation (2026-12-10, read-only — see [`p06-forward-window-audit-2026-12-10.md`](p06-forward-window-audit-2026-12-10.md)):**
+- **Now works:** nothing new is armed or runnable live; the audit itself is reproducible from `docs/plans/btcusdt-paper-v1-candidate.md` (Amendments 1–11), `.github/workflows/btc-shadow-record.yml`, and PR #231's scorer patch. Dry-run collection still succeeds daily (logs-only artifact).
+- **Acceptance:** 181-count derivation PASS (preregistered; inclusive count verified); 2027-06-04 earliest-verdict **FAIL → corrected to 2027-06-05** (Jun 4 fill bar still forming on Jun 4); Dec 4–10 backfill: Dec 4–8 valid missed placeholders, Dec 9 quarantined-by-stamp-artifact, Dec 10 unrecorded in a Dec 10 dispatch; already-usable scored evidence: **none** (`SHADOW_LIVE_ARMED` unset, live schedule gate-failing, no artifacts).
+- **Still missing:** owner arming decision + scorer merge (PR #231, with corrected timeline/step 2), 181 recorded dates with fill observability, and a dispatch-stamp-after-collect workflow fix (separate reviewed change). Owner: repo owner.
+- **Next deliverable:** owner-armed first genuinely scored schedule day (2026-12-10 bar via the 2026-12-11 01:30 run) with missed placeholders for Dec 4–9 — or an explicitly recorded decision not to arm, leaving the window unstarted.
 
 Before enabling an external venue profile, bind its owner approval to the
 exact strategy code and configuration, allowed instrument set, paper account,
