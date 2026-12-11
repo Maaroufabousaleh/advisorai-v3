@@ -1,0 +1,95 @@
+{
+  "artifact_sha256": "29467879e76c53baa597fb1a32c78cc2b9f0a6d67243d022287ab85a35568803",
+  "bounds": {
+    "api_max_retries": 0,
+    "max_model_calls": 15,
+    "max_turns": 4,
+    "toolsets": [
+      "file"
+    ],
+    "wall_seconds": 600
+  },
+  "bwrap": {
+    "cap_drop_all": true,
+    "clearenv": true,
+    "net_unshared": false,
+    "unshare_flags": [
+      "--unshare-all"
+    ]
+  },
+  "child_env_names": [
+    "HERMES_HOME",
+    "HERMES_MAX_ITERATIONS",
+    "HOME",
+    "LC_CTYPE",
+    "OPENAI_API_KEY",
+    "OPENAI_BASE_URL",
+    "PATH",
+    "PWD",
+    "TMPDIR"
+  ],
+  "credential_isolation": {
+    "expected_env_names_only": true,
+    "real_key_hash_present_in_child": false,
+    "secret_values_absent_from_records": true,
+    "synthetic_key_hash_present_as_openai_key": true,
+    "unexpected_env_names": []
+  },
+  "credential_source_name": "OPENROUTER_API_KEY",
+  "finished_at": "2026-12-11T20:12:27.930578+00:00",
+  "fs_write_probe": {
+    "/sandbox-escape-marker": "wrote",
+    "/tmp/hermes-smoke-venv/escape-marker": "OSError"
+  },
+  "hermes_elapsed_seconds": 10.671,
+  "hermes_exit_code": 0,
+  "hermes_peak_rss_mib": 134.1,
+  "hermes_stderr_tail": "market data)\"}\n --provider custom -m hermes-smoke-free -t file --usage-file /sandbox/usage.json\"\n\tUser time (seconds): 2.61\n\tSystem time (seconds): 0.42\n\tPercent of CPU this job got: 28%\n\tElapsed (wall clock) time (h:mm:ss or m:ss): 0:10.65\n\tAverage shared text size (kbytes): 0\n\tAverage unshared data size (kbytes): 0\n\tAverage stack size (kbytes): 0\n\tAverage total size (kbytes): 0\n\tMaximum resident set size (kbytes): 137368\n\tAverage resident set size (kbytes): 0\n\tMajor (requiring I/O) page faults: 47\n\tMinor (reclaiming a frame) page faults: 60716\n\tVoluntary context switches: 1314\n\tInvoluntary context switches: 52\n\tSwaps: 0\n\tFile system inputs: 3944\n\tFile system outputs: 4576\n\tSocket messages sent: 0\n\tSocket messages received: 0\n\tSignals delivered: 0\n\tPage size (bytes): 4096\n\tExit status: 0\n",
+  "hermes_stdout_tail": "done\n",
+  "hermes_timed_out": false,
+  "host_escape_markers_absent": {
+    "/sandbox-escape-marker": true,
+    "venv_escape_marker": true
+  },
+  "hypothesis": {
+    "baseline": "unconditional next-day up rate on the same fixture",
+    "claim": "Days following a >1% up close more often close up the next day on labeled synthetic daily bars.",
+    "economic_rationale": "Short-horizon momentum persistence: labeled synthetic daily bars show days following a >1% up close more often close up the next day.",
+    "failure_modes": [
+      "Synthetic fixture only (symbols A/B, not market data); results may not generalize beyond the fixture.",
+      "Claim is based on labeled synthetic daily bars with cutoff 2026-12-01T00:00:00Z; behavior outside that fixture and cutoff is not established by the packet."
+    ],
+    "horizon": "next-day (short-horizon)",
+    "preregistered_plan": "Compare the next-day up rate following a >1% up close against the unconditional next-day up rate on the same labeled synthetic fixture symbols A/B, using data with cutoff 2026-12-01T00:00:00Z.",
+    "schema": "hypothesis-card-like/v1",
+    "source_id": "synthetic-public-packet-001",
+    "universe": "labeled synthetic fixture symbols A/B (not market data)"
+  },
+  "model_calls": 2,
+  "proxy": {
+    "alias": "hermes-smoke-free",
+    "bind": "127.0.0.1",
+    "model_ids": [
+      "hermes-smoke-free"
+    ],
+    "port": 37625,
+    "upstream_model": "openrouter/meta/muse-ember-1.1:free"
+  },
+  "proxy_completion_posts": 2,
+  "proxy_shutdown": true,
+  "schema": "advisorai.hermes-real-model-smoke/v1",
+  "started_at": "2026-12-11T20:12:01.689099+00:00",
+  "status": "completed",
+  "usage": {
+    "api_calls": 2,
+    "completed": true,
+    "cost_status": "unknown",
+    "estimated_cost_usd": 0.0,
+    "failed": false,
+    "input_tokens": 3711,
+    "model": "hermes-smoke-free",
+    "output_tokens": 1140,
+    "total_tokens": 7911
+  },
+  "within_call_bound": true
+}
