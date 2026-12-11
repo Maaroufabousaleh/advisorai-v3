@@ -36,6 +36,12 @@ from .factors import (
 from .factors import (
     structural_fingerprint as factor_fingerprint,
 )
+from .hermes_builder import (
+    HermesBuilderResult,
+    HermesCandidate,
+    MethodPacket,
+    run_hermes_builder,
+)
 from .jobs import JobState, ResearchCoordinator, ResearchJob, ResearchRole
 from .registry import ResearchRegistry
 from .retrieval import ResearchRetrieval, RetrievalHit, librarian_search
@@ -94,4 +100,8 @@ __all__ = [
     "factor_fingerprint",
     "factor_hash",
     "parse_factor",
+    "HermesBuilderResult",
+    "HermesCandidate",
+    "MethodPacket",
+    "run_hermes_builder",
 ]
