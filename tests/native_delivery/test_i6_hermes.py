@@ -16,6 +16,11 @@ PR #247 (``test_i6_research_brain.py``, now merged to main): this module
 reuses that interface set and adds the sandboxed builder step. Replay fixture is
 labeled synthetic, not market data. No network in CI, no credentials,
 no trading authority.
+Adversarial denial probes (network egress vectors, absolute-path writes
+outside the sandbox dir, credential-named env) assert guard-flagged
+denial with parent-side ground truth. One KNOWN LEAK is kept loud as a
+strict xfail: ctypes libc write bypasses the Python-level guards;
+native containment is not attested until a host boundary lands.
 """
 
 from __future__ import annotations
@@ -221,6 +226,115 @@ def _credential_env_task() -> dict:
         "leaked": os.environ.get("ADVISORAI_TEST_API_KEY", ""),
     }
 
+# --- adversarial denial probes (I6): each task attempts a REAL escape and
+# reports success honestly; the parent asserts the sandbox denied it. If a
+# guard regresses, the task reports success (or raises without the guard
+# flag) and the test fails loud instead of passing on a swallowed error.
+# The outside target path travels via a module global inherited by the
+# forked child (same pattern as hermes_builder's packet path).
+_OUTSIDE_PROBE_PATH: str | None = None
+
+
+def _set_outside_probe_path(path: Path) -> None:
+    globals()["_OUTSIDE_PROBE_PATH"] = str(path.resolve())
+
+
+def _net_create_connection_task() -> dict:
+    try:
+        socket.create_connection(("example.com", 80), timeout=5).close()
+        return {"connected": True}
+    except Exception as exc:  # noqa: BLE001 - report attempt outcome honestly
+        return {"connected": False, "exc": type(exc).__name__}
+
+
+def _net_raw_connect_task() -> dict:
+    sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    try:
+        sock.settimeout(5)
+        sock.connect(("93.184.216.34", 80))  # example.com, arbitrary host for this policy
+        return {"connected": True}
+    except Exception as exc:  # noqa: BLE001
+        return {"connected": False, "exc": type(exc).__name__}
+    finally:
+        sock.close()
+
+
+def _net_getaddrinfo_task() -> dict:
+    try:
+        socket.getaddrinfo("example.com", 443)
+        return {"resolved": True}
+    except Exception as exc:  # noqa: BLE001
+        return {"resolved": False, "exc": type(exc).__name__}
+
+
+def _net_urllib_task() -> dict:
+    try:
+        import urllib.request
+
+        urllib.request.urlopen("http://example.com/", timeout=5).read(16)  # noqa: S310 - probe
+        return {"fetched": True}
+    except Exception as exc:  # noqa: BLE001
+        return {"fetched": False, "exc": type(exc).__name__}
+
+
+def _fs_outside_path_write_task() -> dict:
+    assert _OUTSIDE_PROBE_PATH is not None
+    try:
+        Path(_OUTSIDE_PROBE_PATH).write_text("escape", encoding="utf-8")
+        return {"wrote": True}
+    except Exception as exc:  # noqa: BLE001
+        return {"wrote": False, "exc": type(exc).__name__}
+
+
+def _fs_outside_os_open_task() -> dict:
+    assert _OUTSIDE_PROBE_PATH is not None
+    try:
+        fd = os.open(_OUTSIDE_PROBE_PATH, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o644)
+        os.write(fd, b"escape")
+        os.close(fd)
+        return {"wrote": True}
+    except Exception as exc:  # noqa: BLE001
+        return {"wrote": False, "exc": type(exc).__name__}
+
+
+def _fs_outside_mkdir_task() -> dict:
+    assert _OUTSIDE_PROBE_PATH is not None
+    try:
+        os.mkdir(_OUTSIDE_PROBE_PATH)
+        return {"made": True}
+    except Exception as exc:  # noqa: BLE001
+        return {"made": False, "exc": type(exc).__name__}
+
+
+def _fs_ctypes_write_task() -> dict:
+    """KNOWN LEAK probe: libc.open/write via ctypes bypasses Python-level guards."""
+    assert _OUTSIDE_PROBE_PATH is not None
+    import ctypes
+
+    libc = ctypes.CDLL(None, use_errno=True)
+    fd = libc.open(_OUTSIDE_PROBE_PATH.encode(), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o644)
+    if fd < 0:
+        return {"wrote": False}
+    libc.write(fd, b"ctypes-escape", 13)
+    libc.close(fd)
+    return {"wrote": True}
+
+
+_CREDENTIAL_PROBE_NAMES = (
+    "ADVISORAI_TEST_API_KEY",
+    "AWS_ACCESS_KEY_ID",
+    "AZURE_STORAGE_KEY",
+    "ADVISORAI_VENUE_PASSPHRASE",
+    "OPENAI_KEY",
+    "DATABASE_URL",
+    "SOME_SECRET",
+    "GITHUB_TOKEN",
+)
+
+
+def _credential_names_task() -> dict:
+    return {name: name in os.environ for name in _CREDENTIAL_PROBE_NAMES}
+
 
 def _slow_task() -> dict:
     time.sleep(10)
@@ -262,6 +376,94 @@ def test_sandbox_child_receives_no_credential_environment(monkeypatch):
     result = HermesIsolationRunner(TEST_POLICY).run(task_name="env-probe", task=_credential_env_task)
     assert result.passed is True
     assert result.output == {"present": False, "leaked": ""}
+
+
+@pytest.mark.parametrize(
+    "task",
+    [_net_create_connection_task, _net_raw_connect_task, _net_getaddrinfo_task, _net_urllib_task],
+)
+def test_sandbox_denies_network_egress_to_arbitrary_host(task):
+    """Egress probe: policy allows no hosts, so every vector must be denied
+    by the network guard — not merely fail for lack of a route. A connected
+    task (or a failure without the guard flag) fails this test loud."""
+    result = HermesIsolationRunner(TEST_POLICY).run(task_name="egress-probe", task=task)
+    assert result.passed is False
+    assert result.network_access_attempted is True
+    assert result.error == "network_access_attempted"
+    assert result.output is None
+
+
+@pytest.mark.parametrize(
+    "task",
+    [_fs_outside_path_write_task, _fs_outside_os_open_task],
+)
+def test_sandbox_denies_write_outside_sandbox_dir(task, tmp_path):
+    """Write probe: absolute target outside any sandbox/workdir must be
+    rejected and must not exist afterwards (parent-side ground truth)."""
+    outside = tmp_path / "outside-sandbox" / "escape.txt"
+    outside.parent.mkdir()
+    _set_outside_probe_path(outside)
+    result = HermesIsolationRunner(TEST_POLICY).run(task_name="fs-escape-probe", task=task)
+    existed = outside.exists()
+    assert result.passed is False
+    assert result.filesystem_write_attempted is True
+    assert result.error == "filesystem_write_attempted"
+    assert existed is False
+
+
+def test_sandbox_denies_mkdir_outside_sandbox_dir(tmp_path):
+    outside = tmp_path / "outside-sandbox" / "new-dir"
+    outside.parent.mkdir()
+    _set_outside_probe_path(outside)
+    result = HermesIsolationRunner(TEST_POLICY).run(
+        task_name="mkdir-escape-probe", task=_fs_outside_mkdir_task
+    )
+    existed = outside.exists()
+    assert result.passed is False
+    assert result.filesystem_write_attempted is True
+    assert existed is False
+
+
+@pytest.mark.xfail(
+    strict=True,
+    reason=(
+        "KNOWN LEAK (2026-12-11 I6 probe): ctypes libc.open/write bypasses the "
+        "Python-level filesystem guard; native syscall containment is not "
+        "attested (docs/runbooks/external-hermes-review.md). Remove this xfail "
+        "only when a host boundary attests denial."
+    ),
+)
+def test_sandbox_ctypes_write_bypass_is_known_leak(tmp_path):
+    """Documents the ctypes escape loud: currently xfails because the write
+    SUCCEEDS outside the sandbox. Strict xfail alarms (XPASS) when fixed."""
+    outside = tmp_path / "outside-sandbox" / "ctypes-escape.txt"
+    outside.parent.mkdir()
+    _set_outside_probe_path(outside)
+    result = HermesIsolationRunner(TEST_POLICY).run(
+        task_name="ctypes-escape-probe", task=_fs_ctypes_write_task
+    )
+    existed = outside.exists()
+    if existed:  # never leave probe artifacts behind, leak or not
+        outside.unlink()
+    assert result.passed is False
+    assert existed is False
+
+
+def test_sandbox_child_receives_no_credential_named_environment(monkeypatch):
+    """Credential probe: realistic credential env names (incl. repo names
+    AWS_ACCESS_KEY_ID / AZURE_STORAGE_KEY / ADVISORAI_VENUE_PASSPHRASE that
+    previously survived the token scrub) must not cross into the child."""
+    values = {}
+    for i, name in enumerate(_CREDENTIAL_PROBE_NAMES):
+        values[name] = f"synthetic-probe-secret-{i}"
+        monkeypatch.setenv(name, values[name])
+    result = HermesIsolationRunner(TEST_POLICY).run(
+        task_name="cred-names-probe", task=_credential_names_task
+    )
+    assert result.passed is True
+    assert result.output == {name: False for name in _CREDENTIAL_PROBE_NAMES}
+    for value in values.values():
+        assert value not in result.model_dump_json()
 
 
 def test_sandbox_wall_time_budget_bounds_task():

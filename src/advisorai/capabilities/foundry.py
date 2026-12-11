@@ -589,11 +589,19 @@ def _run_hermes_task(
 ) -> None:
     """Child-process entry point; no broker/credential environment is inherited."""
 
+    # Token-substring scrub of credential-shaped names. "_KEY", "PASSPHRASE",
+    # and "DATABASE_URL" close probe-demonstrated leaks of real repo env names
+    # (AWS_ACCESS_KEY_ID, AZURE_STORAGE_KEY, ADVISORAI_VENUE_PASSPHRASE in
+    # config/secrets.py) that contain none of the original tokens.
     forbidden_environment_tokens = (
         "API_KEY",
+        "APIKEY",
+        "_KEY",
         "SECRET",
         "TOKEN",
         "PASSWORD",
+        "PASSPHRASE",
+        "DATABASE_URL",
         "CREDENTIAL",
         "PRIVATE_KEY",
         "BROKER",
