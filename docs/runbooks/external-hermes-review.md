@@ -123,4 +123,62 @@ on hosts with bubblewrap; it is not formal Hermes admission, does not
 attest universal native syscall containment, and does not change the
 upstream-runtime review above. I6 remains OPEN pending a real-model run.
 
+## Real-model smoke via loopback LiteLLM proxy (2026-12-11)
+
+One bounded real-model task of the pinned upstream Hermes Agent ran: a
+synthetic PUBLIC packet in, a validated HypothesisCard-like JSON artifact
+out (`/sandbox/hypothesis.json`), via a host-side LiteLLM proxy bound to
+`127.0.0.1` only. Machine record:
+`docs/runbooks/external-hermes-real-smoke-2026-12-11.json`
+(runner: `scripts/run_hermes_real_model_smoke.py`, gated by
+`ADVISORAI_RUN_HERMES_SMOKE=1`; tests:
+`tests/native_delivery/test_hermes_real_model_smoke.py`, live test
+skip-guarded).
+
+Environment: clone `v2026.8.3` at commit
+`3c27eb6234bf91b8ceee9e9071591b31e9b148cb` (224 MiB), editable install of
+`hermes-agent` 0.20.0 into `/tmp/hermes-smoke-venv` (132 MiB), LiteLLM
+1.113.2 (`litellm[proxy]`) into `/tmp/litellm-proxy-venv` (794 MiB). Proxy
+config holds exactly one alias (`hermes-smoke-free` →
+`openrouter/meta/muse-ember-1.1:free`), verified via `/v1/models` returning
+only that id; upstream key reached the proxy process by name only through
+`CredentialResolver` scope `LITELLM` (never sourced, never printed; proxy
+debug off; synthetic in-process master key). Recorded run: 2 model calls
+(3711 in / 1140 out tokens, estimated cost US$0.0 with `cost_status`
+`unknown`), 10.7 s wall, peak RSS 134.1 MiB, artifact SHA-256
+`29467879e76c53baa597fb1a32c78cc2b9f0a6d67243d022287ab85a35568803`.
+Bounds: 4 turns (`HERMES_MAX_ITERATIONS=4`), file toolset only,
+`api_max_retries: 0`, 600 s wall, ≤15 calls. Development attempts spent
+10 Hermes API calls in total (2 rejected by proxy auth before any upstream
+completion, 2 in the recorded run, 6 in repeated live-test executions);
+the byte content of the artifact differed between runs (semantic fields
+stable, wording not deterministic), so "reproducible" here means
+schema-valid and source-linked, not byte-identical.
+
+Credential isolation (asserted): child env names were exactly the expected
+set plus bwrap-added `LC_CTYPE`/`PWD`; the real key's SHA-256 was absent
+from child env values; the synthetic key was present only as
+`OPENAI_API_KEY`; real/synthetic values were absent from all recorded
+output and the proxy log; the proxy was shut down after the run.
+
+Honest sandbox labels: this runner mirrors the foundry bwrap posture
+(cap-drop ALL, `--clearenv`, read-only binds, writable sandbox bind) but
+deliberately uses `--unshare-all --share-net` because the foundry host
+backend's `--unshare-all` (no shared net) cannot reach the loopback proxy
+and its in-process guards block the upstream CLI's subprocess/file writes.
+Therefore **network-egress denial is NOT attested by this run** (the child
+shares the host network namespace; no terminal/web toolset was enabled, but
+native egress is undenied). Filesystem probes: writing into the read-only
+venv bind was denied (`OSError`) and both host escape markers were absent
+afterwards; a write to the sandbox rootfs succeeded inside the ephemeral
+bwrap root only (not a host path). This is upstream-runtime real-model
+evidence, not formal Hermes/Phase-8 admission.
+
+**I6 claim boundary:** the roadmap I6 PASS line requires actual upstream
+Hermes work to export one reproducible *candidate* with durable
+source-linked good and bad outcomes surviving restart. This smoke exported
+a HypothesisCard-like JSON only — no code candidate, no registry
+persistence/replay, no good/bad pair — so **I6 stays OPEN; no PASS is
+claimed.**
+
 `LIVE-CAPITAL DEPLOYMENT IS NOT APPROVED.`
