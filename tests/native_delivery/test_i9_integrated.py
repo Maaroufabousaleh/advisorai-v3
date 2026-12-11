@@ -88,26 +88,43 @@ def test_i9_end_to_end_traceable_ids(manifest) -> None:
     assert m["optimizer"]["snapshot_id"] == (
         f"i9:{sec_hash}:{council['proposal_id']}:{m['dsl']['hash']}"
     )
-    assert m["optimizer"]["input_hash"] == m["optimizer"]["problem_hash"]
-    assert m["optimizer"]["solver_status"] == "optimal"
-    assert m["optimizer"]["recheck"] == []
-    assert abs(sum(m["optimizer"]["weights"]) - 1.0) < 1e-6
+    opt = m["optimizer"]
+    assert opt["replay_hash"] == m["dsl"]["hash"]
+    assert opt["invoked"] is m["dsl"]["approved"]
+    if opt["invoked"]:
+        assert opt["input_hash"] == opt["problem_hash"]
+        assert opt["solver_status"] == "optimal"
+        assert opt["recheck"] == []
+        assert abs(sum(opt["weights"]) - 1.0) < 1e-6
+        assert opt["sized_quantity"] and Decimal(opt["sized_quantity"]) > 0
+        assert opt["target_portfolio_id"]
+    else:
+        # Typed no-trade: rejected DSL verdict, solver never invoked.
+        assert opt["input_hash"] is None and opt["weights"] is None
+        assert opt["no_trade_reason"] and m["dsl"]["hash"] in opt["no_trade_reason"]
+        assert opt["sized_quantity"] is None and opt["target_portfolio_id"] is None
     assert m["versions"]["cvxpy"] and m["versions"]["nautilus_trader"] == "1.231.0"
 
-    # Execution: main order submitted exactly once and filled; probe rejected
-    # by RiskKernel with zero engine submissions.
+    # Execution: oversized probe always rejected by RiskKernel with zero
+    # engine submissions; the main order exists only on the invoked path.
     ex = m["execution"]
     planned = ex["planned_order_ids"]
-    assert len(planned) == 2
-    main_oid = planned[0]
-    probe_oid = planned[1]
-    assert ex["gate"][main_oid] is True
+    probe_oid = planned[-1]
     assert ex["gate"][probe_oid] is False
-    assert ex["submitted_client_order_ids"] == [main_oid]
     assert ex["risk_rejected_order_ids"] == [probe_oid]
-    assert [f["client_order_id"] for f in ex["fills"]] == [main_oid]
-    assert ex["fills"][0]["venue_fill_id"].startswith("nautilus:")
-    assert Decimal(ex["fills"][0]["fee"]) > 0
+    assert probe_oid not in ex["submitted_client_order_ids"]
+    main_oid: str | None = None
+    if opt["invoked"]:
+        assert len(planned) == 2
+        main_oid = planned[0]
+        assert ex["gate"][main_oid] is True
+        assert ex["submitted_client_order_ids"] == [main_oid]
+        assert [f["client_order_id"] for f in ex["fills"]] == [main_oid]
+        assert ex["fills"][0]["venue_fill_id"].startswith("nautilus:")
+        assert Decimal(ex["fills"][0]["fee"]) > 0
+    else:
+        assert len(planned) == 1
+        assert ex["submitted_client_order_ids"] == [] and ex["fills"] == []
     # Independent cash expectation == engine == ledger (exact Decimal).
     assert Decimal(ex["final_cash_usdt"]) == Decimal(ex["expected_cash_usdt"])
     assert Decimal(ex["ledger_cash_usdt"]) == Decimal(ex["expected_cash_usdt"])
@@ -129,11 +146,18 @@ def test_i9_end_to_end_traceable_ids(manifest) -> None:
     assert exp.metrics["dsl_hash"] == m["dsl"]["hash"]
     assert exp.metrics["hermes_packet_sha256"] == hermes["packet_sha256"]
     assert exp.metrics["hermes_transform"] == hermes["transform"]
-    assert exp.metrics["optimizer_input_hash"] == m["optimizer"]["input_hash"]
-    assert exp.metrics["main_order_id"] == main_oid
+    assert exp.metrics["optimizer_invoked"] == str(opt["invoked"])
+    expected_opt_hash = opt["input_hash"] if opt["invoked"] else "none-replay-rejected"
+    assert exp.metrics["optimizer_input_hash"] == expected_opt_hash
+    if main_oid is not None:
+        assert exp.metrics["main_order_id"] == main_oid
+    else:
+        # No main order was planned on the no-trade path.
+        assert UUID(exp.metrics["main_order_id"]) not in planned
     assert exp.metrics["risk_probe_order_id"] == probe_oid
     assert exp.metrics["reconciliation_id"] == rec["id"]
-    assert exp.metrics["venue_fill_ids"] == ex["fills"][0]["venue_fill_id"]
+    assert exp.metrics["venue_fill_ids"] == ",".join(
+        f["venue_fill_id"] for f in ex["fills"])
     assert exp.metrics["trading_authority"] == "none"
     kinds = {kind for kind, _ in registry.chain(UUID(reg["validation_id"]))}
     assert {"hypothesis", "factor", "experiment", "validation"} <= kinds
@@ -142,7 +166,7 @@ def test_i9_end_to_end_traceable_ids(manifest) -> None:
     # the preregistered 0.6 bar, so the candidate is REJECTED and retained).
     expected_approved = bool(
         m["dsl"]["approved"] and rec["reconciled"]
-        and ex["gate"][main_oid] is True and ex["gate"][probe_oid] is False
+        and ex["gate"].get(main_oid) is True and ex["gate"][probe_oid] is False
     )
     assert registry.get(UUID(reg["validation_id"])).approved is expected_approved
     assert exp.metrics["dsl_approved"] == str(m["dsl"]["approved"])
@@ -169,7 +193,7 @@ def test_i9_abstention_plans_zero_orders(manifest, demo) -> None:
         expires_at=datetime.now(UTC) + timedelta(hours=1), abstained=True,
     )
     assert demo.planned_orders_for(
-        proposal=abstain_proposal, weight=Decimal("0.5"), trigger_price=Decimal("100"),
+        proposal=abstain_proposal, quantity=Decimal("1"),
         main_order_id=UUID(int=1),
     ) == ()
 
@@ -234,3 +258,102 @@ def test_i9_pit_packet_source_is_leakage_invariant(demo) -> None:
     mutated_visible = (dc_replace(bars[0], close=250.0),) + bars[1:]
     assert _source(mutated_visible).text != original.text
     assert cutoff.isoformat() in original.text and digest in original.text
+
+
+def _simple_problem(demo):
+    from datetime import UTC, datetime
+
+    return demo.build_optimizer_problem(
+        ticker="AAPL",
+        features={"momentum_3": 0.05, "rolling_volatility_3": 0.02},
+        snapshot_id="i9:gate-test",
+        as_of=datetime(2026, 12, 1, tzinfo=UTC),
+    )
+
+
+def test_i9_rejected_dsl_gates_optimizer_never_called(demo, monkeypatch) -> None:
+    """Production DSL->optimizer gate: rejected verdict = typed no-trade.
+
+    The solver must never be invoked on the reject path (asserted by a
+    tripwire patch), and the outcome carries a typed no-trade reason.
+    """
+    import advisorai.portfolio.optimizer as opt_mod
+
+    def _tripwire(*args, **kwargs):  # noqa: ANN001 - must never run
+        raise AssertionError("optimizer invoked despite rejected replay verdict")
+
+    monkeypatch.setattr(opt_mod, "solve_mean_variance", _tripwire)
+    outcome = opt_mod.solve_if_replay_accepted(
+        _simple_problem(demo), enabled=True, replay_approved=False,
+        replay_hash="ab" * 32)
+    assert outcome.invoked is False and outcome.candidate is None
+    assert outcome.no_trade_reason and "ab" * 32 in outcome.no_trade_reason
+    assert outcome.replay_approved is False
+    # Demo-level consequence: a gated no-trade sizes nothing -> zero orders.
+    assert demo.planned_orders_for(
+        proposal=None, quantity=None, main_order_id=UUID(int=1)) == ()
+
+
+def test_i9_accepted_dsl_invokes_optimizer_and_sizing(demo) -> None:
+    """Accepted path: gate delegates to the real solver; production sizing
+    (weights -> sized targets -> constrained TargetPortfolioBuilder)
+    turns weights into a bounded target quantity, and oversized weights
+    are rejected by the risk constraints before any order."""
+    from datetime import UTC, datetime
+
+    from advisorai.capabilities import CapabilityPermissionError
+    from advisorai.contracts import AssetClass, InstrumentIdentity, Snapshot
+    from advisorai.execution.account import AccountState
+    from advisorai.execution.portfolio import (
+        PortfolioConstraints,
+        TargetPortfolioBuilder,
+        sized_targets_from_weights,
+    )
+    from advisorai.portfolio.optimizer import recheck_candidate, solve_if_replay_accepted
+
+    problem = _simple_problem(demo)
+    # Accepted but scope-disabled still fails closed inside the solver.
+    with pytest.raises(CapabilityPermissionError):
+        solve_if_replay_accepted(
+            problem, enabled=False, replay_approved=True, replay_hash="cd" * 32)
+    outcome = solve_if_replay_accepted(
+        problem, enabled=True, replay_approved=True, replay_hash="cd" * 32)
+    assert outcome.invoked is True and outcome.candidate is not None
+    assert outcome.no_trade_reason is None
+    candidate = outcome.candidate
+    assert recheck_candidate(candidate, problem) == ()
+    assert abs(sum(candidate.weights) - 1.0) < 1e-6
+
+    instrument = InstrumentIdentity(
+        canonical_id="crypto:BTC-USDT:approved-venue:spot", asset_class=AssetClass.CRYPTO,
+        venue="approved-venue", venue_symbol="BTCUSDT", base_asset="BTC", quote_asset="USDT")
+    mark = Decimal("100")
+    now = datetime.now(UTC)
+    snapshot = Snapshot(as_of=now, purpose="i9-sizing-test")
+    targets = sized_targets_from_weights(
+        weights={instrument: Decimal(str(candidate.weights[0]))},
+        equity=Decimal("100000"), marks={instrument.canonical_id: mark})
+    built = TargetPortfolioBuilder().build(
+        snapshot=snapshot, account=AccountState(cash=Decimal("100000"), as_of=now),
+        targets=targets, marks={instrument.canonical_id: mark},
+        constraints=PortfolioConstraints(
+            max_position_notional=Decimal("100000"),
+            max_gross_notional=Decimal("100000")))
+    raw_qty = Decimal("100000") * Decimal(str(candidate.weights[0])) / mark
+    assert 0 <= raw_qty - built.positions[0].target_quantity < Decimal("0.001")
+    assert built.positions[0].target_quantity > 0
+
+    # Oversized weight -> risk-limit reject at construction (no order).
+    big = sized_targets_from_weights(
+        weights={instrument: Decimal("1.0")}, equity=Decimal("200000"),
+        marks={instrument.canonical_id: mark})
+    with pytest.raises(ValueError, match="max position notional"):
+        TargetPortfolioBuilder().build(
+            snapshot=snapshot, account=AccountState(cash=Decimal("300000"), as_of=now),
+            targets=big, marks={instrument.canonical_id: mark},
+            constraints=PortfolioConstraints(max_position_notional=Decimal("100000")))
+    # Weights above the fully-invested bound fail closed in sizing itself.
+    with pytest.raises(ValueError, match="fully-invested"):
+        sized_targets_from_weights(
+            weights={instrument: Decimal("1.5")}, equity=Decimal("100000"),
+            marks={instrument.canonical_id: mark})

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass, field
-from decimal import Decimal
+from decimal import ROUND_DOWN, Decimal
 
 from advisorai.contracts import InstrumentIdentity, Snapshot, TargetPortfolio, TargetPosition
 from advisorai.execution.account import AccountState
@@ -227,3 +227,40 @@ class TargetPortfolioBuilder:
                     raise ValueError(
                         f"target portfolio exceeds liquidity participation for {instrument}"
                     )
+
+
+def sized_targets_from_weights(
+    *,
+    weights: Mapping[InstrumentIdentity, Decimal],
+    equity: Decimal,
+    marks: Mapping[str, Decimal],
+    quantity_quantum: Decimal = Decimal("0.0001"),
+) -> dict[InstrumentIdentity, Decimal]:
+    """Production weights->sizing join (promoted from the I9 demo glue).
+
+    Converts fully-invested long-only optimizer weights into target
+    quantities: ``quantity = floor_to_quantum(equity * weight / mark)``.
+    Fail closed on non-positive/non-finite equity or marks, negative or
+    non-finite weights, weights summing above one, or an invalid
+    quantum. Risk-limit enforcement stays with ``TargetPortfolioBuilder``
+    constraints and the RiskKernel downstream — this function only sizes.
+    """
+    if not equity.is_finite() or equity <= 0:
+        raise ValueError("sizing equity must be positive and finite")
+    if not quantity_quantum.is_finite() or quantity_quantum <= 0:
+        raise ValueError("quantity quantum must be positive and finite")
+    total = Decimal("0")
+    targets: dict[InstrumentIdentity, Decimal] = {}
+    for instrument, weight in weights.items():
+        if not weight.is_finite() or weight < 0:
+            raise ValueError(f"weight for {instrument.canonical_id} must be finite and non-negative")
+        mark = marks.get(instrument.canonical_id)
+        if mark is None or not mark.is_finite() or mark <= 0:
+            raise ValueError(f"missing positive mark for {instrument.canonical_id}")
+        total += weight
+        quantity = (equity * weight / mark).quantize(
+            quantity_quantum, rounding=ROUND_DOWN)
+        targets[instrument] = quantity
+    if total > 1:
+        raise ValueError(f"weights sum to {total}, above the fully-invested long-only bound of 1")
+    return targets

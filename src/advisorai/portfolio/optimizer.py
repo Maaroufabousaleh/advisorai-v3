@@ -22,6 +22,7 @@ import importlib.util
 import json
 import math
 import time
+from dataclasses import dataclass
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
@@ -261,6 +262,70 @@ def solve_mean_variance(problem: OptimizerInput, *, enabled: bool) -> Optimizati
         backend_versions=_backend_versions(),
         solve_ms=solve_ms,
         dcp_valid=dcp_valid,
+    )
+
+
+@dataclass(frozen=True, slots=True)
+class GatedOptimizationOutcome:
+    """Typed result of the replay-gated optimizer invocation.
+
+    ``invoked=False`` is a typed no-trade: the replay verdict rejected the
+    candidate, the solver was never called, and ``candidate`` is ``None``.
+    """
+
+    invoked: bool
+    candidate: OptimizationCandidate | None
+    replay_approved: bool
+    replay_hash: str
+    no_trade_reason: str | None
+
+    def __post_init__(self) -> None:
+        if len(self.replay_hash) != 64 or any(
+            c not in "0123456789abcdef" for c in self.replay_hash
+        ):
+            raise ValueError("replay_hash must be a 64-char lowercase hex digest")
+        if self.invoked and (self.candidate is None or self.no_trade_reason is not None):
+            raise ValueError("invoked outcome requires a candidate and no no-trade reason")
+        if not self.invoked and (self.candidate is not None or not self.no_trade_reason):
+            raise ValueError("no-trade outcome requires a reason and no candidate")
+
+
+def solve_if_replay_accepted(
+    problem: OptimizerInput,
+    *,
+    enabled: bool,
+    replay_approved: bool,
+    replay_hash: str,
+) -> GatedOptimizationOutcome:
+    """Production DSL->optimizer gate (promoted from the I9 demo glue).
+
+    Only an accepted replay verdict may invoke the solver. A rejected
+    verdict returns a typed no-trade outcome WITHOUT calling
+    ``solve_mean_variance`` at all (the disabled-by-default scope check
+    inside the solver is therefore never reached on the reject path).
+    An accepted verdict delegates to the solver unchanged, including
+    its fail-closed scope requirement.
+    """
+    if len(replay_hash) != 64 or any(c not in "0123456789abcdef" for c in replay_hash):
+        raise ValueError("replay_hash must be a 64-char lowercase hex digest")
+    if not replay_approved:
+        return GatedOptimizationOutcome(
+            invoked=False,
+            candidate=None,
+            replay_approved=False,
+            replay_hash=replay_hash,
+            no_trade_reason=(
+                f"replay verdict rejected candidate {replay_hash}; "
+                "optimizer not invoked (typed no-trade)"
+            ),
+        )
+    candidate = solve_mean_variance(problem, enabled=enabled)
+    return GatedOptimizationOutcome(
+        invoked=True,
+        candidate=candidate,
+        replay_approved=True,
+        replay_hash=replay_hash,
+        no_trade_reason=None,
     )
 
 
