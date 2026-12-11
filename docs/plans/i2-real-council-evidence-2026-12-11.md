@@ -1,4 +1,4 @@
-# I2 FULL council real run — PARTIAL completion (2026-12-11)
+# I2 FULL council real run — PASS completion, attempts 1–4 progression (2026-12-11)
 
 Status: **attempts 1–3 partial (preserved verbatim below); attempt 4 via the
 merged #287 free-first gateway as amended by #290/#291 is a PASS council
@@ -9,7 +9,13 @@ validated, a different role. Attempt 3: free-first mode, muse-ember pinned
 first, gateway-owned scheduling, 30-minute wall budget — 0/4 validated,
 US$0.00 billed, gate ABSTAIN. Attempt 4: qual-matrix chain (muse →
 super-vl → ultra → router), 4096 output-token budget, gateway fix2
-rotation/dated-alias acceptance — 4/4 validated, gate passed.
+rotation/dated-alias acceptance — 4/4 validated, gate passed. **Roadmap
+I2 board flipped to PASS (INTEGRATION) on the aggregate record:** live —
+I2.1/I2.5 in attempt 4, I2.3 live-partial in attempts 1–3 completed by
+attempt 4's gate (skeptic oppose retained, supporting 3/4); offline,
+already PASS-marked in the roadmap I2 evidence note — I2.2 dedup tests
+and I2.4 revoked-tool/injection legs (attempt 4 also live-exercised 429
+rotation + dated-alias zero-cost verdicts, $0, zero trading writes).
 
 ## What ran
 
@@ -289,11 +295,13 @@ RiskKernel state touched.
 - **Label exactly: PASS council completion (4/4 specialists validated
   live, gate passed, typed LONG proposal).** This satisfies the
   attempt-4 authorization's PASS condition (all four validated + gate
-  proposal per I2 criteria, mapped below). Whether this closes the
-  roadmap I2 board status is the reviewer's call, recorded in the
-  roadmap note; I2.2–I2.4 legs noted as offline below were not newly
-  re-exercised live beyond the live `http_429` rotation and the
-  retained opposing stance.
+  proposal per I2 criteria, mapped below). On the aggregate record the
+  roadmap I2 board is flipped to PASS (INTEGRATION): live legs are
+  I2.1/I2.5 (this run) and I2.3 (live-partial in attempts 1–3, completed
+  by this run's gate); offline legs, already PASS-marked in the roadmap
+  evidence note, are I2.2 dedup and the I2.4 revoked-tool/injection
+  legs — not newly re-exercised live beyond the live `http_429`
+  rotation, dated-alias verdicts, and retained opposing stance.
 
 ### Attempt 4 criteria mapping
 
