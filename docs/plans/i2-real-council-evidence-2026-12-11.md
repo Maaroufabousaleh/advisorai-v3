@@ -1,11 +1,12 @@
 # I2 FULL council real run — PARTIAL completion (2026-12-11)
 
-Status: **partial council completion. This is not an I2 PASS.** One bounded
-real execution attempted all four council specialists sequentially through
-the existing gateway in TEXT mode; one specialist validated live, three
-returned a typed provider 429 and were recorded as auditable abstentions.
-No retry was made: this packet authorized exactly one council execution
-with `retries=0` per call.
+Status: **partial council completion on both authorized attempts. This is
+not an I2 PASS.** Attempt 1 (below, preserved verbatim): one bounded
+execution, ≥20s spacing, 1/4 specialists validated live. Attempt 2
+(separately authorized, ONLY deviation ≥90s spacing, runner otherwise
+byte-identical): also 1/4 validated live, a different role. Per the
+attempt-2 authorization, partial again means record and STOP — the
+paid-route decision belongs to the owner packet. No attempt 3.
 
 ## What ran
 
@@ -99,6 +100,60 @@ this run.** The missing piece for an I2 PASS is now narrow: one
 authorized council execution (same script) in which at least three
 specialists validate live — most likely requiring longer free-tier
 spacing or a paid route — joined to a passing gate.
+
+## Attempt 2 (authorized, 2026-12-11) — PARTIAL again (1/4), STOP
+
+Attempt 1 above is preserved verbatim. Attempt 2 was separately
+authorized under the same bounds (4 specialists, TEXT mode, `retries=0`,
+US$0.10 cumulative cap, synthetic PUBLIC packet, 90s/call). **Only
+deviation:** spacing between call starts 20s → 90s (the script was
+invoked via `run_council(spacing_seconds=90.0)` behind the same
+`ADVISORAI_RUN_NETWORK_COUNCIL=1` gate; `scripts/run_i2_council.py`
+itself byte-identical, sha256 `e4d1489669b7611c…`, the post-lint hash).
+Hypothesis under test (attempt 1's `[INFERENCE]`): 429s were free-tier
+admission curable by longer spacing.
+
+- Recorded at `2026-12-11T16:36:32Z`: status `partial`, model calls /
+  network attempts 4 / 4, total billed cost US$0.00, script exit
+  (function) clean. Wall time ≈301 s.
+
+| Specialist | Status | Actual model | Latency | In / out / reasoning tok | finish | Cost (est/billed) |
+|---|---|---|---|---|---|---|
+| `data_verifier` | failed — `GatewayTransportError` `http_429` (HTTP 429) | — | 426 ms | — | — | — |
+| `technical_flow` | failed — `GatewayTransportError` `http_429` (HTTP 429) | — | 365 ms | — | — | — |
+| `skeptic_base_rate` | **passed, typed-validated** | `nvidia/nemotron-3-ultra-550b-a55b-20260604:free` (provider `Nvidia`, endpoint selected) | 12419 ms (gateway 12360 ms) | 155 / 607 / 518 | `stop` | 0.00 / 0.00 |
+| `risk_opportunity` | failed — `GatewayTransportError` `blank_content`, `finish_reason=length`, reasoning 1022 tok | — | 5405 ms | — / — / 1022 (failure metadata) | `length` | — |
+
+Validated stance summary (`skeptic_base_rate`): stance `oppose`, claim
+"The source reports a 45% historical breakout base rate after similar
+momentum.", source_family `base_rates`, origin `research-archive`,
+uncertainty 0.7, dissent `[]`, unresolved `false`.
+
+Graph outcome: gate **not passed** (`source_families:0<2`,
+`factor_families:0<3`, `unsupported_evidence_abstained`,
+`missing_deterministic_check` — the one validated role opposed, so
+supporting evidence = 0); typed **ABSTAIN** proposal; roles with
+evidence `[skeptic_base_rate]`; the other three abstained with dissent
+retained.
+
+- **Hypothesis not confirmed:** the first two calls still returned fast
+  429s (≤426 ms) despite 90s spacing and a ~4.5-minute gap since attempt
+  1. Within-run spacing alone did not cure free-tier admission in
+  either attempt; in both runs exactly one specialist validated live
+  (a different role each time — allocation looks provider-side, not
+  role-specific). `[INFERENCE]` remaining levers are a materially
+  longer backoff (smoke attempt 5 succeeded after ~490 s) or a paid
+  route; choosing between them is the owner's paid-route decision.
+- New diagnostic from attempt 2's fourth call, enabled by PR #279's
+  sanitized failure metadata: `blank_content` with
+  `finish_reason=length` and 1022 reasoning tokens — the reasoning
+  model consumed the 1024 output-token cap before emitting content.
+  This failure mode is distinct from the 429s and is recorded, not
+  retried (per-call cap unchanged under the attempt-2 bounds).
+- **Label exactly: PARTIAL again (1/4). I2 stays IN PROGRESS; no I2 PASS
+  claimed.** Per authorization: **STOP — no attempt 3.** Two authorized
+  executions, eight live calls total, US$0.00 billed, zero trading
+  writes on both.
 
 ## Tests (offline, no network in CI)
 
