@@ -20,11 +20,7 @@ _spec = importlib.util.spec_from_file_location(
 pcd = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(pcd)
 
-_GOOD = (
-    "import math\n\n"
-    "def score(series, calendar, idx):\n"
-    "    return None\n"
-)
+_GOOD = "import math\n\ndef score(series, calendar, idx):\n    return None\n"
 
 
 def test_validate_candidate_accepts_pure_math_score():
@@ -89,6 +85,7 @@ def test_bwrap_eval_variant_has_no_shared_net():
         share_net=True,
     )
     assert "--share-net" in cmd_shared
+
 
 def test_bounds_are_preregistered_constants():
     assert pcd.MAX_UPSTREAM_CALLS == 15

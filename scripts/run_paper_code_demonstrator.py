@@ -45,7 +45,6 @@ import hashlib
 import json
 import math
 import os
-import re
 import secrets as _secrets
 import shutil
 import socket
@@ -93,7 +92,7 @@ CANDIDATE_SPEC = (
     "randomness, no time, no globals mutated; return None on insufficient data."
 )
 
-_SANDBOX_EVAL_CODE = '''
+_SANDBOX_EVAL_CODE = """
 import json, math, sys
 sys.path.insert(0, "/sandbox")
 from candidate import score
@@ -126,7 +125,7 @@ for sym, series in data["closes"].items():
 json.dump({"scores": out, "failures": failures, "started_at": t0},
           open("/sandbox/scores.json", "w", encoding="utf-8"))
 print("ok")
-'''
+"""
 
 
 def _uid(kind: str) -> UUID:
@@ -204,7 +203,7 @@ def build_paper_card(fetched: dict, *, created_at: datetime):
     first_sentence = abstract.split(". ")[0].strip().removesuffix(".") + "."
     limitations = [
         "Full text not fetched: ScienceDirect PDF attempt did not return a PDF "
-        f"(see evidence pdf_attempt); claim is abstract-only via OpenAlex.",
+        "(see evidence pdf_attempt); claim is abstract-only via OpenAlex.",
         "Citation-only use: no full-text content use asserted or licensed here.",
         "MOP study asset classes are futures; equity adaptation is the "
         "preregistered cross-sectional translation in the HypothesisCard.",
@@ -268,8 +267,20 @@ def build_hypothesis_card(paper_id: UUID, *, created_at: datetime):
 
 
 _BANNED_NAMES = {
-    "open", "eval", "exec", "__import__", "input", "compile", "globals",
-    "locals", "vars", "getattr", "setattr", "delattr", "breakpoint", "help",
+    "open",
+    "eval",
+    "exec",
+    "__import__",
+    "input",
+    "compile",
+    "globals",
+    "locals",
+    "vars",
+    "getattr",
+    "setattr",
+    "delattr",
+    "breakpoint",
+    "help",
 }
 
 
@@ -390,9 +401,19 @@ def build_bwrap_command(
     if bwrap is None:
         raise RuntimeError("host_sandbox_unavailable:bwrap_not_found")
     command: list[str] = [
-        bwrap, "--unshare-all",*(["--share-net"] if share_net else []),
-        "--die-with-parent", "--new-session", "--cap-drop", "ALL",
-        "--proc", "/proc", "--dev", "/dev", "--tmpfs", "/hermes-tmp",
+        bwrap,
+        "--unshare-all",
+        *(["--share-net"] if share_net else []),
+        "--die-with-parent",
+        "--new-session",
+        "--cap-drop",
+        "ALL",
+        "--proc",
+        "/proc",
+        "--dev",
+        "/dev",
+        "--tmpfs",
+        "/hermes-tmp",
     ]
     for root in (Path("/usr"), Path("/lib"), Path("/lib64"), Path("/etc")):
         if root.is_dir():
@@ -407,11 +428,16 @@ def build_bwrap_command(
 
 
 def run_hermes_candidate(
-    *, packet: dict, secrets_path: Path, hermes_venv: Path,
-    litellm_venv: Path, hermes_clone: Path, work: Path, deadline: float,
+    *,
+    packet: dict,
+    secrets_path: Path,
+    hermes_venv: Path,
+    litellm_venv: Path,
+    hermes_clone: Path,
+    work: Path,
+    deadline: float,
 ) -> dict:
     """Bounded real Hermes task via loopback proxy; hard-kills at call cap."""
-    import tempfile
 
     result: dict[str, object] = {"status": "not_run"}
     proxy_proc: subprocess.Popen | None = None
@@ -434,15 +460,27 @@ def run_hermes_candidate(
         proxy_log = work / "proxy.log"
         (work / "proxy-home").mkdir(parents=True, exist_ok=True)
         proxy_env = {
-            "OPENROUTER_API_KEY": real_key, "LITELLM_MASTER_KEY": synthetic_key,
+            "OPENROUTER_API_KEY": real_key,
+            "LITELLM_MASTER_KEY": synthetic_key,
             "HOME": str(work / "proxy-home"),
-            "PATH": os.environ.get("PATH", "/usr/bin:/bin"), "PYTHONUNBUFFERED": "1",
+            "PATH": os.environ.get("PATH", "/usr/bin:/bin"),
+            "PYTHONUNBUFFERED": "1",
         }
         log_fh = proxy_log.open("w", encoding="utf-8")
         proxy_proc = subprocess.Popen(
-            [str(litellm_venv / "bin" / "litellm"), "--config", str(proxy_cfg),
-             "--host", "127.0.0.1", "--port", str(port)],
-            env=proxy_env, stdout=log_fh, stderr=subprocess.STDOUT, text=True,
+            [
+                str(litellm_venv / "bin" / "litellm"),
+                "--config",
+                str(proxy_cfg),
+                "--host",
+                "127.0.0.1",
+                "--port",
+                str(port),
+            ],
+            env=proxy_env,
+            stdout=log_fh,
+            stderr=subprocess.STDOUT,
+            text=True,
         )
         models_ok = False
         ready_deadline = min(time.monotonic() + 90, deadline)
@@ -466,38 +504,59 @@ def run_hermes_candidate(
             raise RuntimeError(f"proxy_not_ready:{last_error}")
 
         child_env = {
-            "HOME": "/sandbox/hermes-home", "HERMES_HOME": "/sandbox/hermes-home",
-            "TMPDIR": "/sandbox/tmp", "PATH": f"{hermes_venv}/bin:/usr/bin:/bin",
-            "OPENAI_API_KEY": synthetic_key, "OPENAI_BASE_URL": base_url,
+            "HOME": "/sandbox/hermes-home",
+            "HERMES_HOME": "/sandbox/hermes-home",
+            "TMPDIR": "/sandbox/tmp",
+            "PATH": f"{hermes_venv}/bin:/usr/bin:/bin",
+            "OPENAI_API_KEY": synthetic_key,
+            "OPENAI_BASE_URL": base_url,
             "HERMES_MAX_ITERATIONS": str(MAX_TURNS),
         }
         prompt = build_hermes_prompt(packet)
         hermes_argv = [
-            str(hermes_venv / "bin" / "hermes"), "-z", prompt,
-            "--provider", "custom", "-m", PROXY_ALIAS, "-t", "file",
-            "--usage-file", "/sandbox/usage.json",
+            str(hermes_venv / "bin" / "hermes"),
+            "-z",
+            prompt,
+            "--provider",
+            "custom",
+            "-m",
+            PROXY_ALIAS,
+            "-t",
+            "file",
+            "--usage-file",
+            "/sandbox/usage.json",
         ]
         sandboxed = build_bwrap_command(
-            hermes_venv=hermes_venv, hermes_clone=hermes_clone,
-            sandbox_dir=sandbox_dir, child_env=child_env,
-            inner_argv=hermes_argv, share_net=True,
+            hermes_venv=hermes_venv,
+            hermes_clone=hermes_clone,
+            sandbox_dir=sandbox_dir,
+            child_env=child_env,
+            inner_argv=hermes_argv,
+            share_net=True,
         )
         result["hermes_bwrap"] = {
             "share_net": "--share-net" in sandboxed,
             "unshare_flags": [a for a in sandboxed if a.startswith("--unshare")],
-            "cap_drop_all": "--cap-drop" in sandboxed, "clearenv": "--clearenv" in sandboxed,
+            "cap_drop_all": "--cap-drop" in sandboxed,
+            "clearenv": "--clearenv" in sandboxed,
             "egress_denial_attested": False,
             "egress_note": "loopback proxy needs host net ns; file toolset only (as #294)",
         }
         started = time.monotonic()
         hard_deadline = min(started + HERMES_WALL_SECONDS, deadline)
         timed_out = cap_breached = False
-        with subprocess.Popen(sandboxed, stdout=subprocess.PIPE,
-                              stderr=subprocess.PIPE, text=True) as proc:
+        with subprocess.Popen(
+            sandboxed, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True
+        ) as proc:
             while True:
                 now = time.monotonic()
-                count = (proxy_log.read_text(encoding="utf-8", errors="ignore").count("/v1/chat/completions")
-                         if proxy_log.is_file() else 0)
+                count = (
+                    proxy_log.read_text(encoding="utf-8", errors="ignore").count(
+                        "/v1/chat/completions"
+                    )
+                    if proxy_log.is_file()
+                    else 0
+                )
                 result["upstream_calls_observed"] = count
                 if count > MAX_UPSTREAM_CALLS:
                     cap_breached = True
@@ -531,9 +590,20 @@ def run_hermes_candidate(
         usage_path = sandbox_dir / "usage.json"
         if usage_path.is_file():
             usage = json.loads(usage_path.read_text(encoding="utf-8"))
-        result["usage"] = {k: usage.get(k) for k in (
-            "api_calls", "input_tokens", "output_tokens", "total_tokens",
-            "estimated_cost_usd", "cost_status", "model", "completed", "failed")}
+        result["usage"] = {
+            k: usage.get(k)
+            for k in (
+                "api_calls",
+                "input_tokens",
+                "output_tokens",
+                "total_tokens",
+                "estimated_cost_usd",
+                "cost_status",
+                "model",
+                "completed",
+                "failed",
+            )
+        }
         artifact = sandbox_dir / "candidate.py"
         if timed_out:
             raise RuntimeError("hermes_wall_time_budget_exceeded")
@@ -568,8 +638,14 @@ def run_hermes_candidate(
 
 
 def run_sandbox_evaluation(
-    *, candidate_source: str, calendar: list[str], closes: dict,
-    signals: list[str], hermes_venv: Path, hermes_clone: Path, work: Path,
+    *,
+    candidate_source: str,
+    calendar: list[str],
+    closes: dict,
+    signals: list[str],
+    hermes_venv: Path,
+    hermes_clone: Path,
+    work: Path,
 ) -> dict:
     """Candidate executes ONLY here: bwrap, no network, timeout-bounded."""
     sandbox_dir = work / "eval-sandbox"
@@ -579,19 +655,24 @@ def run_sandbox_evaluation(
     payload = {"calendar": calendar, "closes": closes, "signals": signals}
     (sandbox_dir / "input.json").write_text(json.dumps(payload))
     child_env = {
-        "HOME": "/sandbox", "TMPDIR": "/sandbox",
-        "PATH": f"{hermes_venv}/bin:/usr/bin:/bin", "PYTHONUNBUFFERED": "1",
+        "HOME": "/sandbox",
+        "TMPDIR": "/sandbox",
+        "PATH": f"{hermes_venv}/bin:/usr/bin:/bin",
+        "PYTHONUNBUFFERED": "1",
     }
     cmd = build_bwrap_command(
-        hermes_venv=hermes_venv, hermes_clone=hermes_clone,
-        sandbox_dir=sandbox_dir, child_env=child_env,
+        hermes_venv=hermes_venv,
+        hermes_clone=hermes_clone,
+        sandbox_dir=sandbox_dir,
+        child_env=child_env,
         inner_argv=[str(hermes_venv / "bin" / "python"), "/sandbox/eval_runner.py"],
         share_net=False,
     )
     record: dict[str, object] = {
         "share_net": "--share-net" in cmd,
         "unshare_flags": [a for a in cmd if a.startswith("--unshare")],
-        "cap_drop_all": "--cap-drop" in cmd, "clearenv": "--clearenv" in cmd,
+        "cap_drop_all": "--cap-drop" in cmd,
+        "clearenv": "--clearenv" in cmd,
     }
     try:
         done = subprocess.run(cmd, capture_output=True, text=True, timeout=EVAL_WALL_SECONDS)
@@ -618,14 +699,18 @@ def _load_baselines():
     import importlib.util
 
     spec = importlib.util.spec_from_file_location(
-        "simple_baselines", ROOT / "scripts" / "run_simple_baselines.py")
+        "simple_baselines", ROOT / "scripts" / "run_simple_baselines.py"
+    )
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     return mod
 
 
 def evaluate_candidate(
-    *, scores_by_sym: dict, provider_root: Path, manifest_path: Path,
+    *,
+    scores_by_sym: dict,
+    provider_root: Path,
+    manifest_path: Path,
 ) -> dict:
     """#276-identical accounting on dev folds 2016-2022; 2023+ truncated away."""
     import numpy as np
@@ -695,8 +780,11 @@ def evaluate_candidate(
     def baselines_w(start_date, end_date):
         ew_syms = [s for s in instruments if start_date in opens[s] and end_date in opens[s]]
         ew = sb.buy_and_hold_weights(ew_syms, start_date)
-        spy = sb.buy_and_hold_weights(["SPY"], start_date) \
-            if (start_date in opens["SPY"] and end_date in opens["SPY"]) else {}
+        spy = (
+            sb.buy_and_hold_weights(["SPY"], start_date)
+            if (start_date in opens["SPY"] and end_date in opens["SPY"])
+            else {}
+        )
         return ew, spy
 
     open_mat = {s: sb.ffilled_open_series(opens[s], calendar, cal_idx) for s in instruments}
@@ -729,15 +817,24 @@ def evaluate_candidate(
                 "beat_ew": beat,
             }
         mean_ic = float(np.mean(all_ics)) if all_ics else None
-        icir = (float(np.mean(all_ics) / np.std(all_ics, ddof=1))
-                if len(all_ics) > 1 and np.std(all_ics, ddof=1) > 0 else None)
+        icir = (
+            float(np.mean(all_ics) / np.std(all_ics, ddof=1))
+            if len(all_ics) > 1 and np.std(all_ics, ddof=1) > 0
+            else None
+        )
         return {
-            "pooled": {**pooled, "mean_ic": mean_ic, "icir": icir,
-                       "n_ic_signals": len(all_ics),
-                       "mean_eligible": float(np.mean(list(eligible.values()))) if eligible else None},
+            "pooled": {
+                **pooled,
+                "mean_ic": mean_ic,
+                "icir": icir,
+                "n_ic_signals": len(all_ics),
+                "mean_eligible": float(np.mean(list(eligible.values()))) if eligible else None,
+            },
             "pooled_ew_universe_buy_and_hold": pooled_ew,
             "pooled_spy_buy_and_hold": pooled_spy,
-            "folds": fold_rows, "fold_wins_vs_ew": wins, "n_folds": len(folds),
+            "folds": fold_rows,
+            "fold_wins_vs_ew": wins,
+            "n_folds": len(folds),
             "gate_pass": sb.gate_verdict(mean_ic, wins, len(folds)),
         }
 
@@ -755,17 +852,29 @@ def evaluate_candidate(
         "span": [intervals[0][1], intervals[-1][2]],
         "candidate": candidate,
         "baseline_mom12_1": mom,
-        "cost_bps_per_unit": sb.COST_BPS, "top_k": sb.TOP_K,
+        "cost_bps_per_unit": sb.COST_BPS,
+        "top_k": sb.TOP_K,
     }
 
 
 def _persist_outcome(
-    *, registry_path: Path, paper_card, hypothesis_card, candidate_source: str | None,
-    candidate_sha: str | None, failure: str | None, evaluation: dict | None,
-    hermes_record: dict, sandbox_record: dict | None, created_at: datetime,
+    *,
+    registry_path: Path,
+    paper_card,
+    hypothesis_card,
+    candidate_source: str | None,
+    candidate_sha: str | None,
+    failure: str | None,
+    evaluation: dict | None,
+    hermes_record: dict,
+    sandbox_record: dict | None,
+    created_at: datetime,
 ) -> dict:
     from advisorai.research.cards import (
-        ArtifactStatus, CandidateFactorArtifact, ExperimentArtifact, ValidationReport,
+        ArtifactStatus,
+        CandidateFactorArtifact,
+        ExperimentArtifact,
+        ValidationReport,
     )
     from advisorai.research.registry import ResearchRegistry
 
@@ -781,17 +890,24 @@ def _persist_outcome(
     factor_id = _uid("factor:candidate")
     factor = registry.store(
         CandidateFactorArtifact(
-            artifact_id=factor_id, created_at=created_at,
+            artifact_id=factor_id,
+            created_at=created_at,
             dsl_ast_hash=hashlib.sha256(source_for_hash.encode()).hexdigest(),
             dsl_source=candidate_source or f"# hermes candidate unavailable: {failure}\n",
-            lineage=(f"source:openalex:{OPENALEX_WORK_ID}", f"doi:{PAPER_DOI}",
-                     f"hypothesis:{hypothesis.artifact_id}",
-                     f"hermes_artifact_sha256:{candidate_sha}"),
+            lineage=(
+                f"source:openalex:{OPENALEX_WORK_ID}",
+                f"doi:{PAPER_DOI}",
+                f"hypothesis:{hypothesis.artifact_id}",
+                f"hermes_artifact_sha256:{candidate_sha}",
+            ),
             feature_versions=("paper-code-candidate-v1",),
-            lookbacks=(252, 60), universe="qlib105-dev2016-2022",
+            lookbacks=(252, 60),
+            universe="qlib105-dev2016-2022",
             hypothesis_card_id=hypothesis.artifact_id,
             status=ArtifactStatus.VALIDATED if approved else ArtifactStatus.REJECTED,
-        ), record_type="factor")
+        ),
+        record_type="factor",
+    )
     registry.link(hypothesis.artifact_id, factor.artifact_id, "hypothesis_proposes_factor")
 
     mom_pooled = {}
@@ -803,78 +919,116 @@ def _persist_outcome(
         "candidate_comp_net_pct": str(pooled.get("comp_net_pct")),
         "candidate_icir": str(pooled.get("icir")),
         "candidate_fold_wins_vs_ew": str(cand["fold_wins_vs_ew"]) if cand else "0",
-        "ew_pooled_net_pct": str(cand["pooled_ew_universe_buy_and_hold"].get("comp_net_pct")) if cand else "n/a",
+        "ew_pooled_net_pct": str(cand["pooled_ew_universe_buy_and_hold"].get("comp_net_pct"))
+        if cand
+        else "n/a",
         "mom12_1_mean_ic": str(mom_pooled.get("mean_ic")),
         "mom12_1_comp_net_pct": str(mom_pooled.get("comp_net_pct")),
-        "mom12_1_fold_wins_vs_ew": str(evaluation["baseline_mom12_1"]["fold_wins_vs_ew"]) if evaluation else "n/a",
+        "mom12_1_fold_wins_vs_ew": str(evaluation["baseline_mom12_1"]["fold_wins_vs_ew"])
+        if evaluation
+        else "n/a",
         "gate": "pooled_ic>=0.02 AND majority folds beat EW (#276 unchanged)",
-        "upstream_calls": str(hermes_record.get("upstream_calls_observed",
-                                                 (hermes_record.get("usage") or {}).get("api_calls"))),
+        "upstream_calls": str(
+            hermes_record.get(
+                "upstream_calls_observed", (hermes_record.get("usage") or {}).get("api_calls")
+            )
+        ),
         "hermes_artifact_sha256": str(candidate_sha),
         "sandbox_eval_status": str((sandbox_record or {}).get("status")),
         "failure": str(failure),
         "data_window": "dev folds 2016-2022 only; 2023+ truncated away",
         "trading_authority": "none",
     }
-    env_hash = hashlib.sha256(
-        f"{sys.version}|{UPSTREAM_MODEL}|paper-code-v1".encode()).hexdigest()
+    env_hash = hashlib.sha256(f"{sys.version}|{UPSTREAM_MODEL}|paper-code-v1".encode()).hexdigest()
     data_hash = hashlib.sha256(
-        json.dumps((evaluation or {}).get("calendar_dev"), sort_keys=True).encode()).hexdigest()
+        json.dumps((evaluation or {}).get("calendar_dev"), sort_keys=True).encode()
+    ).hexdigest()
     exp_id = _uid("experiment:candidate")
     experiment = registry.store(
         ExperimentArtifact(
-            artifact_id=exp_id, created_at=created_at, candidate_id=factor.artifact_id,
+            artifact_id=exp_id,
+            created_at=created_at,
+            candidate_id=factor.artifact_id,
             code_hash=hashlib.sha256(source_for_hash.encode()).hexdigest(),
-            data_snapshot_hash=data_hash, environment_hash=env_hash,
-            windows=tuple(f"dev-{y}" for y in (evaluation or {}).get("candidate", {}).get("folds", {}).keys())
+            data_snapshot_hash=data_hash,
+            environment_hash=env_hash,
+            windows=tuple(
+                f"dev-{y}" for y in (evaluation or {}).get("candidate", {}).get("folds", {}).keys()
+            )
             or ("dev-2016-2022",),
-            metrics=metrics, trial_count=1,
+            metrics=metrics,
+            trial_count=1,
             status=ArtifactStatus.VALIDATED if approved else ArtifactStatus.REJECTED,
-        ), record_type="experiment")
+        ),
+        record_type="experiment",
+    )
     registry.link(factor.artifact_id, experiment.artifact_id, "factor_tested_by_experiment")
 
     rationale = (
         "approved: preregistered #276 gate passed on dev folds 2016-2022"
-        if approved else
-        f"rejected: preregistered #276 gate not passed (failure={failure})"
+        if approved
+        else f"rejected: preregistered #276 gate not passed (failure={failure})"
     )
     val_id = _uid("validation:candidate")
     validation = registry.store(
         ValidationReport(
-            artifact_id=val_id, created_at=created_at, experiment_id=experiment.artifact_id,
+            artifact_id=val_id,
+            created_at=created_at,
+            experiment_id=experiment.artifact_id,
             leakage_check="candidate AST-validated pure function; executed only in "
-                          "no-network bwrap; scores use trailing closes only",
+            "no-network bwrap; scores use trailing closes only",
             temporal_validation="weekly signals 2016-2022, next-open execution, "
-                                "5-day labels; 2023+ truncated before reads",
+            "5-day labels; 2023+ truncated before reads",
             multiple_testing="one preregistered candidate, one trial, no tuning",
             independent_replay=f"hermes artifact sha256={candidate_sha}; sandbox "
-                               f"status={(sandbox_record or {}).get('status')}",
+            f"status={(sandbox_record or {}).get('status')}",
             stability="deterministic closes/vol formula; gate evaluated once",
             portfolio_incrementality="compared vs EW buy-and-hold, SPY, and mom12_1 "
-                                     "under identical #276 accounting",
-            approved=approved, rationale=rationale,
-        ), record_type="validation")
+            "under identical #276 accounting",
+            approved=approved,
+            rationale=rationale,
+        ),
+        record_type="validation",
+    )
     registry.link(experiment.artifact_id, validation.artifact_id, "experiment_validated_by")
     # retrieval proof
     proof = {}
-    for label, rec in (("paper", paper), ("hypothesis", hypothesis), ("factor", factor),
-                       ("experiment", experiment), ("validation", validation)):
+    for label, rec in (
+        ("paper", paper),
+        ("hypothesis", hypothesis),
+        ("factor", factor),
+        ("experiment", experiment),
+        ("validation", validation),
+    ):
         got = registry.get(rec.artifact_id)
         proof[label] = str(got.artifact_id) == str(rec.artifact_id)
     return {
         "approved": approved,
-        "ids": {"paper": str(paper.artifact_id), "hypothesis": str(hypothesis.artifact_id),
-                "factor": str(factor.artifact_id), "experiment": str(experiment.artifact_id),
-                "validation": str(validation.artifact_id)},
+        "ids": {
+            "paper": str(paper.artifact_id),
+            "hypothesis": str(hypothesis.artifact_id),
+            "factor": str(factor.artifact_id),
+            "experiment": str(experiment.artifact_id),
+            "validation": str(validation.artifact_id),
+        },
         "retrieval_proof": proof,
-        "registry_counts": {t: registry.count(t) for t in
-                            ("paper", "hypothesis", "factor", "experiment", "validation")},
+        "registry_counts": {
+            t: registry.count(t)
+            for t in ("paper", "hypothesis", "factor", "experiment", "validation")
+        },
     }
 
 
 def run_demonstrator(
-    *, secrets_path: Path, hermes_venv: Path, litellm_venv: Path, hermes_clone: Path,
-    provider_root: Path, manifest_path: Path, workdir: Path, registry_path: Path,
+    *,
+    secrets_path: Path,
+    hermes_venv: Path,
+    litellm_venv: Path,
+    hermes_clone: Path,
+    provider_root: Path,
+    manifest_path: Path,
+    workdir: Path,
+    registry_path: Path,
     evidence_out: Path | None,
 ) -> dict:
     import tempfile
@@ -882,10 +1036,16 @@ def run_demonstrator(
     started = time.monotonic()
     deadline = started + WALL_SECONDS
     evidence: dict[str, object] = {
-        "schema": SCHEMA, "started_at": _now().isoformat(), "status": "not_run",
-        "bounds": {"max_upstream_calls": MAX_UPSTREAM_CALLS, "max_turns": MAX_TURNS,
-                   "hermes_wall_seconds": HERMES_WALL_SECONDS, "overall_wall_seconds": WALL_SECONDS,
-                   "api_max_retries": 0},
+        "schema": SCHEMA,
+        "started_at": _now().isoformat(),
+        "status": "not_run",
+        "bounds": {
+            "max_upstream_calls": MAX_UPSTREAM_CALLS,
+            "max_turns": MAX_TURNS,
+            "hermes_wall_seconds": HERMES_WALL_SECONDS,
+            "overall_wall_seconds": WALL_SECONDS,
+            "api_max_retries": 0,
+        },
         "labels": {
             "paper": "REAL (OpenAlex API fetch, no key; PDF attempted once)",
             "model": "REAL (upstream Hermes via loopback LiteLLM proxy, free alias)",
@@ -909,24 +1069,31 @@ def run_demonstrator(
         hypothesis_card = build_hypothesis_card(paper_card.artifact_id, created_at=created_at)
         # Persist paper+hypothesis first: survives any later failure.
         from advisorai.research.registry import ResearchRegistry
+
         _reg = ResearchRegistry(registry_path)
         _reg.store(paper_card, record_type="paper")
         _reg.store(hypothesis_card, record_type="hypothesis")
-        _reg.link(paper_card.artifact_id, hypothesis_card.artifact_id,
-                  "paper_supports_hypothesis")
+        _reg.link(paper_card.artifact_id, hypothesis_card.artifact_id, "paper_supports_hypothesis")
         evidence["preregistered_before_hermes_and_eval"] = True
 
         packet = {
-            "source_id": f"openalex:{OPENALEX_WORK_ID}", "doi": PAPER_DOI,
-            "title": fetched["title"], "authors": fetched["authors"],
+            "source_id": f"openalex:{OPENALEX_WORK_ID}",
+            "doi": PAPER_DOI,
+            "title": fetched["title"],
+            "authors": fetched["authors"],
             "abstract": fetched["abstract"],
             "specification": CANDIDATE_SPEC,
         }
         work = Path(tempfile.mkdtemp(prefix="paper-code-", dir=str(workdir)))
         hermes_record = run_hermes_candidate(
-            packet=packet, secrets_path=secrets_path, hermes_venv=hermes_venv,
-            litellm_venv=litellm_venv, hermes_clone=hermes_clone, work=work,
-            deadline=deadline)
+            packet=packet,
+            secrets_path=secrets_path,
+            hermes_venv=hermes_venv,
+            litellm_venv=litellm_venv,
+            hermes_clone=hermes_clone,
+            work=work,
+            deadline=deadline,
+        )
         evidence["hermes"] = {k: v for k, v in hermes_record.items() if k != "candidate_source"}
         if hermes_record.get("status") != "completed":
             raise RuntimeError(f"hermes_failed:{hermes_record.get('failure')}")
@@ -942,24 +1109,34 @@ def run_demonstrator(
         full_calendar = exp.read_calendar(provider)
         calendar = [d for d in full_calendar if d <= sb.WINDOW_END]
         instruments = exp.read_instruments(provider)
-        closes_all = {s: exp.read_provider_series(provider, s, "close", calendar)
-                      for s in instruments}
+        closes_all = {
+            s: exp.read_provider_series(provider, s, "close", calendar) for s in instruments
+        }
         signals = sb.signal_dates_iso(calendar, sb.TEST_YEARS)
-        closes_sparse = {s: {d: v for d, v in series.items() if v is not None}
-                         for s, series in closes_all.items()}
+        closes_sparse = {
+            s: {d: v for d, v in series.items() if v is not None}
+            for s, series in closes_all.items()
+        }
         sandbox_record = run_sandbox_evaluation(
-            candidate_source=candidate_source, calendar=calendar,
-            closes=closes_sparse, signals=signals, hermes_venv=hermes_venv,
-            hermes_clone=hermes_clone, work=work)
+            candidate_source=candidate_source,
+            calendar=calendar,
+            closes=closes_sparse,
+            signals=signals,
+            hermes_venv=hermes_venv,
+            hermes_clone=hermes_clone,
+            work=work,
+        )
         evidence["sandbox_evaluation"] = {
-            k: v for k, v in (sandbox_record or {}).items() if k != "scores"}
+            k: v for k, v in (sandbox_record or {}).items() if k != "scores"
+        }
         if not sandbox_record or sandbox_record.get("status") != "completed":
             raise RuntimeError(f"sandbox_eval_failed:{(sandbox_record or {}).get('failure')}")
         scores = sandbox_record["scores"]
         if not any(scores.values()):
             raise RuntimeError("candidate_produced_no_finite_scores")
         evaluation = evaluate_candidate(
-            scores_by_sym=scores, provider_root=provider_root, manifest_path=manifest_path)
+            scores_by_sym=scores, provider_root=provider_root, manifest_path=manifest_path
+        )
         evidence["evaluation"] = evaluation
         evidence["status"] = "completed"
     except Exception as exc:
@@ -971,11 +1148,17 @@ def run_demonstrator(
         if paper_card is not None and hypothesis_card is not None:
             try:
                 persistence = _persist_outcome(
-                    registry_path=registry_path, paper_card=paper_card,
-                    hypothesis_card=hypothesis_card, candidate_source=candidate_source,
-                    candidate_sha=candidate_sha, failure=failure,
-                    evaluation=evaluation, hermes_record=hermes_record,
-                    sandbox_record=sandbox_record, created_at=created_at)
+                    registry_path=registry_path,
+                    paper_card=paper_card,
+                    hypothesis_card=hypothesis_card,
+                    candidate_source=candidate_source,
+                    candidate_sha=candidate_sha,
+                    failure=failure,
+                    evaluation=evaluation,
+                    hermes_record=hermes_record,
+                    sandbox_record=sandbox_record,
+                    created_at=created_at,
+                )
                 evidence["persistence"] = persistence
                 evidence["outcome"] = "accepted" if persistence["approved"] else "rejected"
             except Exception as exc:  # persistence failure is itself evidence
@@ -988,44 +1171,64 @@ def run_demonstrator(
         evidence["finished_at"] = _now().isoformat()
         if evidence_out is not None:
             evidence_out.parent.mkdir(parents=True, exist_ok=True)
-            evidence_out.write_text(json.dumps(evidence, indent=2, sort_keys=True, default=float) + "\n")
+            evidence_out.write_text(
+                json.dumps(evidence, indent=2, sort_keys=True, default=float) + "\n"
+            )
     return evidence
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--secrets-path", type=Path,
-                        default=Path("/mnt/c/projects/advisorai-v3/secrets.env"))
+    parser.add_argument(
+        "--secrets-path", type=Path, default=Path("/mnt/c/projects/advisorai-v3/secrets.env")
+    )
     parser.add_argument("--hermes-venv", type=Path, default=Path("/tmp/hermes-smoke-venv"))
     parser.add_argument("--litellm-venv", type=Path, default=Path("/tmp/litellm-proxy-venv"))
-    parser.add_argument("--hermes-clone", type=Path,
-                        default=Path.home() / "advisorai-external" / "hermes-agent")
-    parser.add_argument("--provider-root", type=Path,
-                        default=Path("/tmp/omp-baselines/artifacts/qlib-universe"))
-    parser.add_argument("--manifest", type=Path,
-                        default=ROOT / "docs/evidence/qlib-universe-manifest-rebuilt-2026-12-11.json")
+    parser.add_argument(
+        "--hermes-clone", type=Path, default=Path.home() / "advisorai-external" / "hermes-agent"
+    )
+    parser.add_argument(
+        "--provider-root", type=Path, default=Path("/tmp/omp-baselines/artifacts/qlib-universe")
+    )
+    parser.add_argument(
+        "--manifest",
+        type=Path,
+        default=ROOT / "docs/evidence/qlib-universe-manifest-rebuilt-2026-12-11.json",
+    )
     parser.add_argument("--workdir", type=Path, default=Path("/tmp/paper-code-work"))
-    parser.add_argument("--registry-path", type=Path,
-                        default=Path("/tmp/paper-code-work/research.sqlite3"))
-    parser.add_argument("--evidence-out", type=Path,
-                        default=ROOT / "docs/evidence/paper-code-demonstrator-2026-12-11.json")
+    parser.add_argument(
+        "--registry-path", type=Path, default=Path("/tmp/paper-code-work/research.sqlite3")
+    )
+    parser.add_argument(
+        "--evidence-out",
+        type=Path,
+        default=ROOT / "docs/evidence/paper-code-demonstrator-2026-12-11.json",
+    )
     args = parser.parse_args()
     if os.environ.get("ADVISORAI_RUN_PAPER_CODE") != "1":
         print("refused: set ADVISORAI_RUN_PAPER_CODE=1 to run the demonstrator")
         return 2
-    for name, path in (("hermes_venv", args.hermes_venv), ("litellm_venv", args.litellm_venv),
-                       ("hermes_clone", args.hermes_clone), ("provider_root", args.provider_root)):
+    for name, path in (
+        ("hermes_venv", args.hermes_venv),
+        ("litellm_venv", args.litellm_venv),
+        ("hermes_clone", args.hermes_clone),
+        ("provider_root", args.provider_root),
+    ):
         if not path.is_dir():
             print(f"refused: {name} missing: {path}")
             return 2
     evidence = run_demonstrator(
-        secrets_path=args.secrets_path, hermes_venv=args.hermes_venv,
-        litellm_venv=args.litellm_venv, hermes_clone=args.hermes_clone,
-        provider_root=args.provider_root, manifest_path=args.manifest,
-        workdir=args.workdir, registry_path=args.registry_path,
-        evidence_out=args.evidence_out)
-    summary = {k: evidence.get(k) for k in
-               ("status", "outcome", "failure", "elapsed_seconds")}
+        secrets_path=args.secrets_path,
+        hermes_venv=args.hermes_venv,
+        litellm_venv=args.litellm_venv,
+        hermes_clone=args.hermes_clone,
+        provider_root=args.provider_root,
+        manifest_path=args.manifest,
+        workdir=args.workdir,
+        registry_path=args.registry_path,
+        evidence_out=args.evidence_out,
+    )
+    summary = {k: evidence.get(k) for k in ("status", "outcome", "failure", "elapsed_seconds")}
     if isinstance(evidence.get("persistence"), dict):
         summary["persistence"] = evidence["persistence"]
     print(json.dumps(summary, sort_keys=True, default=str))
