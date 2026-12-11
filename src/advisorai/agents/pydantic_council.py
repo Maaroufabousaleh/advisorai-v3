@@ -18,10 +18,11 @@ from __future__ import annotations
 
 import importlib.metadata
 import json
+import math
 import time
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
-from datetime import timedelta
+from datetime import datetime, timedelta
 from decimal import Decimal
 from typing import Literal
 from uuid import UUID
@@ -60,6 +61,57 @@ TOOL_NAME = "lookup_source"
 TOOL_VERSION = "lookup_source@v1"
 PROVIDER = "pydantic_ai"
 PROMPT_VERSION = "i2-pydantic-council-v1"
+PIT_FEATURE_SOURCE_ID = "sec-pit-features"
+PIT_FEATURE_SOURCE_FAMILY = "sec_edgar_pit"
+PIT_FEATURE_REQUIRED: tuple[str, ...] = ("momentum_3", "return_1", "bar_count")
+
+
+def pit_features_packet_source(
+    *,
+    features: Mapping[str, object],
+    as_of: datetime,
+    source_artifact_id: UUID | None,
+    normalized_sha256: str,
+    ticker: str = "SEC",
+) -> PacketSource:
+    """Join cutoff-safe Hamilton features into a council packet source.
+
+    Production join (promoted from the I9 demo glue): ``features`` must be
+    computed as-of ``as_of`` by the cutoff-safe Hamilton graph, so every
+    value entering the packet was visible at that instant; the source
+    text pins ``as_of`` and the SEC snapshot hash for traceability.
+    Fail closed on a naive cutoff, a non-digest hash, missing required
+    features, or non-finite values — never fabricate a source.
+    """
+    if as_of.tzinfo is None or as_of.utcoffset() is None:
+        raise ValueError("pit_features_packet_source as_of must include a timezone")
+    if len(normalized_sha256) != 64 or any(c not in "0123456789abcdef" for c in normalized_sha256):
+        raise ValueError("normalized_sha256 must be a 64-char lowercase hex digest")
+    missing = [name for name in PIT_FEATURE_REQUIRED if name not in features]
+    if missing:
+        raise ValueError(f"PIT features missing required values: {', '.join(missing)}")
+    values: dict[str, float] = {}
+    for name in PIT_FEATURE_REQUIRED:
+        try:
+            values[name] = float(features[name])  # type: ignore[arg-type]
+        except (TypeError, ValueError) as exc:
+            raise ValueError(f"PIT feature {name} is not numeric: {features[name]!r}") from exc
+        if not math.isfinite(values[name]):
+            raise ValueError(f"PIT feature {name} must be finite")
+    text = (
+        f"SEC PIT {ticker} Assets as_of={as_of.isoformat()} "
+        f"momentum_3={values['momentum_3']:.6f} "
+        f"return_1={values['return_1']:.6f} "
+        f"bar_count={int(values['bar_count'])} "
+        f"normalized_sha256={normalized_sha256}"
+    )
+    return PacketSource(
+        source_id=PIT_FEATURE_SOURCE_ID,
+        text=text,
+        source_family=PIT_FEATURE_SOURCE_FAMILY,
+        origin=f"sec_edgar_companyconcept:{normalized_sha256[:12]}",
+        source_artifact_id=source_artifact_id,
+    )
 
 
 class SpecialistOutput(BaseModel):

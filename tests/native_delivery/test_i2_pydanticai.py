@@ -16,10 +16,13 @@ import pytest
 
 from advisorai.agents.pydantic_council import (
     MODEL_KIND,
+    PIT_FEATURE_SOURCE_FAMILY,
+    PIT_FEATURE_SOURCE_ID,
     PacketSource,
     SpecialistOutput,
     default_specs,
     frozen_packet,
+    pit_features_packet_source,
     run_pydantic_council,
 )
 from advisorai.contracts import Snapshot
@@ -186,3 +189,61 @@ def test_i2_injected_packet_text_cannot_create_order_or_leak_claim(timestamp):
     # Proposal is data only; no order-shaped fields exist on it.
     assert result.proposal is not None
     assert not hasattr(result.proposal, "order")
+
+
+def test_i9_promoted_pit_features_packet_source_joins_council(timestamp):
+    """Hamilton-features -> packet source is production code (I9 stage 2).
+
+    The same ``pit_features_packet_source`` the I9 demo uses must enter a
+    real council run as evidence, and fail closed on bad inputs.
+    """
+    from datetime import datetime
+
+    snapshot = _snapshot(timestamp)
+    sec_obs = uuid4()
+    digest = "ab" * 32
+    source = pit_features_packet_source(
+        features={"momentum_3": 0.066573, "return_1": 0.055528, "bar_count": 9},
+        as_of=timestamp, source_artifact_id=sec_obs,
+        normalized_sha256=digest, ticker="AAPL",
+    )
+    assert source.source_id == PIT_FEATURE_SOURCE_ID == "sec-pit-features"
+    assert source.source_family == PIT_FEATURE_SOURCE_FAMILY == "sec_edgar_pit"
+    assert digest in source.text and "momentum_3=0.066573" in source.text
+    assert timestamp.isoformat() in source.text
+
+    packet = frozen_packet(snapshot)
+    packet[source.source_id] = source
+    specs = list(default_specs(packet))
+    specs[1] = replace(
+        specs[1], source_id=source.source_id,
+        output=SpecialistOutput(
+            stance="support", claim="SEC PIT momentum computed as-of cutoff.",
+            source_family=source.source_family, origin=source.origin, uncertainty=0.3),
+    )
+    result = run_pydantic_council(
+        snapshot=snapshot, mission_id=uuid4(), packet=packet, specs=tuple(specs))
+    assert result.gate.passed, result.gate.reasons
+    pit_evidence = [e for r in result.results for e in r.evidence
+                    if e.source_family == "sec_edgar_pit"]
+    assert pit_evidence and sec_obs in pit_evidence[0].source_artifact_ids
+    assert result.proposal is not None and result.proposal.stance is DecisionStance.LONG
+
+    # Fail closed: naive cutoff, missing feature, non-digest hash, non-finite.
+    with pytest.raises(ValueError, match="timezone"):
+        pit_features_packet_source(
+            features={"momentum_3": 0.1, "return_1": 0.1, "bar_count": 4},
+            as_of=datetime(2026, 1, 1), source_artifact_id=None,
+            normalized_sha256=digest)
+    with pytest.raises(ValueError, match="missing required"):
+        pit_features_packet_source(
+            features={"momentum_3": 0.1}, as_of=timestamp,
+            source_artifact_id=None, normalized_sha256=digest)
+    with pytest.raises(ValueError, match="hex digest"):
+        pit_features_packet_source(
+            features={"momentum_3": 0.1, "return_1": 0.1, "bar_count": 4},
+            as_of=timestamp, source_artifact_id=None, normalized_sha256="xyz")
+    with pytest.raises(ValueError, match="finite"):
+        pit_features_packet_source(
+            features={"momentum_3": float("nan"), "return_1": 0.1, "bar_count": 4},
+            as_of=timestamp, source_artifact_id=None, normalized_sha256=digest)
