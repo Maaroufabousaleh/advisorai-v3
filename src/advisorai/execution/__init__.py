@@ -4,6 +4,7 @@ from .account import AccountLedger, AccountState, AccountStateSnapshot
 from .events import MarketEvent, NativeMarketMessageParser, RawEventSpool, ReplayEngine
 from .native import NativeVenueAdapter, NativeVenueProjectionError
 from .nautilus import NautilusRuntimeError, NautilusTraderPipeline
+from .nautilus_backtest import NativeFill, PlannedNativeOrder, run_nautilus_backtest
 from .oms import OrderManager, OrderStateError
 from .paper import (
     AmbiguousAcknowledgement,
@@ -57,4 +58,7 @@ __all__ = [
     "ExecutionPolicyKind",
     "QuoteState",
     "build_order_from_choice",
+    "NativeFill",
+    "PlannedNativeOrder",
+    "run_nautilus_backtest",
 ]
