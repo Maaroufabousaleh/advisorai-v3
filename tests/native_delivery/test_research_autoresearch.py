@@ -14,18 +14,26 @@ from datetime import date, timedelta
 import pytest
 
 from advisorai.research.autoresearch import (
+    EXAMPLE_CANDIDATE_CODE,
+    ArtifactMissingError,
     BarsData,
     CampaignSpec,
+    CandidateContractError,
     CandidateProposal,
     CandidateTimeout,
     FakeHypothesisGenerator,
+    GeneratorInfrastructureFailure,
     SandboxUnavailable,
     build_prompt,
     decide_verdict,
     evaluate_candidate_code,
     load_bars_json,
+    require_valid_candidate,
     run_campaign,
     run_hermes_candidate_via_proxy,
+    validate_candidate_code,
+    validate_candidate_contract,
+    wait_for_uds_socket,
     write_bars_json,
 )
 from advisorai.research.registry import ResearchRegistry
@@ -477,3 +485,207 @@ def test_load_bars_json_truncating_loader(tmp_path):
     loaded = load_bars_json(path, window_end="2022-12-31")
     assert loaded.calendar[-1] <= "2022-12-31"
     assert all(d <= "2022-12-31" for row in loaded.closes.values() for d in row)
+
+# ---------------------------------------------------------------------------
+# Generator-interface fixes (campaign-1 #314 crash taxonomy)
+# ---------------------------------------------------------------------------
+DUNDER_CODE = """
+import math
+
+def score(series, calendar, idx):
+    j = idx.__index__()
+    if j < 21:
+        return None
+    cur = series.get(calendar[j])
+    old = series.get(calendar[j - 21])
+    if cur is None or old is None or old <= 0 or not math.isfinite(cur):
+        return None
+    return cur / old - 1.0
+"""
+
+
+def test_prompt_includes_validated_example_and_forbidden_patterns():
+    prompt = build_prompt(_spec(), {"mean_ic": 0.01}, ())
+    assert EXAMPLE_CANDIDATE_CODE.strip() in prompt
+    assert "def score(series, calendar, idx)" in prompt
+    assert "__index__" in prompt  # explicit forbidden-pattern surface
+    assert "import math` only" in prompt
+    # The example itself must pass both the static contract and the
+    # demonstrator AST allowlist (policy unweakened).
+    assert validate_candidate_contract(EXAMPLE_CANDIDATE_CODE) == ()
+    assert validate_candidate_code(EXAMPLE_CANDIDATE_CODE) == EXAMPLE_CANDIDATE_CODE
+
+
+def test_contract_validator_names_dunder_and_ast_policy_unweakened():
+    missing = validate_candidate_contract(DUNDER_CODE)
+    assert "dunder_attribute:__index__" in missing
+    with pytest.raises(CandidateContractError, match="__index__"):
+        require_valid_candidate(DUNDER_CODE)
+    # The demonstrator allowlist still rejects dunders outright.
+    with pytest.raises(ValueError, match="candidate_dunder_forbidden"):
+        validate_candidate_code(DUNDER_CODE)
+
+
+def test_dunder_candidate_rejected_predispatch_with_actionable_reason(bars):
+    gen = FakeHypothesisGenerator([CandidateProposal("dunder fix", DUNDER_CODE)])
+    result = run_campaign(_spec(), gen, bars, incumbent_metrics={"mean_ic": 0.0})
+    rec = result.records[0]
+    assert rec.verdict == "crash"
+    assert any(
+        "candidate_contract_violated:missing=" in r and "__index__" in r
+        for r in rec.reasons
+    )
+
+
+def test_contract_validator_taxonomy_missing_elements():
+    assert "score_symbol" in validate_candidate_contract("import math\n")
+    assert "score_signature:expected_3_args" in validate_candidate_contract(
+        "def score(series, calendar):\n    return None\n"
+    )
+    assert "import:numpy" in validate_candidate_contract(
+        "import numpy\ndef score(series, calendar, idx):\n    return None\n"
+    )
+    assert "banned_name:open" in validate_candidate_contract(
+        "def score(series, calendar, idx):\n    return open\n"
+    )
+
+
+def test_artifact_missing_records_structured_reason(bars):
+    class ArtifactGen:
+        expected_calls_per_proposal = 1
+        requires_bwrap_sandbox = False
+        calls = 0
+
+        def generate(self, context):
+            self.calls += 1
+            if self.calls == 1:
+                raise ArtifactMissingError(
+                    missing=("candidate_file",), exit_code=0, completed=False
+                )
+            from advisorai.research.autoresearch import GeneratorExhausted
+
+            raise GeneratorExhausted("done")
+
+    result = run_campaign(_spec(), ArtifactGen(), bars, incumbent_metrics={"mean_ic": 0.0})
+    assert [r.verdict for r in result.records] == ["crash"]
+    reason = " ".join(result.records[0].reasons)
+    assert "artifact_missing:missing=candidate_file" in reason
+    assert "exit=0" in reason and "completed=False" in reason
+
+
+def test_infrastructure_failure_stops_campaign_without_consuming_trial(bars):
+    class RelayDownGen:
+        expected_calls_per_proposal = 5
+        requires_bwrap_sandbox = False
+        calls = 0
+
+        def generate(self, context):
+            self.calls += 1
+            raise GeneratorInfrastructureFailure(
+                "loopback_relay_host_failed:uds_not_ready", kind="relay_uds_not_ready"
+            )
+
+    gen = RelayDownGen()
+    result = run_campaign(_spec(), gen, bars, incumbent_metrics={"mean_ic": 0.0})
+    assert result.records == ()  # no trial consumed
+    assert result.stop_reason == "infrastructure_failed"
+    assert result.total_calls == 0  # no call budget burned
+    assert gen.calls == 1
+
+
+def test_wait_for_uds_socket_bounded_and_exit_aware(tmp_path):
+    import socket as _socket
+
+    class FakeProc:
+        def __init__(self, code):
+            self._code = code
+
+        def poll(self):
+            return self._code
+
+    uds = tmp_path / "proxy.sock"
+    # Exited process: fail fast even if a stale socket file exists.
+    srv = _socket.socket(_socket.AF_UNIX)
+    srv.bind(str(uds))
+    try:
+        assert wait_for_uds_socket(FakeProc(1), uds, timeout_seconds=5.0) is False
+        assert wait_for_uds_socket(FakeProc(None), uds, timeout_seconds=5.0) is True
+    finally:
+        srv.close()
+    # No socket, live process: bounded timeout, not an infinite wait.
+    missing = tmp_path / "absent.sock"
+    assert (
+        wait_for_uds_socket(FakeProc(None), missing, timeout_seconds=0.2, poll_interval_seconds=0.05)
+        is False
+    )
+
+
+def _load_campaign1():
+    import importlib.util
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[2]
+    spec = importlib.util.spec_from_file_location(
+        "run_autoresearch_campaign1_fix", root / "scripts" / "run_autoresearch_campaign1.py"
+    )
+    assert spec is not None and spec.loader is not None
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def test_relay_start_retries_then_typed_infrastructure_failure(tmp_path):
+    import socket as _socket
+
+    mod = _load_campaign1()
+
+    class FakeRelayProc:
+        def __init__(self, code):
+            self._code = code
+
+        def poll(self):
+            return self._code
+
+        def terminate(self):
+            self._code = 0
+
+        def wait(self, timeout=None):
+            return self._code
+
+        def kill(self):
+            proc_code = -9
+            self._code = proc_code
+
+    uds = tmp_path / "proxy.sock"
+    spawns = {"n": 0}
+    live_sockets = []
+
+    def flaky_spawn():
+        spawns["n"] += 1
+        if spawns["n"] == 1:
+            return FakeRelayProc(1)  # first relay dies instantly
+        srv = _socket.socket(_socket.AF_UNIX)
+        srv.bind(str(uds))
+        live_sockets.append(srv)
+        return FakeRelayProc(None)
+
+    try:
+        proc = mod._start_relay_with_retry(
+            spawn=flaky_spawn, uds_path=uds, attempts=3, per_attempt_seconds=2.0
+        )
+        assert proc.poll() is None and spawns["n"] == 2
+    finally:
+        for srv in live_sockets:
+            srv.close()
+
+    def dead_spawn():
+        spawns["n"] += 1
+        return FakeRelayProc(1)
+
+    spawns["n"] = 0
+    with pytest.raises(GeneratorInfrastructureFailure) as excinfo:
+        mod._start_relay_with_retry(
+            spawn=dead_spawn, uds_path=tmp_path / "never.sock", attempts=3, per_attempt_seconds=0.2
+        )
+    assert excinfo.value.kind == "relay_uds_not_ready"
+    assert spawns["n"] == 3  # bounded: exactly the attempt budget
