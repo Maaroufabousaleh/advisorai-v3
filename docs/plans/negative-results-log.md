@@ -322,3 +322,44 @@ This rejects nothing about the loop or the untested families; it
 rejects this campaign's candidates at their registered definitions
 on this viewed, survivorship-biased window. Reopen trigger: new
 preregistration addressing the generator-reliability items above.
+
+## NR-2026-12-11-13 — Autoresearch campaign 2: no keep; generator fixed, relay infra stops campaign at 4 trials (2026-12-11)
+
+Evidence: `../evidence/autoresearch-campaign2-2026-12-11.md` (+ same-name
+JSON). Preregistered before any trial (commit `409e434`), successor to
+campaign 1 under the #317-fixed generator, keep criteria identical
+(adjusted IC ≥ 0.03 + 0.001×trial, ≥ incumbent + 0.005, net > EW,
+folds ≥ 4/7), incumbent `mom12_1` seed. Interface investigation
+recorded closes-only candidates (`score(series, calendar, idx)` over
+closes; provider `volume.day.bin` never loaded/passed), so
+liquidity-conditioned momentum was declared untestable-by-interface
+and excluded rather than faked with a closes proxy. One bounded run
+via the #303 isolated-netns relay pattern: 4 trials, 0 keeps, loop
+calls 9 / observed upstream 9, wall 486 s, $0 on
+`muse-ember-1.1:free`, promoted=false, registry factor/experiment
+0→4, promotion 0→0.
+
+Generator reliability is fixed in this run: valid-generation rate
+4/4 and evaluated rate 4/4 (campaign 1: 3/9 evaluated), zero
+prompt/contract/model failures under the preregistered taxonomy,
+4 distinct hypotheses. All four candidates discarded on the IC legs:
+standalone 1–5d reversal T0 IC 0.02088 (best of campaign, above
+incumbent by +0.00302 < the +0.005 min-delta; net/folds legs passed),
+T2 0.01465, T3 0.01477; T3-lineage vol-scaled-momentum refinement T1
+0.01413 / 3-of-7 folds, worse than campaign-1 T3 (0.01859).
+Incumbent `mom12_1` re-evaluated IC 0.01785 / +417.42% / 5-of-7,
+unchanged; no replacement.
+
+The campaign then stopped on the preregistered infrastructure stop
+(`infrastructure_failed`): at the trial-4 generation the host
+loopback relay never published its UDS across 3×15 s bounded retries
+(relay log empty — it fails silently), consuming no trial and no
+call budget, with 9/40 calls and 486/1800 s unused. Standalone
+low-volatility therefore remains untested (tilt components only);
+liquidity remains untestable-by-interface. This rejects these
+reversal/refinement definitions at the gate on this viewed,
+survivorship-biased window, and identifies relay-startup
+diagnosability as the binding infra item — not the generator.
+Reopen trigger: new preregistration with hardened/diagnosable relay
+startup; do not weaken the keep criteria to accommodate either
+result.
