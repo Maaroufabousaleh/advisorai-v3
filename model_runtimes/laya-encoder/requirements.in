@@ -1,0 +1,20 @@
+# AdvisorAI Laya-encoder sidecar runtime (WSL/Linux x86_64, CPython 3.12).
+# ISOLATED venv only (/tmp/omp-laya-venv): laya 0.6.0 hard-depends on
+# vegaml>=0.20.8 -> transformers>=5.17, which conflicts with the repo pin
+# transformers>=5.5,<5.6. Never install into the repo environment.
+# Install order used for the 2026-12-11 trial:
+#   pip install torch==2.15.0+cpu --index-url https://download.pytorch.org/whl/cpu
+#   pip install laya==0.6.0
+# Pinned checkpoint: convaiinnovations/laya-typed-decisions
+# @ 4d97aac55f30519d9a992818523e81cd33eedc94
+# model.safetensors SHA-256 4fa56de72383a9d3efa9cfa78955733c81b9fc8067a587ca4beb82c78107a24e
+# laya-0.6.0 wheel SHA-256 0ecfd1cd273f2bb7945d806f8a66c48623ca68270d433b07f0677b83697d480c
+laya==0.6.0
+vegaml==0.20.8
+transformers==5.27.1
+huggingface-hub==2.7.0
+safetensors==0.8.0
+tokenizers==0.23.3
+numpy==2.5.5
+cryptography==51.0.1
+torch==2.15.0+cpu
