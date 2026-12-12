@@ -9,6 +9,8 @@ from time import perf_counter_ns
 
 from advisorai.ports import GatewayRequest, GatewayResponse, GatewayRoute, ToolExecutionStatus
 
+from .prompt_cache import extract_cached_tokens
+
 
 @dataclass(frozen=True, slots=True)
 class TypedGatewayAdapter:
@@ -226,6 +228,16 @@ class TypedGatewayAdapter:
             or not isfinite(float(cost_difference))
         ):
             raise ValueError(f"{self.name} cost_difference_usd must be finite and numeric")
+        cost_metadata: dict[str, object] = (
+            dict(payload.get("cost_metadata"))
+            if isinstance(payload.get("cost_metadata"), Mapping)
+            else {}
+        )
+        cached_tokens = extract_cached_tokens(payload)
+        if cached_tokens is None:
+            cached_tokens = extract_cached_tokens(cost_metadata)
+        if cached_tokens is not None and "cached_tokens" not in cost_metadata:
+            cost_metadata["cached_tokens"] = cached_tokens
 
         return GatewayResponse(
             request_id=request.request_id,
@@ -280,11 +292,7 @@ class TypedGatewayAdapter:
             expected_cost_usd=expected_cost,
             billed_cost_usd=billed_cost,
             cost_difference_usd=float(cost_difference) if cost_difference is not None else None,
-            cost_metadata=(
-                dict(payload.get("cost_metadata"))
-                if isinstance(payload.get("cost_metadata"), Mapping)
-                else {}
-            ),
+            cost_metadata=cost_metadata,
             routing_metadata=(
                 dict(payload.get("routing_metadata"))
                 if isinstance(payload.get("routing_metadata"), Mapping)

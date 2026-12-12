@@ -67,6 +67,15 @@ from .policy import (
     redact_request,
     redact_text,
 )
+from .prompt_cache import (
+    CompiledPrompt,
+    ExactResponseCache,
+    PromptBlock,
+    PromptCompiler,
+    exact_cache_key,
+    extract_cached_tokens,
+    provider_cache_telemetry,
+)
 
 __all__ = [
     "DirectProviderGatewayAdapter",
@@ -112,6 +121,13 @@ __all__ = [
     "FreeFirstGatewayAdapter",
     "FreeRouteError",
     "ModelCatalogueCache",
+    "CompiledPrompt",
+    "ExactResponseCache",
+    "PromptBlock",
+    "PromptCompiler",
+    "exact_cache_key",
+    "extract_cached_tokens",
+    "provider_cache_telemetry",
     "PerModelCircuitBreaker",
     "TokenBucketRateLimiter",
     "DEFAULT_FREE_BACKOFF_STEPS_SECONDS",
