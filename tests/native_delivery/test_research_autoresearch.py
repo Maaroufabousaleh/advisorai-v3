@@ -689,3 +689,62 @@ def test_relay_start_retries_then_typed_infrastructure_failure(tmp_path):
         )
     assert excinfo.value.kind == "relay_uds_not_ready"
     assert spawns["n"] == 3  # bounded: exactly the attempt budget
+
+
+def _load_campaign2():
+    import importlib.util
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[2]
+    spec = importlib.util.spec_from_file_location(
+        "run_autoresearch_campaign2", root / "scripts" / "run_autoresearch_campaign2.py"
+    )
+    assert spec is not None and spec.loader is not None
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def test_campaign2_families_exclude_liquidity_and_budgets_match_campaign1():
+    mod = _load_campaign2()
+    lowered = " ".join(mod.HYPOTHESIS_FAMILIES).lower()
+    assert "liquidity" not in lowered
+    assert "dollar-volume" not in lowered
+    assert "short-term reversal" in mod.HYPOTHESIS_FAMILIES[0].lower()
+    assert mod.CAMPAIGN_CALL_CAP == 40
+    assert mod.PER_GENERATION_CALL_CAP == 5
+    assert mod.PREREG_PATH.endswith("autoresearch-campaign2-preregistration-2026-12-11.md")
+
+
+def test_campaign2_failure_taxonomy_mapping():
+    mod = _load_campaign2()
+    cf = mod.classify_failure
+    assert cf(verdict="discard", metrics={"mean_ic": 0.01}, reasons=(), detail=None) == "evaluated"
+    assert cf(verdict="discard", metrics={"mean_ic": None}, reasons=(), detail=None) == "model"
+    assert cf(
+        verdict="crash", metrics=None, reasons=(),
+        detail={"failure_type": "ArtifactMissingError"},
+    ) == "prompt"
+    assert cf(
+        verdict="crash", metrics=None, reasons=(),
+        detail={"failure_type": "CandidateContractError"},
+    ) == "contract"
+    assert cf(
+        verdict="crash", metrics=None,
+        reasons=("candidate_contract_violated:missing=dunder_attribute:__index__",),
+        detail=None,
+    ) == "contract"
+    assert cf(
+        verdict="crash", metrics=None, reasons=(),
+        detail={"failure_type": "GeneratorInfrastructureFailure"},
+    ) == "infra"
+    assert cf(
+        verdict="crash", metrics=None, reasons=("SandboxUnavailable:bwrap_missing",),
+        detail=None,
+    ) == "infra"
+    assert cf(
+        verdict="crash", metrics=None,
+        reasons=("generator_failed:RuntimeError:hermes_wall_time_budget_exceeded",),
+        detail=None,
+    ) == "model"
+    assert cf(verdict="crash", metrics=None, reasons=("something_else",), detail=None) == "unclassified"
