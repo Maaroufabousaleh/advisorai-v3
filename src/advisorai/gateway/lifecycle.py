@@ -262,9 +262,13 @@ class ModelCatalogueEntry:
             supports_structured_outputs=_as_tri_state(data.get("supports_structured_outputs")),
             supports_tools=_as_tri_state(data.get("supports_tools")),
             supports_streaming=_as_tri_state(data.get("supports_streaming")),
-            output_modalities=tuple(str(m) for m in modalities) if isinstance(modalities, list) else (),
+            output_modalities=tuple(str(m) for m in modalities)
+            if isinstance(modalities, list)
+            else (),
             privacy_class=_enum_or(PrivacyClass, data.get("privacy_class"), PrivacyClass.UNKNOWN),
-            verified_source=_enum_or(VerifiedSource, data.get("verified_source"), VerifiedSource.LIVE),
+            verified_source=_enum_or(
+                VerifiedSource, data.get("verified_source"), VerifiedSource.LIVE
+            ),
             verified_at=str(data.get("verified_at") or ""),
             operational_state=_enum_or(
                 OperationalState, data.get("operational_state"), OperationalState.UNKNOWN
@@ -541,7 +545,9 @@ def list_snapshot_paths(snapshot_dir: str | Path) -> list[Path]:
     directory = Path(snapshot_dir)
     if not directory.is_dir():
         return []
-    return sorted(p for p in directory.glob("*.jsonl") if _revision_of(p.stem) is None and len(p.stem) == 10)
+    return sorted(
+        p for p in directory.glob("*.jsonl") if _revision_of(p.stem) is None and len(p.stem) == 10
+    )
 
 
 def load_latest_snapshot(
@@ -699,9 +705,7 @@ def diff_entries(
     for key in sorted(prev.keys() & curr.keys()):
         old, new = prev[key], curr[key]
         if old.model_id != new.model_id:
-            revision_changes.append(
-                RevisionChange(new.normalized_id, old.model_id, new.model_id)
-            )
+            revision_changes.append(RevisionChange(new.normalized_id, old.model_id, new.model_id))
         for field, old_value, new_value in (
             ("prompt", old.pricing_prompt, new.pricing_prompt),
             ("completion", old.pricing_completion, new.pricing_completion),
@@ -720,7 +724,11 @@ def diff_entries(
                 ContextChange(new.normalized_id, old.context_length, new.context_length)
             )
         for field, old_value, new_value in (
-            ("structured_outputs", old.supports_structured_outputs, new.supports_structured_outputs),
+            (
+                "structured_outputs",
+                old.supports_structured_outputs,
+                new.supports_structured_outputs,
+            ),
             ("tools", old.supports_tools, new.supports_tools),
             ("streaming", old.supports_streaming, new.supports_streaming),
         ):
@@ -742,9 +750,7 @@ def diff_entries(
     )
 
 
-def diff_snapshots(
-    previous: CatalogueSnapshot | None, current: CatalogueSnapshot
-) -> CatalogueDiff:
+def diff_snapshots(previous: CatalogueSnapshot | None, current: CatalogueSnapshot) -> CatalogueDiff:
     """Diff two snapshots; no previous snapshot means everything is added."""
 
     if previous is None:
@@ -792,7 +798,9 @@ def quarantine_decisions(
     for flip in diff.flips:
         if flip.normalized_id in tracked:
             decisions.append(
-                QuarantineDecision(flip.normalized_id, flip.provider, flip.kind, flip.previous, flip.current)
+                QuarantineDecision(
+                    flip.normalized_id, flip.provider, flip.kind, flip.previous, flip.current
+                )
             )
     for entry in diff.removed:
         if entry.normalized_id in tracked and entry.is_verified_free:
@@ -1053,9 +1061,83 @@ def promotion_candidates(
     """Newly added verified-free models not already tracked (owner review)."""
 
     tracked = {_normalized_model_id(m) for m in tracked_models}
-    return tuple(
-        e for e in diff.added if e.is_verified_free and e.normalized_id not in tracked
-    )
+    return tuple(e for e in diff.added if e.is_verified_free and e.normalized_id not in tracked)
+
+
+#: Minimum proven context for a newly-free model to be a screening
+#: CANDIDATE (lightweight pre-benchmark filter; no calls are made).
+CANDIDATE_MIN_CONTEXT_LENGTH = 32_768
+
+#: Published candidate-screening criteria (all must pass; see
+#: :func:`screen_candidates`).  Screening never benchmarks or spends.
+CANDIDATE_SCREENING_CRITERIA: tuple[str, ...] = (
+    "verified_free",
+    f"context_length>={CANDIDATE_MIN_CONTEXT_LENGTH}",
+    "not_already_tracked",
+)
+
+
+@dataclass(frozen=True, slots=True)
+class CandidateScreening:
+    """Screening verdict for one newly appearing verified-free model."""
+
+    model_id: str
+    normalized_id: str
+    is_candidate: bool
+    failed_criteria: tuple[str, ...] = ()
+    context_length: int | None = None
+    supports_structured_outputs: bool | None = None
+    supports_tools: bool | None = None
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "model_id": self.model_id,
+            "normalized_id": self.normalized_id,
+            "candidate": self.is_candidate,
+            "failed_criteria": list(self.failed_criteria),
+            "context_length": self.context_length,
+            "supports_structured_outputs": self.supports_structured_outputs,
+            "supports_tools": self.supports_tools,
+        }
+
+
+def screen_candidates(
+    diff: CatalogueDiff,
+    *,
+    tracked_models: Sequence[str] = DEFAULT_TRACKED_FREE_MODELS,
+    min_context_length: int = CANDIDATE_MIN_CONTEXT_LENGTH,
+) -> tuple[CandidateScreening, ...]:
+    """Screen newly added verified-free models against published criteria.
+
+    Universe is ``diff.added`` entries that prove verified-free; paid
+    additions are not screened.  A CANDIDATE passes every criterion in
+    :data:`CANDIDATE_SCREENING_CRITERIA`; failures are named, never
+    hidden.  This is a list-only step: no benchmarking, no inference
+    calls, no spend, no promotion (owner-gated in v1).
+    """
+
+    tracked = {_normalized_model_id(m) for m in tracked_models}
+    verdicts: list[CandidateScreening] = []
+    for entry in diff.added:
+        if not entry.is_verified_free:
+            continue
+        failed: list[str] = []
+        if entry.context_length is None or entry.context_length < min_context_length:
+            failed.append(f"context_length>={min_context_length}")
+        if entry.normalized_id in tracked:
+            failed.append("not_already_tracked")
+        verdicts.append(
+            CandidateScreening(
+                model_id=entry.model_id,
+                normalized_id=entry.normalized_id,
+                is_candidate=not failed,
+                failed_criteria=tuple(failed),
+                context_length=entry.context_length,
+                supports_structured_outputs=entry.supports_structured_outputs,
+                supports_tools=entry.supports_tools,
+            )
+        )
+    return tuple(sorted(verdicts, key=lambda v: v.model_id))
 
 
 def render_weekly_report(
@@ -1121,16 +1203,18 @@ def render_weekly_report(
     if diff.context_changes:
         lines.append("")
         lines.append("Context changes:")
-        lines += [
-            f"- `{c.model_id}`: {c.previous} → {c.current}" for c in diff.context_changes
-        ]
+        lines += [f"- `{c.model_id}`: {c.previous} → {c.current}" for c in diff.context_changes]
     revision_note = (
         f"\nRevision churn folded by normalized id: "
         f"{len(diff.revision_changes)} dated-snapshot rotation(s).\n"
         if diff.revision_changes
         else ""
     )
-    lines += ["", "## Quarantine overlay", revision_note.rstrip() if revision_note else "- No routes quarantined."]
+    lines += [
+        "",
+        "## Quarantine overlay",
+        revision_note.rstrip() if revision_note else "- No routes quarantined.",
+    ]
     if quarantined:
         lines.append("")
         lines += [
@@ -1144,6 +1228,29 @@ def render_weekly_report(
         f"structured={e.supports_structured_outputs} tools={e.supports_tools}"
         for e in candidates
     ] or ["- none"]
+    screening = screen_candidates(diff, tracked_models=tracked_models)
+    lines += ["", "## Candidate screening (new free models; no auto-benchmark in v1)", ""]
+    lines.append(
+        "Criteria (all must pass): verified-free (proven $0), "
+        f"context_length>={CANDIDATE_MIN_CONTEXT_LENGTH}, not already tracked. "
+        "Screening is list-only: no benchmarking, inference calls, or spend."
+    )
+    lines.append("")
+    if screening:
+        for verdict in screening:
+            if verdict.is_candidate:
+                lines.append(
+                    f"- CANDIDATE `{verdict.model_id}` context={verdict.context_length} "
+                    f"structured={verdict.supports_structured_outputs} "
+                    f"tools={verdict.supports_tools}"
+                )
+            else:
+                lines.append(
+                    f"- screened out `{verdict.model_id}`: "
+                    f"failed {', '.join(verdict.failed_criteria)}"
+                )
+    else:
+        lines.append("- No new verified-free models this period.")
     if scorecard is not None and scorecard.rows:
         lines += ["", "## Scorecard (per-task)", ""]
         lines.append("| Model | Task | Success | Mean latency ms | Mean cost/call USD |")
@@ -1179,6 +1286,7 @@ class LifecycleRunResult:
     scorecard: Scorecard | None
     report_markdown: str
     paths: dict[str, Path]
+    candidates: tuple[CandidateScreening, ...] = ()
 
 
 def run_lifecycle(
@@ -1254,9 +1362,7 @@ def run_lifecycle(
     )
     if scorecard is not None:
         paths["scorecard"] = write_scorecard(scorecard, scorecard_path or base / "scorecard.json")
-    paths["report"] = _atomic_write(
-        report_path or base / f"report-{taken_iso[:10]}.md", report
-    )
+    paths["report"] = _atomic_write(report_path or base / f"report-{taken_iso[:10]}.md", report)
     if summary_path is not None:
         paths["summary"] = write_catalogue_summary(
             build_catalogue_summary(snapshot, diff, generated_at=taken_iso), summary_path
@@ -1268,12 +1374,16 @@ def run_lifecycle(
         scorecard=scorecard,
         report_markdown=report,
         paths=paths,
+        candidates=screen_candidates(diff, tracked_models=tracked_models),
     )
 
 
 __all__ = [
     "CatalogueDiff",
     "CatalogueSnapshot",
+    "CANDIDATE_MIN_CONTEXT_LENGTH",
+    "CANDIDATE_SCREENING_CRITERIA",
+    "CandidateScreening",
     "CatalogueTransport",
     "CapabilityChange",
     "ContextChange",
@@ -1313,6 +1423,7 @@ __all__ = [
     "render_weekly_report",
     "run_lifecycle",
     "snapshot_path",
+    "screen_candidates",
     "write_catalogue_summary",
     "write_quarantine_overlay",
     "write_scorecard",
