@@ -763,3 +763,107 @@ Credentials and raw private data never enter this log.
   smoke (owner token); (3) lifecycle weekly arming decision (owner);
   (4) OpenCode key owner action (#309: key absent, no authenticated probe);
   (5) Gemini key owner action (#305: add one named key, then re-probe).
+
+## 2026-12-11 — ATT12 wave: lifecycle armed, campaign 2, Laya trial, MultiWindow/R3 correction, endpoint E2E + streaming (#318–#327 merged)
+
+- Merges (merge-commit SHAs, verified via `gh` 2026-12-11): #318 Laya
+  identification `a0e50a90e7ccfcf44c43d7f8ed58427b3b4bde38`; #319 lifecycle
+  armed `a620f22a5960f3411c92051da1e4fe3e33f3e228`; #320 MultiWindow
+  `59bd0da3abbdd519005ac8fe7e33178f3d89fd59`; #321 campaign 2
+  `6c922719c4fe4db776afcb2e70a0d955d2d0847e`; #322 endpoint E2E
+  `e0823adbcc5a871650ff1ca3acdea01159e2ffcf`; #323 Laya trial
+  `f9642a1e1905ce731585dc1075ad4eb69c00e28d`; #324 provider packets
+  `df2f5ccf6823a9ad0b015d9d627518847ff2e144`; #325 prompt eval
+  `47f45a6c516b553b19ad4766f13f4aafe4c89991`; #326 buffered streaming
+  `ce38732e6d91134279d31b1965053328475b245f`; #327 Hermes retest
+  `d39b76fe9415e3b2bc888f8ea88d8fe86ac82f9c` (origin/main head at branch base).
+- Lifecycle (#319): schedules active-spec only — `LifecycleSchedule` specs
+  + owner-run `scripts/serve_model_lifecycle.py` (`flow.serve` per flow,
+  `--dry-run` prints specs; nothing arms on import, no daemon in CI, not
+  described as daemon-armed). First live weekly report run (one env-gated
+  `GET /models`, no inference): 437 entries, 14 verified-free, 0
+  added/removed, **no flips**, quarantine overlay empty; candidate
+  screening list-only (no auto-benchmark/spend/promotion).
+- Campaign 2 (#321, prereg `409e434`): 4/4 trials evaluated (valid-gen
+  4/4 vs campaign-1 3/9 — #317 generator fixes held), 0 keeps, incumbent
+  `mom12_1` unchanged (re-evaluated IC 0.01785). Best: short-term reversal
+  trial 0, IC 0.02088 — **discard** (below keep legs). Standalone
+  low-volatility untested (infra stop at trial-4 generation: relay UDS
+  never published; taxonomy infra 1). Liquidity-conditioned momentum
+  **untestable-by-interface**: `score(series, calendar, idx)` receives
+  closes only; provider stores `volume.day.bin` but `BarsData`/sandbox
+  never pass it — no closes proxy faked. Persistence 0→4 experiments,
+  0 promotions (NR-2026-12-11-13). $0.
+- Laya (#318 identified, #323 trial): upstream identified as Convai
+  Innovations Laya (`convaiinnovations/laya-typed-decisions` @ `4d97aac`,
+  Apache-2.0) — high-confidence match to the in-repo placeholder
+  descriptors; hard `vegaml`→`transformers>=5.17` conflict with the pinned
+  `<5.6` forces sidecar isolation, never in-process. Trial (#323):
+  isolated loopback sidecar + `LayaSidecarAdapter` (discipline mirrored
+  from remote adapter), **sidecar-only, not wired into any default
+  profile**, `ReferenceDecisionAdapter` remains qualified default.
+  24-packet bench: Laya schema-valid 14/18, label acc 7/18 (7/14 valid),
+  gate-fail abstain 1.0 — verdict **more-data, leaning reject** (below
+  FLAT baseline overall, long-biased 10 long/1 short/3 flat, checkpoint
+  confidences uncalibrated). Not adopted.
+- MultiWindow (#320) + **TTM-R3 correction to the #308/#315 record**:
+  3 disjoint PIT windows × 3 seeds, h32/h64. #308's TTM-R3 failure is
+  **PROVEN harness class error**: `TinyTimeMixerForPrediction` loaded a
+  `decompose=true` checkpoint — 0/468 tensors matched, so randomly
+  initialised weights (redrawn per load) were evaluated, explaining CPU
+  non-finite intermittency. Correct class
+  `TinyTimeMixerForDecomposedPrediction` loads 468/468, finite 9/9, but
+  native h30 only and worse than TTM-R2-h30 in 3/3 windows. R3 therefore
+  **remains rejected-as-measured, but the cause was the wrong-class load,
+  not the model** — the #308/#315 rationale ("non-finite / ~10× naive
+  model failure") is superseded by this correction (register + roster
+  addenda below). Kronos-base > Kronos-small relatively (re-admission bar
+  met: direction 2/3, path-rank 3/3, MAE 3/3 — reverses #308's
+  single-sample ordering), **but neither beats naive-flat reliably**
+  (base 3/9, small 1/9; direction ≈ chance) → **no champion admission**;
+  if a Kronos challenger slot is kept it should be base, sample-averaged.
+  Chronos-2-small and TTM-R2 retained.
+- Endpoint (#322 + #326 + #327): live E2E PASS pieces in #322 (scoped
+  auth, exact cache, quota, fallback, paid fail-closed, prompt passthrough,
+  isolation, $0) but Hermes task leg failed then (stream=true typed 400,
+  no shim-free path). #326 adds **buffered** SSE streaming (delegate
+  completes first, then pre-rendered SSE; first byte after completion —
+  not token-streaming; errors stay typed JSON pre-first-chunk).
+  #327 live retest **PASS**: Hermes through endpoint with direct buffered
+  SSE (no shim), round 1 schema-valid `write_file`, validator passed,
+  2/4 dispatch-counted calls, $0. **Caveat**: confirmation call 2 hit a
+  provider-side HTTP 400 (Meta via openrouter) surfaced as typed 502 —
+  attributed provider/model-side, not endpoint streaming; clean 2-call
+  #303 completion did not reproduce. Honest label: endpoint streaming is
+  **implemented and live-proven as buffered SSE**, true token-streaming
+  is **not** implemented.
+- Prompt eval (#325): offline PromptCompiler bench on packet-shaped
+  traffic (council dedup −19.9% est. tokens, autoresearch −47.9%, budget
+  trim −85.1%; required-substring survival 100% asserted; token basis is
+  `ceil(chars/4)` ESTIMATE, supersedes the filler-shaped −71.8% figure).
+  Per-tool verdicts: LLMLingua-2 reject-protected/defer, RouteLLM defer,
+  DSPy scoped-offline-trial candidate, Promptfoo dev-only trial candidate.
+- Provider packets (#324): name-only preflight (`scripts/
+  check_provider_credentials.py`, never prints values, never sources
+  `secrets.env`). Google: optional key, registry-first steps. OpenCode:
+  `OPENCODE_API_KEY` NOT registered today (fail-closed) — a registry PR
+  (KNOWN_ENV_NAMES + narrow scope) must merge **before** storing the key;
+  free chat is native-client-only (403 otherwise), Jev callability
+  unproven, no opencode/jev adapter wired. Owner actions in the packet
+  were not performed by the PR.
+- Honest status labels: lifecycle schedules = **active-spec, owner-armed
+  via script, live report run once** (not daemon); Laya = **sidecar
+  implemented, trial measured, NOT wired/admitted**; endpoint streaming
+  = **buffered, live-proven with provider-400 caveat** (not true
+  streaming); Gemini/OpenCode keys = **CONFIG-only, owner actions open**.
+- PAPER-V1 **unchanged: 6/10 NOT READY.** Owner blockers stand: P06
+  forward arm, IBKR paper account, BEA key rotation.
+- Next tasks: (1) campaign 3 preregistration — standalone low-volatility
+  plus a **volume-interface extension** (pass `volume.day.bin` through
+  `BarsData`/sandbox `score` signature) under its own review, since
+  liquidity is untestable-by-interface today; (2) Laya retrial only if
+  pursued with ±2e-4 probability-sum tolerance and larger packets
+  (current verdict: more-data leaning reject); (3) endpoint
+  true-streaming delegate only if ever needed (buffered SSE proven);
+  (4) provider-key owner actions per #324 (Google optional key; OpenCode
+  registry-first sequencing); (5) P06 / IBKR / BEA unchanged owner blockers.

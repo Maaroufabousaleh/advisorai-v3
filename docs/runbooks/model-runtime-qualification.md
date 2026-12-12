@@ -422,3 +422,28 @@ embedding challenger):
    this inventory with the new status and date; re-admission uses the same
    protocol symmetrically. Roster JSON (`configs/models/phase0_local_roster.json`)
    changes only via a measured, dated addendum — never silently.
+
+## Correction (2026-12-11) — TTM-R3 rationale superseded by #320; status unchanged
+
+Dated correction to the TTM-R3 row above (status: **rejected-as-measured —
+unchanged**). The #308 rationale recorded there ("non-finite in 2 of 4
+runs, 1111.65–1195.77 bps when finite, ~10–11× naive") is superseded in
+cause by #320 (merged `59bd0da3abbdd519005ac8fe7e33178f3d89fd59`):
+the #308 harness loaded the `decompose=true` TTM-R3 checkpoint with
+`TinyTimeMixerForPrediction` — **0/468 tensors matched**, so
+randomly-initialised weights (redrawn per load) were evaluated, which
+explains the CPU non-finite intermittency. This was a **harness class
+error, proven**, not a model failure. With the library-supported
+`TinyTimeMixerForDecomposedPrediction` the checkpoint loads 468/468,
+deterministic and finite 9/9 — but only at native h30 (extending
+`prediction_length` to 32 fails head load), and it is worse than
+TTM-R2-h30 in 3/3 windows. R3 therefore remains rejected-as-measured on
+the corrected path; TTM-R2 stays. No roster membership change.
+
+Related #320 multi-window outcome (for the record; no status change):
+Kronos-base > Kronos-small relatively (re-admission bar met — direction
+2/3, path-rank 3/3, MAE 3/3), but neither beats naive-flat reliably
+(base 3/9, small 1/9 forecasts beats; direction ≈ chance) — **no
+champion admitted**. If a Kronos challenger slot is kept, it should be
+base, evaluated with sample-averaged forecasts. Chronos-2-small and
+TTM-R2 retained.
