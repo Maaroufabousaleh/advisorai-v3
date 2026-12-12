@@ -945,16 +945,22 @@ def create_local_endpoint_app(
         if payload.response_format is not None:
             provider_options["response_format"] = dict(payload.response_format)
         max_output = payload.max_completion_tokens or payload.max_tokens
+        # Caller token caps are clamped to the configured GenerationBudget
+        # ceiling; a within-cap caller value still applies unchanged.
         budget = (
             state.generation_budget.model_copy(
-                update={"max_output_tokens": max_output}
+                update={
+                    "max_output_tokens": min(
+                        max_output, state.generation_budget.max_output_tokens
+                    )
+                }
             )
             if max_output is not None
             else state.generation_budget
         )
 
         if profile.alias == ADVISOR_DECISION:
-            return _complete_decision(state, profile, messages, extra, payload)
+            return _complete_decision(state, token, profile, messages, extra, payload)
 
         delegate = profile.delegate
         if delegate is None:
@@ -1165,6 +1171,7 @@ def _chat_response(
 
 def _complete_decision(
     state: _FacadeState,
+    token: AgentToken,
     profile: AliasProfile,
     messages: tuple[GatewayMessage, ...],
     extra: Mapping[str, object],
@@ -1201,6 +1208,9 @@ def _complete_decision(
         consensus=(messages[-1].content if messages else "local decision request")[:2000],
         gate_passed=bool(evidence_ids),
     )
+    # Same budget gate as the chat path: spend before dispatch so an
+    # exhausted daily budget never reaches the decision backend.
+    state.spend_budget(token)
     started = time.perf_counter_ns()
     try:
         proposal = state.decision_model.propose(decision_input, now=state.now())

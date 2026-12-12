@@ -40,6 +40,7 @@ from advisorai.ports import (
     GatewayRequest,
     GatewayResponse,
     GatewayRoute,
+    GenerationBudget,
 )
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -205,6 +206,7 @@ def _client_and_fakes(
     embedding_fallback: bool = True,
     decision_model: object = None,
     extra_profiles: dict[str, AliasProfile] | None = None,
+    generation_budget: GenerationBudget | None = None,
     clock=None,  # type: ignore[no-untyped-def]
 ):
     fast = FakeGateway("fast-model")
@@ -222,6 +224,7 @@ def _client_and_fakes(
         embedding_provider=embedding_provider,  # type: ignore[arg-type]
         embedding_fallback_to_hashing=embedding_fallback,
         decision_model=decision_model,  # type: ignore[arg-type]
+        generation_budget=generation_budget,
         clock=clock,
     )
     return TestClient(app), fast, standard, private
@@ -442,6 +445,34 @@ def test_decision_alias_uses_configured_backend() -> None:
     assert recorder.calls[-1].actual_model == "fake-decision-adapter"
 
 
+def test_decision_daily_budget_zero_blocks_dispatch() -> None:
+    decision = FakeDecisionModel()
+    exhausted = _token("exhausted", "exhausted-secret", daily_budget=0)
+    client, *_ = _client_and_fakes(tokens=(exhausted,), decision_model=decision)
+    response = client.post(
+        "/v1/chat/completions", json=_chat(ADVISOR_DECISION), headers=_auth("exhausted-secret")
+    )
+    assert response.status_code == 429
+    assert response.json()["error"]["code"] == "daily_budget_exceeded"
+    assert decision.calls == 0
+
+
+def test_decision_daily_budget_one_allows_single_dispatch() -> None:
+    decision = FakeDecisionModel()
+    budgeted = _token("budgeted-decision", "budgeted-secret", daily_budget=1)
+    client, *_ = _client_and_fakes(tokens=(budgeted,), decision_model=decision)
+    first = client.post(
+        "/v1/chat/completions", json=_chat(ADVISOR_DECISION), headers=_auth("budgeted-secret")
+    )
+    second = client.post(
+        "/v1/chat/completions", json=_chat(ADVISOR_DECISION), headers=_auth("budgeted-secret")
+    )
+    assert first.status_code == 200
+    assert second.status_code == 429
+    assert second.json()["error"]["code"] == "daily_budget_exceeded"
+    assert decision.calls == 1
+
+
 # ---------------------------------------------------------------------------
 # Elevation attempts
 # ---------------------------------------------------------------------------
@@ -573,6 +604,27 @@ def test_daily_budget_is_enforced() -> None:
     assert second.status_code == 429
     assert second.json()["error"]["code"] == "daily_budget_exceeded"
     assert len(fast.requests) == 1
+
+
+def test_caller_max_tokens_clamped_to_generation_budget_cap() -> None:
+    client, fast, *_ = _client_and_fakes(
+        generation_budget=GenerationBudget(max_output_tokens=64)
+    )
+    over = client.post(
+        "/v1/chat/completions",
+        json=_chat(ADVISOR_FAST, max_tokens=100000),
+        headers=_auth("owner-secret"),
+    )
+    assert over.status_code == 200
+    assert fast.requests[-1].generation_budget.max_output_tokens == 64
+
+    within = client.post(
+        "/v1/chat/completions",
+        json=_chat(ADVISOR_FAST, max_completion_tokens=10),
+        headers=_auth("owner-secret"),
+    )
+    assert within.status_code == 200
+    assert fast.requests[-1].generation_budget.max_output_tokens == 10
 
 
 # ---------------------------------------------------------------------------
