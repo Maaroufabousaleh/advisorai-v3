@@ -131,6 +131,7 @@ def run_model_lifecycle_body(
     snapshot_dir: str | Path = DEFAULT_SNAPSHOT_DIR,
     summary_path: str | Path | None = DEFAULT_SUMMARY_PATH,
     tracked_models: tuple[str, ...] = DEFAULT_TRACKED_FREE_MODELS,
+    task_profile: str | None = None,
 ) -> dict[str, object]:
     """Plain (Prefect-free) body: load inputs, run one lifecycle pass."""
 
@@ -146,8 +147,10 @@ def run_model_lifecycle_body(
         snapshot_dir=snapshot_dir,
         summary_path=summary_path,
         tracked_models=tracked_models,
+        task_profile=task_profile,
     )
     return {
+        "task_profile": task_profile or "long-context",
         "snapshot_at": result.snapshot.taken_at,
         "entry_count": len(result.snapshot.entries),
         "verified_free_count": len(result.snapshot.free_entries),
@@ -179,6 +182,7 @@ def model_catalogue_daily_refresh(
     snapshot_dir: str | Path = DEFAULT_SNAPSHOT_DIR,
     summary_path: str | Path | None = DEFAULT_SUMMARY_PATH,
     tracked_models: tuple[str, ...] = DEFAULT_TRACKED_FREE_MODELS,
+    task_profile: str | None = None,
 ) -> dict[str, object]:
     """Daily catalogue refresh (see module docstring for scheduling)."""
     out = run_model_lifecycle_task(
@@ -187,6 +191,7 @@ def model_catalogue_daily_refresh(
         snapshot_dir=snapshot_dir,
         summary_path=summary_path,
         tracked_models=tracked_models,
+        task_profile=task_profile,
     )
     return {**out, "cadence": "daily", "schedule_cron": MODEL_LIFECYCLE_DAILY_CRON}
 
@@ -199,6 +204,7 @@ def model_lifecycle_weekly(
     snapshot_dir: str | Path = DEFAULT_SNAPSHOT_DIR,
     summary_path: str | Path | None = DEFAULT_SUMMARY_PATH,
     tracked_models: tuple[str, ...] = DEFAULT_TRACKED_FREE_MODELS,
+    task_profile: str | None = None,
 ) -> dict[str, object]:
     """Weekly discovery + report pass (see module docstring)."""
     out = run_model_lifecycle_task(
@@ -207,8 +213,56 @@ def model_lifecycle_weekly(
         snapshot_dir=snapshot_dir,
         summary_path=summary_path,
         tracked_models=tracked_models,
+        task_profile=task_profile,
     )
     return {**out, "cadence": "weekly", "schedule_cron": MODEL_LIFECYCLE_WEEKLY_CRON}
+
+
+def test_run_weekly_lifecycle(
+    *,
+    catalogue_file: str | Path | None = None,
+    scorecard_file: str | Path | None = None,
+    snapshot_dir: str | Path = DEFAULT_SNAPSHOT_DIR,
+    summary_path: str | Path | None = DEFAULT_SUMMARY_PATH,
+    tracked_models: tuple[str, ...] = DEFAULT_TRACKED_FREE_MODELS,
+    task_profile: str | None = None,
+) -> dict[str, object]:
+    """Scheduled-exec proof: run the weekly flow once, locally/ephemerally.
+
+    Uses Prefect's test harness (ephemeral local server) when available;
+    arms no schedule and contacts no live catalogue — ``catalogue_file``
+    must be a saved payload.  Returns the flow output plus
+    ``report_artifact_exists`` so tests/docs can prove the weekly run
+    produces its report artefact.  This is NOT the armed schedule:
+    production cadence starts only when the owner runs
+    ``scripts/serve_model_lifecycle.py`` (see runbook).
+    """
+
+    kwargs: dict[str, object] = {
+        "catalogue_file": catalogue_file,
+        "scorecard_file": scorecard_file,
+        "snapshot_dir": snapshot_dir,
+        "summary_path": summary_path,
+        "tracked_models": tracked_models,
+        "task_profile": task_profile,
+    }
+    try:
+        from prefect.testing.utilities import prefect_test_harness
+    except Exception:
+        out = model_lifecycle_weekly(**kwargs)  # type: ignore[arg-type]
+    else:
+        with prefect_test_harness(server_startup_timeout=180):
+            out = model_lifecycle_weekly(**kwargs)  # type: ignore[arg-type]
+    paths = out.get("paths") if isinstance(out.get("paths"), dict) else {}
+    report_path = str(paths.get("report") or "")
+    exists = bool(report_path) and Path(report_path).is_file()
+    return {
+        **out,
+        "test_run": True,
+        "scheduled": False,
+        "report_artifact_exists": exists,
+        "report_artifact_path": report_path,
+    }
 
 
 # ---------------------------------------------------------------------------
