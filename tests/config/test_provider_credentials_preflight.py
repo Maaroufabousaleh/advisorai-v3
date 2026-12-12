@@ -40,8 +40,7 @@ def test_file_presence_is_name_only(tmp_path, capsys):
     assert rc == 0
     assert "google_ai_studio GOOGLE_API_KEY PRESENT scope=litellm registered=yes" in out
     assert "google_ai_studio GEMINI_API_KEY ABSENT" in out
-    assert "opencode_console OPENCODE_API_KEY ABSENT" in out
-    assert "registered=no" in out
+    assert "opencode_console OPENCODE_API_KEY ABSENT scope=opencode_console registered=yes" in out
     _assert_no_values(out)
 
 
@@ -57,10 +56,9 @@ def test_environment_presence_is_name_only(capsys):
     _assert_no_values(out)
 
 
-def test_unregistered_opencode_name_in_file_reported_fail_closed(tmp_path, capsys):
-    # Storing OPENCODE_API_KEY today breaks the strict inventory parse; the
-    # preflight must still report presence by name, flag it unregistered,
-    # and never print the value.
+def test_registered_opencode_name_in_file_reported_by_name_only(tmp_path, capsys):
+    # OPENCODE_API_KEY is registered in OPENCODE_CONSOLE: strict parse passes,
+    # presence is reported by name/scope only, and never prints the value.
     secrets = _write(
         tmp_path,
         f"GOOGLE_API_KEY={FAKE_GOOGLE}\nOPENCODE_API_KEY={FAKE_OPENCODE}\n",
@@ -68,9 +66,12 @@ def test_unregistered_opencode_name_in_file_reported_fail_closed(tmp_path, capsy
     rc = preflight.main(["--secrets", str(secrets)], environ={})
     out = capsys.readouterr().out
     assert rc == 0
-    assert "opencode_console OPENCODE_API_KEY PRESENT" in out
-    assert "registered=no" in out
-    assert "registry-change-required" in out
+    assert "(parsed)" in out
+    assert (
+        "opencode_console OPENCODE_API_KEY PRESENT scope=opencode_console "
+        "registered=yes source=scope" in out
+    )
+    assert "registry-change-required" not in out
     _assert_no_values(out)
 
 
@@ -128,12 +129,14 @@ def test_google_smoke_behind_flag_prints_status_and_ids_only(tmp_path, capsys):
     _assert_no_values(out)
 
 
-def test_opencode_smoke_refuses_until_registered(capsys):
+def test_opencode_smoke_catalogue_only_behind_double_optin(capsys):
     calls: list[str] = []
+    seen_headers: list[dict[str, str]] = []
 
     def transport(url, headers, timeout):
         calls.append(url)
-        return 200, {}
+        seen_headers.append(dict(headers))
+        return 200, {"data": [{"id": "model-a"}, {"id": "model-b"}]}
 
     rc = preflight.main(
         ["--secrets", "does-not-exist.env", "--smoke", "--provider", "opencode"],
@@ -142,7 +145,31 @@ def test_opencode_smoke_refuses_until_registered(capsys):
     )
     out = capsys.readouterr().out
     assert rc == 0
+    assert calls == [
+        preflight.OPENCODE_MODELS_URL,
+        preflight.OPENCODE_GO_MODELS_URL,
+        preflight.OPENCODE_GO_USAGE_URL,
+    ]
+    assert all(h["Authorization"] == f"Bearer {FAKE_OPENCODE}" for h in seen_headers)
+    assert "opencode_console smoke=GET /inference/v1/models status=200 model_count=2" in out
+    assert "go_models_status=200 go_usage_status=200" in out
+    _assert_no_values(out)
+
+
+def test_opencode_smoke_without_key_makes_no_call(capsys):
+    calls: list[str] = []
+
+    def transport(url, headers, timeout):
+        calls.append(url)
+        return 200, {}
+
+    rc = preflight.main(
+        ["--secrets", "does-not-exist.env", "--smoke", "--provider", "opencode"],
+        environ={preflight.SMOKE_ENV_FLAG: "1"},
+        transport=transport,
+    )
+    out = capsys.readouterr().out
+    assert rc == 0
     assert calls == []
-    assert "opencode_console smoke=NOT_RUN" in out
-    assert "not-registered" in out
+    assert "opencode_console smoke=NOT_RUN reason=no-opencode-key-present-by-name" in out
     _assert_no_values(out)

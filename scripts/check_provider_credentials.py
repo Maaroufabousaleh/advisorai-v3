@@ -10,13 +10,10 @@ Registered today (verified in ``src/advisorai/config/secrets.py``):
 - Google AI Studio (Gemini/Gemma direct): ``GOOGLE_API_KEY`` (preferred) or
   ``GEMINI_API_KEY`` (the ``GeminiGatewayAdapter.from_resolver`` default),
   both in the single ``LITELLM`` credential scope.
-- OpenCode Console: ``OPENCODE_API_KEY`` is **not** in ``KNOWN_ENV_NAMES``
-  or any ``CREDENTIAL_SCOPES`` entry, so ``CredentialResolver`` rejects it
-  fail-closed. This script still reports its presence by name (file scan
-  with ``strict=False`` / environment) and marks ``registered=no``; storing
-  the value before a registry change is merged would break strict parsing
-  of the whole inventory — see
-  ``docs/runbooks/provider-credential-packets-2026-12-11.md``.
+- OpenCode Console: ``OPENCODE_API_KEY`` is registered in the single
+  ``OPENCODE_CONSOLE`` credential scope (not ``DIRECT_LLM``/``LITELLM``), so
+  ``CredentialResolver`` resolves it only under that scope and strict parsing
+  accepts it — see ``docs/runbooks/provider-credential-packets-2026-12-11.md``.
 
 OpenCode Go is a subscription entitlement, not an env var; it is reported
 as a manual Console check, never inferred from a key name.
@@ -122,8 +119,12 @@ def check_names(
     scoped_present: set[str] = set()
     if file_state == "parsed" and secrets_path is not None:
         resolver = CredentialResolver.from_env_file(secrets_path)
-        for name in ("GOOGLE_API_KEY", "GEMINI_API_KEY"):
-            if resolver.get(CredentialScope.LITELLM, name):
+        for scope, name in (
+            (CredentialScope.LITELLM, "GOOGLE_API_KEY"),
+            (CredentialScope.LITELLM, "GEMINI_API_KEY"),
+            (CredentialScope.OPENCODE_CONSOLE, "OPENCODE_API_KEY"),
+        ):
+            if resolver.get(scope, name):
                 scoped_present.add(name)
 
     statuses: list[NameStatus] = []
@@ -223,17 +224,34 @@ def smoke_google(
     return f"google_ai_studio smoke=GET /v1beta/models status={status} gemini_gemma_ids={joined}"
 
 
-def smoke_opencode(environ: Mapping[str, str], transport: Transport) -> str:
-    # Fail closed: never bypass CredentialResolver to read an unregistered
-    # name. Once OPENCODE_API_KEY is registered in its own scope, this is
-    # the one place to add the scoped get() — until then, no call.
+def smoke_opencode(
+    environ: Mapping[str, str],
+    transport: Transport,
+    secrets_path: Path | None = None,
+) -> str:
+    # Fail closed: only the OPENCODE_CONSOLE scope may read the name, via
+    # CredentialResolver (inventory file first, then environment filtered to
+    # that one name). Catalogue GETs only; the caller gates double opt-in.
     if not _registered("OPENCODE_API_KEY"):
         return (
             "opencode_console smoke=NOT_RUN "
             "reason=OPENCODE_API_KEY-not-registered-in-CredentialResolver"
         )
-    key = environ.get("OPENCODE_API_KEY", "")
-    if not key.strip():
+    key: str | None = None
+    if secrets_path is not None and secrets_path.is_file():
+        try:
+            key = CredentialResolver.from_env_file(secrets_path).get(
+                CredentialScope.OPENCODE_CONSOLE, "OPENCODE_API_KEY"
+            )
+        except Exception:
+            key = None
+    if not key:
+        env_key = environ.get("OPENCODE_API_KEY", "")
+        if env_key.strip():
+            key = CredentialResolver.from_mapping({"OPENCODE_API_KEY": env_key}).get(
+                CredentialScope.OPENCODE_CONSOLE, "OPENCODE_API_KEY"
+            )
+    if not key:
         return "opencode_console smoke=NOT_RUN reason=no-opencode-key-present-by-name"
     headers = {"Authorization": f"Bearer {key}", "Accept": "application/json"}
     status, payload = transport(OPENCODE_MODELS_URL, headers, 10.0)
@@ -310,7 +328,7 @@ def main(
         if args.provider in ("google", "all"):
             print(smoke_google(args.secrets, env, send))
         if args.provider in ("opencode", "all"):
-            print(smoke_opencode(env, send))
+            print(smoke_opencode(env, send, args.secrets))
     return 0
 
 

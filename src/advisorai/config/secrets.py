@@ -114,6 +114,7 @@ KNOWN_ENV_NAMES = frozenset(
         "OMNIROUTE_API_KEY",
         "OMNIROUTE_BASE_URL",
         "OPENAI_API_KEY",
+        "OPENCODE_API_KEY",
         "OPENROUTER_API_KEY",
         "POLYMARKET_API_KEY",
         "POLYMARKET_API_PASSPHRASE",
@@ -175,6 +176,7 @@ class CredentialScope(StrEnum):
     DIRECT_LLM = "direct_llm"
     LITELLM = "litellm"
     OMNIROUTE = "omniroute"
+    OPENCODE_CONSOLE = "opencode_console"
     PUBLIC_DATA = "public_data"
     EIA_PUBLIC_DATA = "eia_public_data"
     BLS_PUBLIC_DATA = "bls_public_data"
@@ -256,6 +258,7 @@ CREDENTIAL_SCOPES: Mapping[CredentialScope, frozenset[str]] = MappingProxyType(
                 "OMNIROUTE_BASE_URL",
             }
         ),
+        CredentialScope.OPENCODE_CONSOLE: frozenset({"OPENCODE_API_KEY"}),
         CredentialScope.PUBLIC_DATA: frozenset(
             {
                 "SEC_USER_AGENT",
