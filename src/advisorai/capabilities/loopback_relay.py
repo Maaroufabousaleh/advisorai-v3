@@ -36,11 +36,72 @@ import socket
 import struct
 import subprocess
 import sys
+import tempfile
 import threading
+from pathlib import Path
 
 _LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost"})
 _CHUNK = 64 * 1024
 _MAX_CONNECTIONS = 64
+# AF_UNIX sun_path holds 108 bytes incl. NUL on Linux (107 usable). Keep a
+# margin so the relay fails fast with a typed error instead of an opaque
+# OSError from bind(), and so callers can preflight the length.
+MAX_UDS_PATH_BYTES = 100
+
+
+def check_uds_path_length(uds_path: str) -> None:
+    """Typed fail-fast if ``uds_path`` cannot fit in sun_path."""
+    size = len(os.fsencode(uds_path))
+    if size > MAX_UDS_PATH_BYTES:
+        raise ValueError(
+            f"loopback_relay_uds_path_too_long:{size}>{MAX_UDS_PATH_BYTES}:{uds_path}"
+        )
+
+
+def make_short_uds_path() -> Path:
+    """Fresh short socket path under /tmp (never under a long work tree)."""
+    directory = Path(tempfile.mkdtemp(prefix="rly-", dir="/tmp"))
+    uds_path = directory / "p.sock"
+    check_uds_path_length(str(uds_path))
+    return uds_path
+
+
+def probe_uds_connectable(uds_path: str, *, timeout_seconds: float = 0.5) -> bool:
+    """True iff a client can actually connect (listening), not merely exist.
+
+    A stale socket file left by a dead relay exists but refuses connects;
+    file existence alone is a false-ready. One probe connection is
+    accepted-and-closed by the relay accept loop (EOF pump, harmless).
+    """
+    if not Path(uds_path).is_socket():
+        return False
+    probe = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    probe.settimeout(timeout_seconds)
+    try:
+        probe.connect(uds_path)
+    except OSError:
+        return False
+    finally:
+        probe.close()
+    return True
+
+
+def build_relay_child_env() -> dict[str, str]:
+    """Sanitized env for the host relay child: no inherited secrets/paths.
+
+    The relay is stdlib-only; it needs a PATH and unbuffered stdio so its
+    startup diagnostics reach the log file even if it is SIGTERM'd.
+    """
+    return {
+        "PATH": os.environ.get("PATH", "/usr/bin:/bin"),
+        "PYTHONUNBUFFERED": "1",
+        "PYTHONDONTWRITEBYTECODE": "1",
+    }
+
+
+def _log(message: str) -> None:
+    """Structured startup log line, flushed (survives SIGTERM reap)."""
+    print(message, flush=True)
 
 
 def bring_loopback_up() -> None:
@@ -125,6 +186,7 @@ def serve_uds_to_tcp(uds_path: str, tcp_host: str, tcp_port: int) -> socket.sock
     """Host side: bind UDS (refusing pre-existing paths), forward to TCP."""
     if tcp_host not in _LOOPBACK_HOSTS:
         raise ValueError(f"loopback_relay_tcp_target_not_loopback:{tcp_host}")
+    check_uds_path_length(uds_path)
     if os.path.lexists(uds_path):
         raise FileExistsError(f"loopback_relay_uds_path_exists_refusing:{uds_path}")
     listener = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
@@ -148,6 +210,7 @@ def serve_uds_to_tcp(uds_path: str, tcp_host: str, tcp_port: int) -> socket.sock
 
 def serve_tcp_to_uds(tcp_port: int, uds_path: str) -> socket.socket:
     """Sandbox side: listen on 127.0.0.1 only, forward to the one UDS."""
+    check_uds_path_length(uds_path)
     bring_loopback_up()
     listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     try:
@@ -197,7 +260,7 @@ def main(argv: list[str] | None = None) -> int:
         child_argv = raw[split + 1 :]
         raw = raw[:split]
         if not child_argv:
-            print("loopback_relay_failed:exec_without_command", file=sys.stderr)
+            print("loopback_relay_failed:exec_without_command", file=sys.stderr, flush=True)
             return 2
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--uds", required=True, help="unix socket path (the one relay endpoint)")
@@ -213,11 +276,21 @@ def main(argv: list[str] | None = None) -> int:
 
     host_mode = args.tcp_port is not None
     sandbox_mode = args.tcp_listen_port is not None
+    mode = "sandbox" if sandbox_mode else "host"
+    _log(
+        f"loopback_relay_starting:mode={mode} uds={args.uds} "
+        f"tcp_host={args.tcp_host} tcp_port={args.tcp_port} "
+        f"tcp_listen={args.tcp_listen_host}:{args.tcp_listen_port}"
+    )
     if host_mode == sandbox_mode:
-        print("loopback_relay_failed:exactly_one_mode_required", file=sys.stderr)
+        print(
+            "loopback_relay_failed:exactly_one_mode_required", file=sys.stderr, flush=True
+        )
         return 2
     if child_argv and not sandbox_mode:
-        print("loopback_relay_failed:exec_requires_sandbox_mode", file=sys.stderr)
+        print(
+            "loopback_relay_failed:exec_requires_sandbox_mode", file=sys.stderr, flush=True
+        )
         return 2
     try:
         if sandbox_mode:
@@ -227,8 +300,9 @@ def main(argv: list[str] | None = None) -> int:
         else:
             listener = serve_uds_to_tcp(args.uds, args.tcp_host, args.tcp_port)
     except (OSError, ValueError) as exc:
-        print(f"loopback_relay_failed:{exc}", file=sys.stderr)
+        print(f"loopback_relay_failed:{exc}", file=sys.stderr, flush=True)
         return 1
+    _log(f"loopback_relay_listening:mode={mode} uds={args.uds}")
     if child_argv:
         return _run_exec(listener, child_argv)
     try:

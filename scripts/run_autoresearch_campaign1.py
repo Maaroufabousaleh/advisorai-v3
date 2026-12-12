@@ -33,6 +33,7 @@ import json
 import os
 import re
 import secrets as _secrets
+import shutil
 import subprocess
 import sys
 import time
@@ -103,23 +104,53 @@ def _load_smoke():
     return mod
 
 
+def _relay_core():
+    """Stdlib relay core loaded by file (no heavy capabilities package)."""
+    spec = importlib.util.spec_from_file_location(
+        "loopback_relay_core",
+        ROOT / "src" / "advisorai" / "capabilities" / "loopback_relay.py",
+    )
+    if spec is None or spec.loader is None:  # pragma: no cover
+        raise RuntimeError("loopback_relay_core_unavailable")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+_RELAY_CORE = _relay_core()
+
+
 def _start_relay_with_retry(
     *,
     spawn: Callable[[], subprocess.Popen[str]],
     uds_path: Path,
     attempts: int = RELAY_START_ATTEMPTS,
     per_attempt_seconds: float = RELAY_START_ATTEMPT_SECONDS,
+    log_path: Path | None = None,
 ) -> subprocess.Popen[str]:
     """Bounded relay startup: fresh process per attempt, stale socket cleared.
 
-    Raises ``GeneratorInfrastructureFailure`` (typed campaign-stop; consumes
-    no trial) after ``attempts`` bounded waits — never an opaque crash trial.
+    Readiness is a connect probe (``wait_for_uds_socket``), stale cleanup
+    is VERIFIED (an unremovable path fails typed-fast instead of spawning
+    doomed relays), and the typed failure carries per-attempt exit codes
+    plus the relay log tail -- never an opaque ``uds_not_ready`` again.
+    Raises ``GeneratorInfrastructureFailure`` (typed campaign-stop;
+    consumes no trial) after ``attempts`` bounded waits.
     """
-    for _attempt in range(attempts):
+    diagnostics: list[str] = []
+    for attempt in range(1, attempts + 1):
         try:
             uds_path.unlink(missing_ok=True)
-        except OSError:
-            pass  # stale-path cleanup is best-effort; bind failure retries anyway
+        except OSError as exc:
+            raise GeneratorInfrastructureFailure(
+                f"loopback_relay_stale_socket_unremovable:{exc}",
+                kind="relay_stale_socket",
+            ) from exc
+        if uds_path.is_socket() or uds_path.exists():
+            raise GeneratorInfrastructureFailure(
+                f"loopback_relay_stale_socket_unremovable:{uds_path}",
+                kind="relay_stale_socket",
+            )
         proc = spawn()
         if wait_for_uds_socket(proc, uds_path, timeout_seconds=per_attempt_seconds):
             return proc
@@ -130,8 +161,18 @@ def _start_relay_with_retry(
             except subprocess.TimeoutExpired:
                 proc.kill()
                 proc.wait(timeout=5)
+        diagnostics.append(f"attempt{attempt}:exit={proc.poll()}")
+    tail = ""
+    if log_path is not None and log_path.is_file():
+        tail = log_path.read_text(encoding="utf-8", errors="ignore")[-300:]
+        tail = " ".join(tail.split())[-300:]
     raise GeneratorInfrastructureFailure(
-        "loopback_relay_host_failed:uds_not_ready", kind="relay_uds_not_ready"
+        (
+            "loopback_relay_host_failed:uds_not_ready:"
+            + ";".join(diagnostics)
+            + f":log_tail={tail}"
+        )[:500],
+        kind="relay_uds_not_ready",
     )
 
 
@@ -188,6 +229,8 @@ class IsolatedHermesGenerator:
         }
         proxy_proc: subprocess.Popen[str] | None = None
         relay_proc: subprocess.Popen[str] | None = None
+        proxy_uds_path: Path | None = None
+        relay_log_path: Path | None = None
         try:
             real_key, key_source = smoke._resolve_openrouter_key(self._secrets_path)
             synthetic_key = "sk-campaign1-" + _secrets.token_urlsafe(24)
@@ -269,15 +312,18 @@ class IsolatedHermesGenerator:
                 (sandbox_dir / "loopback_relay.py").write_text(
                     relay_source.read_text(encoding="utf-8"), encoding="utf-8"
                 )
-                proxy_uds_path = trial_work / "proxy.sock"
+                # Short /tmp socket path: trial_work may exceed the
+                # ~107-byte sun_path limit (long worktree names); the
+                # socket must never live under it.
+                proxy_uds_path = _RELAY_CORE.make_short_uds_path()
+                relay_log_path = trial_work / "relay.log"
 
                 def _spawn_relay() -> subprocess.Popen[str]:
-                    with (trial_work / "relay.log").open(
-                        "a", encoding="utf-8"
-                    ) as relay_log:
+                    with relay_log_path.open("a", encoding="utf-8") as relay_log:
                         return subprocess.Popen(
                             [
                                 sys.executable,
+                                "-u",
                                 str(relay_wrapper),
                                 "--uds",
                                 str(proxy_uds_path),
@@ -289,12 +335,17 @@ class IsolatedHermesGenerator:
                             stdout=relay_log,
                             stderr=subprocess.STDOUT,
                             text=True,
+                            env=_RELAY_CORE.build_relay_child_env(),
                         )
 
                 relay_proc = _start_relay_with_retry(
-                    spawn=_spawn_relay, uds_path=proxy_uds_path
+                    spawn=_spawn_relay, uds_path=proxy_uds_path, log_path=relay_log_path
                 )
-                detail["uds_relay"] = {"via_unix_socket": True, "socket_name": "proxy.sock"}
+                detail["uds_relay"] = {
+                    "via_unix_socket": True,
+                    "socket_name": proxy_uds_path.name,
+                    "socket_path_bytes": len(str(proxy_uds_path).encode()),
+                }
 
                 child_env = {
                     "HOME": "/sandbox/hermes-home",
@@ -424,6 +475,10 @@ class IsolatedHermesGenerator:
             detail["status"] = "completed"
         except BaseException:
             detail["status"] = "failed"
+            if relay_log_path is not None and relay_log_path.is_file():
+                detail["relay_log_tail"] = relay_log_path.read_text(
+                    encoding="utf-8", errors="ignore"
+                )[-800:]
             raise
         finally:
             for proc in (relay_proc, proxy_proc):
@@ -434,6 +489,8 @@ class IsolatedHermesGenerator:
                     except subprocess.TimeoutExpired:
                         proc.kill()
                         proc.wait(timeout=15)
+            if proxy_uds_path is not None:
+                shutil.rmtree(proxy_uds_path.parent, ignore_errors=True)
             self.details.append(detail)
         family_match = _FAMILY_RE.search(code)
         hypothesis_match = _HYPOTHESIS_RE.search(code)

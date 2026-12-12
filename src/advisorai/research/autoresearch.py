@@ -662,6 +662,24 @@ def candidate_contract_text() -> str:
     return "\n".join(lines)
 
 
+def _uds_connectable(uds_path: Path, *, timeout_seconds: float = 0.5) -> bool:
+    """Connect-probe one UDS path (local twin of the relay core probe;
+    this module stays free of the heavy capabilities package imports)."""
+    if not uds_path.is_socket():
+        return False
+    import socket as _socket
+
+    probe = _socket.socket(_socket.AF_UNIX, _socket.SOCK_STREAM)
+    probe.settimeout(timeout_seconds)
+    try:
+        probe.connect(str(uds_path))
+    except OSError:
+        return False
+    finally:
+        probe.close()
+    return True
+
+
 def wait_for_uds_socket(
     proc: Any,
     uds_path: Path,
@@ -671,15 +689,18 @@ def wait_for_uds_socket(
 ) -> bool:
     """Bounded wait for a relay process to publish its UDS socket.
 
-    True only while the socket exists AND the process is still alive;
-    False on process exit or timeout. Caller retries with a fresh process.
+    Ready means CONNECTABLE (a probe connection succeeds), not merely
+    that a socket file exists: a stale socket file from a dead relay --
+    or one momentarily visible before its owner exits on a bind refusal
+    -- must never read as ready. False on process exit or timeout;
+    the caller retries with a fresh process.
     """
     deadline = time.monotonic() + timeout_seconds
     while True:
-        if uds_path.is_socket() and proc.poll() is None:
-            return True
         if proc.poll() is not None:
             return False
+        if _uds_connectable(uds_path):
+            return True
         if time.monotonic() >= deadline:
             return False
         time.sleep(poll_interval_seconds)

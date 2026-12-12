@@ -238,6 +238,155 @@ def test_relay_cli_rejects_non_loopback_listen_and_target(tmp_path):
     assert bad_target.returncode != 0
 
 
+def test_short_uds_path_guard_and_connect_probe(tmp_path):
+    from advisorai.capabilities.loopback_relay import (
+        make_short_uds_path,
+        probe_uds_connectable,
+        serve_uds_to_tcp,
+    )
+
+    short = make_short_uds_path()
+    try:
+        assert len(str(short).encode()) <= 100
+        assert str(short).startswith("/tmp/")
+        assert probe_uds_connectable(str(short)) is False  # does not exist yet
+        with pytest.raises(ValueError, match="loopback_relay_uds_path_too_long"):
+            serve_uds_to_tcp("/tmp/" + "x" * 120 + "/p.sock", "127.0.0.1", 9)
+        # Stale bound-but-not-listening socket file: exists, NOT ready.
+        stale = tmp_path / "stale.sock"
+        srv = socket.socket(socket.AF_UNIX)
+        srv.bind(str(stale))
+        try:
+            assert stale.is_socket()
+            assert probe_uds_connectable(str(stale)) is False
+        finally:
+            srv.close()
+        live = socket.socket(socket.AF_UNIX)
+        live.bind(str(short))
+        live.listen(4)
+        try:
+            assert probe_uds_connectable(str(short)) is True
+        finally:
+            live.close()
+    finally:
+        shutil.rmtree(short.parent, ignore_errors=True)
+
+
+def test_wrapper_relay_roundtrip_fast_with_flushed_startup_log(tmp_path):
+    from advisorai.capabilities.loopback_relay import (
+        build_relay_child_env,
+        make_short_uds_path,
+        probe_uds_connectable,
+    )
+
+    # Sanitized child env: exactly the stdlib-relay needs, nothing inherited.
+    assert set(build_relay_child_env()) == {
+        "PATH",
+        "PYTHONUNBUFFERED",
+        "PYTHONDONTWRITEBYTECODE",
+    }
+    with _FakeProxy() as fake:
+        fake_port = int(fake.server_address[1])
+        uds = make_short_uds_path()
+        log_path = tmp_path / "relay.log"
+        proc: subprocess.Popen[str] | None = None
+        try:
+            started = time.monotonic()
+            with log_path.open("w", encoding="utf-8") as log_fh:
+                proc = subprocess.Popen(
+                    [
+                        sys.executable,
+                        "-u",
+                        str(_RELAY_SCRIPT),
+                        "--uds",
+                        str(uds),
+                        "--tcp-host",
+                        "127.0.0.1",
+                        "--tcp-port",
+                        str(fake_port),
+                    ],
+                    stdout=log_fh,
+                    stderr=subprocess.STDOUT,
+                    text=True,
+                    env=build_relay_child_env(),
+                )
+            deadline = started + 5
+            while time.monotonic() < deadline and proc.poll() is None:
+                if probe_uds_connectable(str(uds)):
+                    break
+                time.sleep(0.05)
+            # Direct-load wrapper starts in ~0.15 s; the old package-import
+            # path took ~11 s and blew the 15 s campaign attempt budget.
+            assert proc.poll() is None
+            assert probe_uds_connectable(str(uds))
+            assert time.monotonic() - started < 5
+            # Flushed while still alive (empty-log failure mode stays dead).
+            assert "loopback_relay_listening" in log_path.read_text(encoding="utf-8")
+            with socket.socket(socket.AF_UNIX) as client:
+                client.settimeout(5)
+                client.connect(str(uds))
+                client.sendall(
+                    b"GET /v1/models HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n"
+                )
+                payload = b""
+                while chunk := client.recv(4096):
+                    payload += chunk
+            assert b"fake-proxy" in payload
+        finally:
+            if proc is not None:
+                _stop(proc)
+            shutil.rmtree(uds.parent, ignore_errors=True)
+
+
+def test_wrapper_relay_stale_and_long_paths_fail_fast_typed(tmp_path):
+    from advisorai.capabilities.loopback_relay import build_relay_child_env
+
+    stale = tmp_path / "p.sock"
+    stale.write_text("stale", encoding="utf-8")
+    log_path = tmp_path / "relay.log"
+    with log_path.open("w", encoding="utf-8") as log_fh:
+        proc = subprocess.Popen(
+            [
+                sys.executable,
+                "-u",
+                str(_RELAY_SCRIPT),
+                "--uds",
+                str(stale),
+                "--tcp-host",
+                "127.0.0.1",
+                "--tcp-port",
+                "9",
+            ],
+            stdout=log_fh,
+            stderr=subprocess.STDOUT,
+            text=True,
+            env=build_relay_child_env(),
+        )
+    assert proc.wait(timeout=10) == 1
+    assert "loopback_relay_uds_path_exists_refusing" in log_path.read_text(encoding="utf-8")
+
+    long_uds = "/tmp/" + "x" * 120 + "/p.sock"
+    completed = subprocess.run(
+        [
+            sys.executable,
+            "-u",
+            str(_RELAY_SCRIPT),
+            "--uds",
+            long_uds,
+            "--tcp-host",
+            "127.0.0.1",
+            "--tcp-port",
+            "9",
+        ],
+        capture_output=True,
+        text=True,
+        timeout=30,
+        env=build_relay_child_env(),
+    )
+    assert completed.returncode == 1
+    assert "loopback_relay_uds_path_too_long" in completed.stderr
+
+
 def test_smoke_isolated_bwrap_wraps_inner_in_shim_and_binds_only_socket(tmp_path):
     env = smoke.build_child_env(synthetic_key="sk-fake", proxy_base_url="http://127.0.0.1:9/v1")
     uds = tmp_path / "proxy.sock"

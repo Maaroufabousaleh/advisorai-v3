@@ -607,6 +607,9 @@ def test_wait_for_uds_socket_bounded_and_exit_aware(tmp_path):
     # Exited process: fail fast even if a stale socket file exists.
     srv = _socket.socket(_socket.AF_UNIX)
     srv.bind(str(uds))
+    # Connect-probe readiness needs a LISTENING socket; bound-not-listening
+    # is exactly the stale-file false-ready this guards against.
+    srv.listen(4)
     try:
         assert wait_for_uds_socket(FakeProc(1), uds, timeout_seconds=5.0) is False
         assert wait_for_uds_socket(FakeProc(None), uds, timeout_seconds=5.0) is True
@@ -619,6 +622,28 @@ def test_wait_for_uds_socket_bounded_and_exit_aware(tmp_path):
         is False
     )
 
+
+def test_wait_for_uds_socket_stale_file_is_not_ready(tmp_path):
+    import socket as _socket
+    import time as _time
+
+    class FakeProc:
+        def poll(self):
+            return None
+
+    uds = tmp_path / "stale.sock"
+    srv = _socket.socket(_socket.AF_UNIX)
+    srv.bind(str(uds))  # bound, never listening: stale-file shape
+    try:
+        assert uds.is_socket()
+        started = _time.monotonic()
+        assert (
+            wait_for_uds_socket(FakeProc(), uds, timeout_seconds=0.3, poll_interval_seconds=0.05)
+            is False
+        )
+        assert _time.monotonic() - started < 3
+    finally:
+        srv.close()
 
 def _load_campaign1():
     import importlib.util
@@ -666,6 +691,7 @@ def test_relay_start_retries_then_typed_infrastructure_failure(tmp_path):
             return FakeRelayProc(1)  # first relay dies instantly
         srv = _socket.socket(_socket.AF_UNIX)
         srv.bind(str(uds))
+        srv.listen(4)  # connect-probe readiness needs a listener
         live_sockets.append(srv)
         return FakeRelayProc(None)
 
@@ -683,12 +709,112 @@ def test_relay_start_retries_then_typed_infrastructure_failure(tmp_path):
         return FakeRelayProc(1)
 
     spawns["n"] = 0
+    relay_log = tmp_path / "relay.log"
+    relay_log.write_text("loopback_relay_failed:stub_boom\n", encoding="utf-8")
     with pytest.raises(GeneratorInfrastructureFailure) as excinfo:
         mod._start_relay_with_retry(
-            spawn=dead_spawn, uds_path=tmp_path / "never.sock", attempts=3, per_attempt_seconds=0.2
+            spawn=dead_spawn,
+            uds_path=tmp_path / "never.sock",
+            attempts=3,
+            per_attempt_seconds=0.2,
+            log_path=relay_log,
         )
     assert excinfo.value.kind == "relay_uds_not_ready"
     assert spawns["n"] == 3  # bounded: exactly the attempt budget
+    # Diagnostics ride the typed failure: per-attempt exits + relay log tail.
+    assert "attempt1:exit=1" in str(excinfo.value)
+    assert "attempt3:exit=1" in str(excinfo.value)
+    assert "stub_boom" in str(excinfo.value)
+
+
+def test_relay_start_crash_before_bind_typed_fast_with_log_tail(tmp_path):
+    import subprocess as _subprocess
+    import sys as _sys
+    import time as _time
+
+    mod = _load_campaign1()
+    uds = tmp_path / "proxy.sock"
+    log_path = tmp_path / "relay.log"
+    log_path.write_text("", encoding="utf-8")
+    spawns = {"n": 0}
+
+    def crash_spawn():
+        spawns["n"] += 1
+        with log_path.open("a", encoding="utf-8") as fh:
+            return _subprocess.Popen(
+                [
+                    _sys.executable,
+                    "-c",
+                    "import sys; print('stub_crash_before_bind', file=sys.stderr, "
+                    "flush=True); sys.exit(3)",
+                ],
+                stdout=fh,
+                stderr=_subprocess.STDOUT,
+                text=True,
+            )
+
+    started = _time.monotonic()
+    with pytest.raises(GeneratorInfrastructureFailure) as excinfo:
+        mod._start_relay_with_retry(
+            spawn=crash_spawn,
+            uds_path=uds,
+            attempts=3,
+            per_attempt_seconds=5.0,
+            log_path=log_path,
+        )
+    assert excinfo.value.kind == "relay_uds_not_ready"
+    assert spawns["n"] == 3
+    assert "attempt1:exit=3" in str(excinfo.value)
+    assert "stub_crash_before_bind" in str(excinfo.value)
+    # Exit-aware: three instant crashes resolve fast, not 3x5 s timeouts.
+    assert _time.monotonic() - started < 10
+
+
+def test_relay_start_stale_path_cleared_and_unremovable_typed(tmp_path):
+    import socket as _socket
+
+    mod = _load_campaign1()
+
+    class FakeRelayProc:
+        def poll(self):
+            return None
+
+    # Pre-existing stale regular file: verified cleanup clears it, spawn ok.
+    uds = tmp_path / "proxy.sock"
+    uds.write_text("stale", encoding="utf-8")
+    live: list[_socket.socket] = []
+
+    def good_spawn():
+        srv = _socket.socket(_socket.AF_UNIX)
+        srv.bind(str(uds))
+        srv.listen(4)
+        live.append(srv)
+        return FakeRelayProc()
+
+    try:
+        proc = mod._start_relay_with_retry(
+            spawn=good_spawn, uds_path=uds, attempts=1, per_attempt_seconds=2.0
+        )
+        assert proc.poll() is None
+    finally:
+        for srv in live:
+            srv.close()
+
+    # Unremovable path (a directory): typed-fast, spawn never called.
+    blocked = tmp_path / "blocked.sock"
+    blocked.mkdir()
+    spawns = {"n": 0}
+
+    def counting_spawn():
+        spawns["n"] += 1
+        return FakeRelayProc()
+
+    with pytest.raises(GeneratorInfrastructureFailure) as excinfo:
+        mod._start_relay_with_retry(
+            spawn=counting_spawn, uds_path=blocked, attempts=3, per_attempt_seconds=0.2
+        )
+    assert excinfo.value.kind == "relay_stale_socket"
+    assert spawns["n"] == 0
 
 
 def _load_campaign2():

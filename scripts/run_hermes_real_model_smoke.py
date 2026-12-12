@@ -37,6 +37,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import importlib.util
 import json
 import os
 import re
@@ -265,11 +266,24 @@ def _sha256_text(text: str) -> str:
     return hashlib.sha256(text.encode()).hexdigest()
 
 
+def _relay_core():
+    """Stdlib relay core loaded by file (no heavy capabilities package)."""
+    repo_root = Path(__file__).resolve().parents[1]
+    spec = importlib.util.spec_from_file_location(
+        "loopback_relay_core",
+        repo_root / "src" / "advisorai" / "capabilities" / "loopback_relay.py",
+    )
+    if spec is None or spec.loader is None:  # pragma: no cover
+        raise RuntimeError("loopback_relay_core_unavailable")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
 def _find_free_port() -> int:
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
         sock.bind(("127.0.0.1", 0))
         return int(sock.getsockname()[1])
-
 
 def _resolve_openrouter_key(secrets_path: Path) -> tuple[str, str]:
     """Return (value, source_name) via CredentialResolver LITELLM scope only."""
@@ -328,6 +342,7 @@ def run_smoke(
     proxy_log_path: Path | None = None
     relay_proc: subprocess.Popen[str] | None = None
     proxy_uds_path: Path | None = None
+    relay_log_path: Path | None = None
     real_values: list[str] = []
     try:
         if network_mode not in {"isolated", "share-net"}:
@@ -421,11 +436,16 @@ def run_smoke(
                 (sandbox_dir / "loopback_relay.py").write_text(
                     relay_source_path.read_text(encoding="utf-8"), encoding="utf-8"
                 )
-                proxy_uds_path = work / "proxy.sock"
-                with (work / "relay.log").open("w", encoding="utf-8") as relay_log:
+                # Short /tmp socket path (sun_path ~107 bytes): never
+                # under the mkdtemp work dir, whose TMPDIR may be long.
+                relay_core = _relay_core()
+                proxy_uds_path = relay_core.make_short_uds_path()
+                relay_log_path = work / "relay.log"
+                with relay_log_path.open("w", encoding="utf-8") as relay_log:
                     relay_proc = subprocess.Popen(
                         [
                             sys.executable,
+                            "-u",
                             str(relay_wrapper),
                             "--uds",
                             str(proxy_uds_path),
@@ -437,19 +457,31 @@ def run_smoke(
                         stdout=relay_log,
                         stderr=subprocess.STDOUT,
                         text=True,
+                        env=relay_core.build_relay_child_env(),
                     )
                 relay_deadline = time.monotonic() + 15
+                relay_ready = False
                 while time.monotonic() < relay_deadline:
                     if relay_proc.poll() is not None:
                         break
-                    if proxy_uds_path.is_socket():
+                    if relay_core.probe_uds_connectable(str(proxy_uds_path)):
+                        relay_ready = True
                         break
                     time.sleep(0.1)
-                if relay_proc.poll() is not None or not proxy_uds_path.is_socket():
-                    raise RuntimeError("loopback_relay_host_failed:uds_not_ready")
+                if not relay_ready:
+                    _tail = (
+                        relay_log_path.read_text(encoding="utf-8", errors="ignore")[-300:]
+                        if relay_log_path.is_file()
+                        else ""
+                    )
+                    raise RuntimeError(
+                        "loopback_relay_host_failed:uds_not_ready:"
+                        f"exit={relay_proc.poll()}:log_tail={' '.join(_tail.split())[-300:]}"
+                    )
                 evidence["proxy"]["uds_relay"] = {
                     "via_unix_socket": True,
                     "socket_name": proxy_uds_path.name,
+                    "socket_path_bytes": len(str(proxy_uds_path).encode()),
                 }
 
             child_env = build_child_env(synthetic_key=synthetic_key, proxy_base_url=base_url)
@@ -620,6 +652,12 @@ def run_smoke(
                 relay_proc.wait(timeout=15)
         evidence["relay_shutdown"] = True
         evidence["proxy_shutdown"] = True
+        if relay_log_path is not None and relay_log_path.is_file():
+            evidence["relay_log_tail"] = relay_log_path.read_text(
+                encoding="utf-8", errors="ignore"
+            )[-800:]
+        if proxy_uds_path is not None:
+            shutil.rmtree(proxy_uds_path.parent, ignore_errors=True)
         # Secret-absence scan over everything that will be recorded.
         evidence_blob = json.dumps(evidence, sort_keys=True)
         leaked = any(v and v in evidence_blob for v in real_values)
