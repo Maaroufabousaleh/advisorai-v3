@@ -13,6 +13,17 @@ runtime dirs, the Hugging Face cache, and importable packages are probed
 without downloading anything. Registry sizes below are the blob metadata
 returned by ``GET https://huggingface.co/api/models/<repo>?blobs=true``
 at the pinned roster revisions (fetched 2026-12-10, no weights downloaded).
+
+Checkpoint tensor-match verification (fail-closed, ``verify_loaded_checkpoint``)
+covers the TTM, Kronos and Chronos loaders in this module: after
+``from_pretrained``, checkpoint tensor names must exactly match the loaded
+model's ``state_dict`` keys (zero overlap always fails), so a wrong-class
+load can never silently evaluate randomly-initialised weights. FinBERT and
+TimesFM3 loads here are not covered. The isolated-runtime worker
+(``scripts/runtime_qualification_worker.py``) carries its own copy of the
+same check because it runs without advisorai installed; bench harnesses
+that deliberately load a wrong TTM class to measure it
+(``scripts/run_multiwindow_bench.py``) record overlap instead of failing.
 """
 
 from __future__ import annotations
@@ -22,8 +33,10 @@ import importlib.util
 import json
 import platform
 import resource
+import struct
 import time
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
+from dataclasses import dataclass
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
@@ -317,6 +330,215 @@ def run_lightgbm_evidence(
     return evidence
 
 
+# ---------------------------------------------------------------------------
+# Checkpoint tensor-match verification (fail-closed)
+# ---------------------------------------------------------------------------
+
+
+class CheckpointMismatchError(ModelUnavailable):
+    """A loaded model's tensors do not exactly match its checkpoint.
+
+    Subclasses :class:`ModelUnavailable` so existing quarantine handling
+    applies: a mismatch is never evaluated with (partially) randomly
+    initialised weights. The message always carries matched/missing/
+    unexpected counts.
+    """
+
+
+@dataclass(frozen=True)
+class CheckpointOverlap:
+    """Key-set overlap between checkpoint tensors and a model state dict."""
+
+    checkpoint_keys: tuple[str, ...]
+    model_keys: tuple[str, ...]
+    matched_keys: tuple[str, ...]
+    missing_keys: tuple[str, ...]  # in model, absent from checkpoint
+    unexpected_keys: tuple[str, ...]  # in checkpoint, absent from model
+
+    @property
+    def matched_count(self) -> int:
+        return len(self.matched_keys)
+
+    @property
+    def missing_count(self) -> int:
+        return len(self.missing_keys)
+
+    @property
+    def unexpected_count(self) -> int:
+        return len(self.unexpected_keys)
+
+    def as_dict(self, *, sample_limit: int = 5) -> dict[str, Any]:
+        """Evidence summary: counts plus a bounded sample of each key set."""
+        return {
+            "checkpoint_key_count": len(self.checkpoint_keys),
+            "model_key_count": len(self.model_keys),
+            "matched_key_count": self.matched_count,
+            "missing_key_count": self.missing_count,
+            "unexpected_key_count": self.unexpected_count,
+            "matched_sample": list(self.matched_keys[:sample_limit]),
+            "missing_sample": list(self.missing_keys[:sample_limit]),
+            "unexpected_sample": list(self.unexpected_keys[:sample_limit]),
+        }
+
+
+def compute_checkpoint_overlap(
+    checkpoint_keys: Iterable[str], model_keys: Iterable[str]
+) -> CheckpointOverlap:
+    """Pure key-set overlap of checkpoint tensors vs model state-dict keys."""
+    checkpoint = frozenset(checkpoint_keys)
+    model = frozenset(model_keys)
+    return CheckpointOverlap(
+        checkpoint_keys=tuple(sorted(checkpoint)),
+        model_keys=tuple(sorted(model)),
+        matched_keys=tuple(sorted(checkpoint & model)),
+        missing_keys=tuple(sorted(model - checkpoint)),
+        unexpected_keys=tuple(sorted(checkpoint - model)),
+    )
+
+
+def _outside_prefixes(keys: Iterable[str], prefixes: Sequence[str]) -> tuple[str, ...]:
+    return tuple(k for k in keys if not any(k.startswith(p) for p in prefixes))
+
+
+def require_checkpoint_match(
+    overlap: CheckpointOverlap,
+    *,
+    expected_prefix: str = "",
+    allowed_missing_prefixes: Sequence[str] = (),
+    allowed_unexpected_prefixes: Sequence[str] = (),
+    context: str = "checkpoint",
+) -> CheckpointOverlap:
+    """Require a 100% tensor match within ``expected_prefix`` scope.
+
+    Fail-closed: zero matched keys in scope always raises (the silent
+    wrong-class-load mode), as does any missing/unexpected key outside the
+    explicitly configured allowed prefixes (documented head-mismatch, e.g.
+    a ``prediction_length`` override head, only when the caller configures
+    it). Raises :class:`CheckpointMismatchError` listing the counts.
+    """
+    if expected_prefix:
+        scoped = lambda keys: tuple(k for k in keys if k.startswith(expected_prefix))  # noqa: E731
+        matched = scoped(overlap.matched_keys)
+        missing = scoped(overlap.missing_keys)
+        unexpected = scoped(overlap.unexpected_keys)
+    else:
+        matched, missing, unexpected = (
+            overlap.matched_keys,
+            overlap.missing_keys,
+            overlap.unexpected_keys,
+        )
+    disallowed_missing = _outside_prefixes(missing, allowed_missing_prefixes)
+    disallowed_unexpected = _outside_prefixes(unexpected, allowed_unexpected_prefixes)
+    if not matched or disallowed_missing or disallowed_unexpected:
+        raise CheckpointMismatchError(
+            f"{context}: checkpoint tensor mismatch "
+            f"(matched={len(matched)} missing={len(missing)} "
+            f"unexpected={len(unexpected)} "
+            f"checkpoint_keys={len(overlap.checkpoint_keys)} "
+            f"model_keys={len(overlap.model_keys)}); "
+            f"missing_sample={list(disallowed_missing[:5])} "
+            f"unexpected_sample={list(disallowed_unexpected[:5])}"
+        )
+    return overlap
+
+
+def safetensors_checkpoint_keys(path: Path) -> frozenset[str]:
+    """Tensor names in a ``.safetensors`` file or directory, header-only.
+
+    Stdlib-only (8-byte little-endian header length + JSON header), so no
+    torch or safetensors package is needed and no tensor data is read. A
+    directory contributes every ``*.safetensors`` shard in it. Malformed or
+    absent checkpoints fail closed with :class:`CheckpointMismatchError`.
+    """
+    if path.is_file():
+        candidates = [path]
+    elif path.is_dir():
+        candidates = sorted(path.glob("*.safetensors"))
+    else:
+        candidates = []
+    if not candidates:
+        raise CheckpointMismatchError(f"no .safetensors checkpoint at {path}")
+    keys: set[str] = set()
+    for candidate in candidates:
+        with candidate.open("rb") as handle:
+            raw_length = handle.read(8)
+            if len(raw_length) != 8:
+                raise CheckpointMismatchError(f"truncated safetensors header: {candidate}")
+            (header_length,) = struct.unpack("<Q", raw_length)
+            raw_header = handle.read(header_length)
+            if len(raw_header) != header_length:
+                raise CheckpointMismatchError(f"truncated safetensors header: {candidate}")
+        try:
+            header = json.loads(raw_header.decode("utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+            raise CheckpointMismatchError(
+                f"unparseable safetensors header: {candidate}"
+            ) from exc
+        if not isinstance(header, dict):
+            raise CheckpointMismatchError(f"unparseable safetensors header: {candidate}")
+        keys.update(key for key in header if key != "__metadata__")
+    return frozenset(keys)
+
+
+def _model_state_keys(model: Any) -> Iterable[str]:
+    state_dict = getattr(model, "state_dict", None)
+    if not callable(state_dict):
+        raise CheckpointMismatchError(
+            f"{type(model).__name__} exposes no state_dict(); "
+            "checkpoint tensors cannot be verified"
+        )
+    return state_dict().keys()
+
+
+def verify_loaded_checkpoint(
+    model: Any,
+    checkpoint: Path | Iterable[str],
+    *,
+    expected_prefix: str = "",
+    allowed_missing_prefixes: Sequence[str] = (),
+    allowed_unexpected_prefixes: Sequence[str] = (),
+    context: str = "checkpoint",
+) -> dict[str, Any]:
+    """Verify a loaded model's tensors exactly match its checkpoint.
+
+    ``checkpoint`` is a ``.safetensors`` path/directory or an explicit
+    iterable of checkpoint tensor names. Returns the evidence summary
+    (see :meth:`CheckpointOverlap.as_dict`) on an exact match within
+    ``expected_prefix`` scope; raises :class:`CheckpointMismatchError`
+    fail-closed otherwise — including zero overlap. For pipeline wrappers
+    (Chronos), pass the inner ``nn.Module`` (``pipeline.model``).
+    """
+    checkpoint_keys = (
+        safetensors_checkpoint_keys(checkpoint)
+        if isinstance(checkpoint, Path)
+        else frozenset(checkpoint)
+    )
+    overlap = compute_checkpoint_overlap(checkpoint_keys, _model_state_keys(model))
+    require_checkpoint_match(
+        overlap,
+        expected_prefix=expected_prefix,
+        allowed_missing_prefixes=allowed_missing_prefixes,
+        allowed_unexpected_prefixes=allowed_unexpected_prefixes,
+        context=context,
+    )
+    summary = overlap.as_dict()
+    summary["expected_prefix"] = expected_prefix
+    summary["allowed_missing_prefixes"] = list(allowed_missing_prefixes)
+    summary["allowed_unexpected_prefixes"] = list(allowed_unexpected_prefixes)
+    return summary
+
+
+def ttm_model_class_name(checkpoint_config: Mapping[str, Any]) -> str:
+    """tsfm class a TTM checkpoint needs, from its ``config.json`` mapping.
+
+    ``TinyTimeMixerForDecomposedPrediction`` iff ``decompose is True``;
+    otherwise ``TinyTimeMixerForPrediction``. Pure logic, no import.
+    """
+    if checkpoint_config.get("decompose") is True:
+        return "TinyTimeMixerForDecomposedPrediction"
+    return "TinyTimeMixerForPrediction"
+
+
 CHRONOS_REPOSITORY_ID = "autogluon/chronos-2-small"
 CHRONOS_REVISION = "ddec01313e50b6bc58ebaa92ede81bc24a3d9f9a"
 CHRONOS_HF_CACHE_DIR = "models--autogluon--chronos-2-small"
@@ -439,6 +661,11 @@ def run_chronos_evidence(
         raise ModelUnavailable(f"Chronos pipeline failed to load from local cache: {load_errors}")
     if device != "cpu" and hasattr(pipeline, "to"):
         pipeline = pipeline.to(device)  # type: ignore[attr-defined]
+    # Fail-closed tensor match: the inner model's state-dict keys must
+    # exactly equal the checkpoint tensors (zero overlap always fails).
+    checkpoint_verification = verify_loaded_checkpoint(
+        getattr(pipeline, "model", pipeline), snapshot_dir, context="chronos-2-small"
+    )
     torch.manual_seed(20261114)
     # chronos-forecasting Chronos2 wants (n_series, n_variates, history);
     # transformers variants accept 2-D. Shape follows the resolved origin.
@@ -499,6 +726,7 @@ def run_chronos_evidence(
         "weights_path": str(weights_path),
         "weights_bytes": weights_path.stat().st_size,
         "weights_sha256": _sha256_file(weights_path),
+        "checkpoint_verification": checkpoint_verification,
         "symbol": symbol,
         "cutoff_index": cutoff,
         "context_bars": context_bars,
@@ -532,16 +760,22 @@ def ttm_snapshot_dir(hf_cache_root: Path | None = None) -> Path | None:
     return candidate if (candidate / "model.safetensors").is_file() else None
 
 
-def _ttm_model_class() -> Any | None:
-    """TinyTimeMixerForPrediction from tsfm_public, or None when unavailable."""
-    try:
-        from tsfm_public.models.tinytimemixer.modeling_tinytimemixer import (
-            TinyTimeMixerForPrediction,
-        )
+def _ttm_model_class(*, decompose: bool = False) -> Any | None:
+    """TinyTimeMixer class from tsfm_public for a checkpoint, or None.
 
-        return TinyTimeMixerForPrediction
+    ``decompose=True`` selects ``TinyTimeMixerForDecomposedPrediction``
+    (the class a ``decompose=true`` checkpoint was trained with; loading
+    it through the plain class matches zero tensors — the #320 failure).
+    Defaults to the plain class for availability probes/back-compat.
+    """
+    try:
+        from tsfm_public.models.tinytimemixer import modeling_tinytimemixer
     except Exception:
         return None
+    class_name = (
+        "TinyTimeMixerForDecomposedPrediction" if decompose else "TinyTimeMixerForPrediction"
+    )
+    return getattr(modeling_tinytimemixer, class_name, None)
 
 
 def ttm_available(hf_cache_root: Path | None = None) -> bool:
@@ -573,9 +807,6 @@ def run_ttm_evidence(
         raise ModelUnavailable(f"ttm-r2 weights for {TTM_REVISION} absent from HF cache")
     if not _package_present("torch"):
         raise ModelUnavailable("torch dependency unavailable for TTM inference")
-    model_cls = _ttm_model_class()
-    if model_cls is None:
-        raise ModelUnavailable("tsfm_public TinyTimeMixerForPrediction unavailable")
     import importlib.metadata
 
     import torch
@@ -597,7 +828,18 @@ def run_ttm_evidence(
     weights_path = snapshot_dir / "model.safetensors"
     started = time.perf_counter()
     config = TinyTimeMixerConfig.from_pretrained(str(snapshot_dir), local_files_only=True)
+    # Class follows the checkpoint config, never the caller: a
+    # decompose=true checkpoint loaded through the plain class matches
+    # zero tensors (#320). The exact-match verification below makes any
+    # such mismatch fail closed instead of evaluating random weights.
+    decompose = getattr(config, "decompose", False) is True
+    model_cls = _ttm_model_class(decompose=decompose)
+    if model_cls is None:
+        raise ModelUnavailable(
+            f"tsfm_public {ttm_model_class_name({'decompose': decompose})} unavailable"
+        )
     model = model_cls.from_pretrained(str(snapshot_dir), config=config, local_files_only=True)
+    checkpoint_verification = verify_loaded_checkpoint(model, snapshot_dir, context="ttm")
     model.eval()
     if device != "cpu" and hasattr(model, "to"):
         model = model.to(device)
@@ -636,7 +878,9 @@ def run_ttm_evidence(
         "data_class": data_class,
         "data_label": data_label,
         "snapshot_hash": snapshot_hash,
-        "pipeline": "tsfm_public.TinyTimeMixerForPrediction",
+        "pipeline": f"tsfm_public.{model_cls.__name__}",
+        "checkpoint_decompose": decompose,
+        "checkpoint_verification": checkpoint_verification,
         "granite_tsfm_version": importlib.metadata.version("granite-tsfm"),
         "torch_version": torch.__version__,
         "device": device,
@@ -849,6 +1093,11 @@ def run_kronos_evidence(
     torch.manual_seed(seed)
     tokenizer = KronosTokenizer.from_pretrained(str(tok_dir))
     model = Kronos.from_pretrained(str(small_dir))
+    # Fail-closed tensor match for both checkpoints (zero overlap fails).
+    checkpoint_verification = {
+        "model": verify_loaded_checkpoint(model, small_dir, context="kronos-small"),
+        "tokenizer": verify_loaded_checkpoint(tokenizer, tok_dir, context="kronos-tokenizer"),
+    }
     predictor = KronosPredictor(model, tokenizer, device=device, max_context=context_bars)
     pred_frame = predictor.predict(
         frame,
@@ -897,6 +1146,7 @@ def run_kronos_evidence(
         "weights_sha256": _sha256_file(weights_path),
         "tokenizer_weights_bytes": (tok_dir / "model.safetensors").stat().st_size,
         "tokenizer_weights_sha256": _sha256_file(tok_dir / "model.safetensors"),
+        "checkpoint_verification": checkpoint_verification,
         "symbol": symbol,
         "cutoff_index": cutoff,
         "context_bars": context_bars,
@@ -1256,6 +1506,13 @@ __all__ = [
     "TTM_REPOSITORY_ID",
     "TTM_REVISION",
     "WEIGHT_CANDIDATES",
+    "CheckpointMismatchError",
+    "CheckpointOverlap",
+    "compute_checkpoint_overlap",
+    "require_checkpoint_match",
+    "safetensors_checkpoint_keys",
+    "ttm_model_class_name",
+    "verify_loaded_checkpoint",
     "chronos_available",
     "chronos_snapshot_dir",
     "derive_data_provenance",
