@@ -1,0 +1,116 @@
+{
+  "schema": "advisorai.prompt-compiler-bench/v1",
+  "estimate_basis": "char_div_4_estimate",
+  "compiler_version": "prompt-compiler-v1",
+  "note": "token numbers are ceil(chars/4) ESTIMATES, never provider counts; offline, $0, no network",
+  "scenarios": [
+    {
+      "scenario": "council_packet_dedup",
+      "budget_tokens": null,
+      "raw_chars": 4095,
+      "compiled_chars": 3300,
+      "raw_estimate_tokens": 1030,
+      "compiled_estimate_tokens": 825,
+      "token_estimate_reduction_pct": 19.9,
+      "blocks_in": 25,
+      "blocks_kept": 15,
+      "blocks_deduplicated": 10,
+      "blocks_dropped": 0,
+      "dropped_block_shas": [],
+      "deduplicated_block_shas": [
+        "8301dd107d4a53bdc5ec6b5cc243d836a178e5af0484188ae0e309d3d89bf1e8",
+        "7618b19979c15854f7fadda768f36c0cefc9899c2b0b2b23afe8670f830949ab",
+        "e9fb20918f3ba7513cd957538e8b97919a105d8e095948262a065fe890fd37fa",
+        "231f7399a71269669b908424474c9c67bbddcc1cf859da04efb5747cb5743089",
+        "8301dd107d4a53bdc5ec6b5cc243d836a178e5af0484188ae0e309d3d89bf1e8",
+        "7618b19979c15854f7fadda768f36c0cefc9899c2b0b2b23afe8670f830949ab",
+        "e9fb20918f3ba7513cd957538e8b97919a105d8e095948262a065fe890fd37fa",
+        "231f7399a71269669b908424474c9c67bbddcc1cf859da04efb5747cb5743089",
+        "81125f050977b922702cfe7aa4124834cf2392802405512c92328f45928bf36b",
+        "81125f050977b922702cfe7aa4124834cf2392802405512c92328f45928bf36b"
+      ],
+      "over_budget": false,
+      "required_substrings": 18,
+      "required_survived": 18,
+      "survival_pct": 100.0,
+      "missing": []
+    },
+    {
+      "scenario": "autoresearch_dedup",
+      "budget_tokens": null,
+      "raw_chars": 9761,
+      "compiled_chars": 5089,
+      "raw_estimate_tokens": 2443,
+      "compiled_estimate_tokens": 1273,
+      "token_estimate_reduction_pct": 47.9,
+      "blocks_in": 9,
+      "blocks_kept": 7,
+      "blocks_deduplicated": 2,
+      "blocks_dropped": 0,
+      "dropped_block_shas": [],
+      "deduplicated_block_shas": [
+        "53bae4af7777322865cd438d5e983cff31a69e422ba65c3fb8845f03673b3d6c",
+        "53bae4af7777322865cd438d5e983cff31a69e422ba65c3fb8845f03673b3d6c"
+      ],
+      "over_budget": false,
+      "required_substrings": 19,
+      "required_survived": 19,
+      "survival_pct": 100.0,
+      "missing": []
+    },
+    {
+      "scenario": "budget_trim",
+      "budget_tokens": 120,
+      "raw_chars": 1898,
+      "compiled_chars": 281,
+      "raw_estimate_tokens": 476,
+      "compiled_estimate_tokens": 71,
+      "token_estimate_reduction_pct": 85.1,
+      "blocks_in": 7,
+      "blocks_kept": 6,
+      "blocks_deduplicated": 0,
+      "blocks_dropped": 1,
+      "dropped_block_shas": [
+        "60663c24091e051bfa1ae0480062b65d7e5759f5d1b0cf8f70ae7946942b1d1f"
+      ],
+      "deduplicated_block_shas": [],
+      "over_budget": false,
+      "required_substrings": 7,
+      "required_survived": 7,
+      "survival_pct": 100.0,
+      "missing": [],
+      "low_priority_dropped": true,
+      "low_priority_evidence_absent": true,
+      "high_priority_evidence_kept": true,
+      "tiny_budget_over_budget_flag": true,
+      "tiny_budget_protected_survived": true,
+      "tiny_budget_droppable_dropped": true,
+      "tiny_budget_dropped_count": 2
+    }
+  ],
+  "exact_cache": {
+    "compile_off_raw": {
+      "hits": {
+        "exact_repeat": true,
+        "duplicate_blocks_inserted": false,
+        "near_duplicate_task": false,
+        "distinct_task": false
+      },
+      "hit_count": 1,
+      "corpus_size": 4
+    },
+    "compile_on": {
+      "hits": {
+        "exact_repeat": true,
+        "duplicate_blocks_inserted": true,
+        "near_duplicate_task": false,
+        "distinct_task": false
+      },
+      "hit_count": 2,
+      "corpus_size": 4
+    }
+  },
+  "exact_cache_hit_delta": 1,
+  "failures": [],
+  "status": "passed"
+}
