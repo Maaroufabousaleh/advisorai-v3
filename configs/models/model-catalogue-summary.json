@@ -1,0 +1,28 @@
+{
+  "added_count": 437,
+  "entry_count": 437,
+  "flips": [],
+  "generated_at": "2026-12-12T00:35:43.482377+00:00",
+  "provider": "openrouter",
+  "removed_count": 0,
+  "schema": "advisorai.model-lifecycle.catalogue-summary.v1",
+  "snapshot_at": "2026-12-12T00:35:43.482377+00:00",
+  "status": "ok",
+  "verified_free": [
+    "google/gemma-4-26b-a4b-it:free",
+    "google/gemma-4-31b-it:free",
+    "google/lyria-3-clip-preview",
+    "google/lyria-3-pro-preview",
+    "liquid/lfm-3-1.7b:free",
+    "meta/muse-ember-1.1:free",
+    "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free",
+    "nvidia/nemotron-3-ultra-550b-a55b:free",
+    "nvidia/nemotron-3.5-lightning:free",
+    "nvidia/nemotron-3.5-super-vl:free",
+    "openrouter/free",
+    "recursive/flint-v1.1:free",
+    "scaledown/toolcall:free",
+    "~recursive/flint-latest:free"
+  ],
+  "verified_free_count": 14
+}
