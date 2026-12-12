@@ -1,4 +1,4 @@
-"""Model lifecycle management (v1): catalogue snapshots, diffs, quarantine.
+"""Model lifecycle management (v2): catalogue snapshots, diffs, quarantine.
 
 Weekly, config-driven observation layer over the *existing* gateway free
 route config — no new scheduler framework and, in v1, **no hot-swap of
@@ -27,6 +27,17 @@ production routes**.  This module:
   ``scripts/run_free_model_qual_matrix.py``) into a per-task scorecard;
 * renders the weekly markdown report (providers checked, new/deprecated,
   flips, candidates, promotions — none in v1 — owner decisions pending).
+* screens newly-free models *per task profile* (v2): extraction /
+  short-reasoning models are no longer rejected by the universal 32K
+  context bar — that bar now applies only to the explicit
+  ``long-context`` profile (the migrated default for existing callers);
+* runs a bounded, $0-verified qualification runner (:func:`qualify_candidate`)
+  against versioned task fixtures, producing a scorecard, a candidate
+  report and a promote/reject/more-data proposal.  Qualification never
+  reassigns a role: promotion stays a reviewed config change whose
+  rollback diff is printed in the proposal.  Its ``--shadow`` mode
+  records candidate outputs alongside incumbent responses as evidence
+  only — candidate output is never served.
 
 Live fetching stays behind the caller: pass a ``transport`` (e.g. the
 bound ``OpenAICompatibleGatewayAdapter.get_models_catalogue`` method,
@@ -1065,16 +1076,121 @@ def promotion_candidates(
 
 
 #: Minimum proven context for a newly-free model to be a screening
-#: CANDIDATE (lightweight pre-benchmark filter; no calls are made).
+#: CANDIDATE under the historical (v1) universal rule.  Retained as the
+#: ``long-context`` profile floor; v2 screening is per-task (below).
 CANDIDATE_MIN_CONTEXT_LENGTH = 32_768
 
-#: Published candidate-screening criteria (all must pass; see
-#: :func:`screen_candidates`).  Screening never benchmarks or spends.
-CANDIDATE_SCREENING_CRITERIA: tuple[str, ...] = (
-    "verified_free",
-    f"context_length>={CANDIDATE_MIN_CONTEXT_LENGTH}",
-    "not_already_tracked",
-)
+
+class TaskCategory(StrEnum):
+    """Task categories with distinct capability floors for screening."""
+
+    EXTRACTION = "extraction"
+    SHORT_REASONING = "short-reasoning"
+    CODING = "coding"
+    LONG_CONTEXT = "long-context"
+    TYPED_DECISION = "typed-decision"
+
+
+@dataclass(frozen=True, slots=True)
+class TaskCapabilityProfile:
+    """Capability floor for one task category (screening + qualification)."""
+
+    category: TaskCategory
+    min_context_length: int
+    requires_tools: bool = False
+    requires_structured_outputs: bool = False
+    description: str = ""
+
+    @property
+    def key(self) -> str:
+        return self.category.value
+
+    def criteria(self) -> tuple[str, ...]:
+        criteria = ["verified_free", f"context_length>={self.min_context_length}"]
+        if self.requires_tools:
+            criteria.append("supports_tools")
+        if self.requires_structured_outputs:
+            criteria.append("supports_structured_outputs")
+        criteria.append("not_already_tracked")
+        return tuple(criteria)
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "task_profile": self.key,
+            "category": self.key,
+            "min_context_length": self.min_context_length,
+            "requires_tools": self.requires_tools,
+            "requires_structured_outputs": self.requires_structured_outputs,
+            "description": self.description,
+        }
+
+
+#: Per-task capability profiles.  Unknown/None capabilities fail closed
+#: wherever a profile requires them (catalogue silence is not support).
+TASK_PROFILES: dict[str, TaskCapabilityProfile] = {
+    TaskCategory.EXTRACTION.value: TaskCapabilityProfile(
+        category=TaskCategory.EXTRACTION,
+        min_context_length=4_096,
+        description="extraction / classification over short inputs",
+    ),
+    TaskCategory.SHORT_REASONING.value: TaskCapabilityProfile(
+        category=TaskCategory.SHORT_REASONING,
+        min_context_length=8_192,
+        description="short multi-step reasoning, no long inputs",
+    ),
+    TaskCategory.CODING.value: TaskCapabilityProfile(
+        category=TaskCategory.CODING,
+        min_context_length=16_384,
+        requires_tools=True,
+        description="code generation/editing with tool use",
+    ),
+    TaskCategory.LONG_CONTEXT.value: TaskCapabilityProfile(
+        category=TaskCategory.LONG_CONTEXT,
+        min_context_length=CANDIDATE_MIN_CONTEXT_LENGTH,
+        description="long-document / long-context work (former universal bar)",
+    ),
+    TaskCategory.TYPED_DECISION.value: TaskCapabilityProfile(
+        category=TaskCategory.TYPED_DECISION,
+        min_context_length=8_192,
+        requires_structured_outputs=True,
+        description="typed/structured-output decisions",
+    ),
+}
+
+#: Existing v1 callers migrate to this explicit profile (the old 32K bar).
+DEFAULT_TASK_PROFILE = TaskCategory.LONG_CONTEXT
+
+#: Published criteria for the default (long-context) profile, kept for
+#: backwards compatibility with v1 reports/tests.
+CANDIDATE_SCREENING_CRITERIA: tuple[str, ...] = TASK_PROFILES[
+    DEFAULT_TASK_PROFILE.value
+].criteria()
+
+
+def resolve_task_profile(
+    profile: TaskCategory | TaskCapabilityProfile | str | None,
+) -> TaskCapabilityProfile:
+    """Resolve a category / profile / name to its capability profile."""
+
+    if profile is None:
+        return TASK_PROFILES[DEFAULT_TASK_PROFILE.value]
+    if isinstance(profile, TaskCapabilityProfile):
+        return profile
+    key = profile.value if isinstance(profile, TaskCategory) else str(profile).strip().lower()
+    # Friendly aliases for the extraction/classification category.
+    key = {"extraction/classification": "extraction", "extraction-classification": "extraction"}.get(
+        key, key
+    )
+    try:
+        return TASK_PROFILES[key]
+    except KeyError:
+        raise ValueError(
+            f"unknown task profile {profile!r}; expected one of {sorted(TASK_PROFILES)}"
+        ) from None
+
+
+#: Short alias used by callers.
+TaskProfile = TaskCategory
 
 
 @dataclass(frozen=True, slots=True)
@@ -1088,12 +1204,14 @@ class CandidateScreening:
     context_length: int | None = None
     supports_structured_outputs: bool | None = None
     supports_tools: bool | None = None
+    task_profile: str = DEFAULT_TASK_PROFILE.value
 
     def to_dict(self) -> dict[str, Any]:
         return {
             "model_id": self.model_id,
             "normalized_id": self.normalized_id,
             "candidate": self.is_candidate,
+            "task_profile": self.task_profile,
             "failed_criteria": list(self.failed_criteria),
             "context_length": self.context_length,
             "supports_structured_outputs": self.supports_structured_outputs,
@@ -1105,25 +1223,36 @@ def screen_candidates(
     diff: CatalogueDiff,
     *,
     tracked_models: Sequence[str] = DEFAULT_TRACKED_FREE_MODELS,
-    min_context_length: int = CANDIDATE_MIN_CONTEXT_LENGTH,
+    profile: TaskCategory | TaskCapabilityProfile | str | None = None,
+    min_context_length: int | None = None,
 ) -> tuple[CandidateScreening, ...]:
-    """Screen newly added verified-free models against published criteria.
+    """Screen newly added verified-free models against a task profile.
 
     Universe is ``diff.added`` entries that prove verified-free; paid
-    additions are not screened.  A CANDIDATE passes every criterion in
-    :data:`CANDIDATE_SCREENING_CRITERIA`; failures are named, never
-    hidden.  This is a list-only step: no benchmarking, no inference
-    calls, no spend, no promotion (owner-gated in v1).
+    additions are not screened.  ``profile`` defaults to the explicit
+    long-context profile (the migrated v1 32K bar); pass e.g.
+    ``profile="extraction"`` to admit short-context models for
+    extraction/classification work.  ``min_context_length`` overrides
+    the profile floor when given (v1 compatibility).  A CANDIDATE
+    passes every criterion of the resolved profile; failures are
+    named, never hidden.  List-only: no benchmarking, no inference
+    calls, no spend, no promotion (owner-gated).
     """
 
+    resolved = resolve_task_profile(profile)
+    floor = resolved.min_context_length if min_context_length is None else min_context_length
     tracked = {_normalized_model_id(m) for m in tracked_models}
     verdicts: list[CandidateScreening] = []
     for entry in diff.added:
         if not entry.is_verified_free:
             continue
         failed: list[str] = []
-        if entry.context_length is None or entry.context_length < min_context_length:
-            failed.append(f"context_length>={min_context_length}")
+        if entry.context_length is None or entry.context_length < floor:
+            failed.append(f"context_length>={floor}")
+        if resolved.requires_tools and entry.supports_tools is not True:
+            failed.append("supports_tools")
+        if resolved.requires_structured_outputs and entry.supports_structured_outputs is not True:
+            failed.append("supports_structured_outputs")
         if entry.normalized_id in tracked:
             failed.append("not_already_tracked")
         verdicts.append(
@@ -1135,6 +1264,7 @@ def screen_candidates(
                 context_length=entry.context_length,
                 supports_structured_outputs=entry.supports_structured_outputs,
                 supports_tools=entry.supports_tools,
+                task_profile=resolved.key,
             )
         )
     return tuple(sorted(verdicts, key=lambda v: v.model_id))
@@ -1147,9 +1277,12 @@ def render_weekly_report(
     overlay: Mapping[str, Any] | None = None,
     scorecard: Scorecard | None = None,
     tracked_models: Sequence[str] = DEFAULT_TRACKED_FREE_MODELS,
+    task_profile: TaskCategory | TaskCapabilityProfile | str | None = None,
     generated_at: datetime | str | None = None,
 ) -> str:
-    """Weekly markdown report; promotions are explicitly none in v1."""
+    """Weekly markdown report; promotions are explicitly none in v1/v2."""
+
+    resolved_profile = resolve_task_profile(task_profile)
 
     generated = _iso(generated_at if generated_at is not None else datetime.now(UTC))
     quarantined = list((overlay or {}).get("quarantined_routes") or [])
@@ -1228,12 +1361,15 @@ def render_weekly_report(
         f"structured={e.supports_structured_outputs} tools={e.supports_tools}"
         for e in candidates
     ] or ["- none"]
-    screening = screen_candidates(diff, tracked_models=tracked_models)
-    lines += ["", "## Candidate screening (new free models; no auto-benchmark in v1)", ""]
+    screening = screen_candidates(
+        diff, tracked_models=tracked_models, profile=resolved_profile
+    )
+    lines += ["", "## Candidate screening (new free models; no auto-benchmark in v1/v2)", ""]
     lines.append(
-        "Criteria (all must pass): verified-free (proven $0), "
-        f"context_length>={CANDIDATE_MIN_CONTEXT_LENGTH}, not already tracked. "
-        "Screening is list-only: no benchmarking, inference calls, or spend."
+        "Criteria (all must pass), task_profile="
+        f"{resolved_profile.key}: verified-free (proven $0), "
+        + ", ".join(resolved_profile.criteria())
+        + ". Screening is list-only: no benchmarking, inference calls, or spend."
     )
     lines.append("")
     if screening:
@@ -1300,6 +1436,7 @@ def run_lifecycle(
     report_path: str | Path | None = None,
     summary_path: str | Path | None = DEFAULT_SUMMARY_PATH,
     tracked_models: Sequence[str] = DEFAULT_TRACKED_FREE_MODELS,
+    task_profile: TaskCategory | TaskCapabilityProfile | str | None = None,
     provider: str = "openrouter",
     verified_source: VerifiedSource = VerifiedSource.LIVE,
     privacy_class: PrivacyClass = PrivacyClass.UNKNOWN,
@@ -1353,6 +1490,7 @@ def run_lifecycle(
         overlay=overlay,
         scorecard=scorecard,
         tracked_models=tracked_models,
+        task_profile=task_profile,
         generated_at=taken_iso,
     )
     paths: dict[str, Path] = {"snapshot": write_snapshot(snapshot, snapshot_dir)}
@@ -1374,15 +1512,581 @@ def run_lifecycle(
         scorecard=scorecard,
         report_markdown=report,
         paths=paths,
-        candidates=screen_candidates(diff, tracked_models=tracked_models),
+        candidates=screen_candidates(
+            diff, tracked_models=tracked_models, profile=task_profile
+        ),
     )
 
+
+# ---------------------------------------------------------------------------
+# Bounded qualification runner (v2): $0-verified, no auto-promotion
+# ---------------------------------------------------------------------------
+
+QUALIFICATION_REPORT_SCHEMA = "advisorai.model-lifecycle.qualification-report.v1"
+QUALIFICATION_FIXTURE_SET_VERSION = "qual-fixtures.v1"
+DEFAULT_QUALIFICATION_BUDGET = 6
+QUALIFICATION_HARD_CAP = 12
+
+#: Transport for qualification: a ``GatewayRequest`` in, a response out.
+#: Accepts real ``GatewayResponse`` objects, plain mappings with
+#: ``content``/``billed_cost_usd``/``latency_ms`` (fake transports in
+#: tests), or objects exposing those attributes.  Live callers pass a
+#: verified-free gateway ``complete`` method; this module does no I/O.
+QualificationTransport = Callable[[object], object]
+
+
+@dataclass(frozen=True, slots=True)
+class QualificationFixture:
+    """One versioned task fixture with deterministic checks."""
+
+    fixture_id: str
+    task_profile: str
+    prompt: str
+    required_substrings: tuple[str, ...] = ()
+    expected_json_keys: tuple[str, ...] = ()
+    max_latency_ms: int | None = None
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "fixture_id": self.fixture_id,
+            "task_profile": self.task_profile,
+            "prompt": self.prompt,
+            "required_substrings": list(self.required_substrings),
+            "expected_json_keys": list(self.expected_json_keys),
+            "max_latency_ms": self.max_latency_ms,
+        }
+
+    @classmethod
+    def from_dict(cls, data: Mapping[str, Any]) -> QualificationFixture:
+        profile = resolve_task_profile(
+            str(data.get("task_profile") or data.get("category") or "long-context")
+        )
+        def _strs(key: str) -> tuple[str, ...]:
+            raw = data.get(key) or ()
+            return tuple(str(v) for v in raw) if isinstance(raw, (list, tuple)) else ()
+        latency = data.get("max_latency_ms")
+        return cls(
+            fixture_id=str(data.get("fixture_id") or data.get("id") or ""),
+            task_profile=profile.key,
+            prompt=str(data.get("prompt") or ""),
+            required_substrings=_strs("required_substrings"),
+            expected_json_keys=_strs("expected_json_keys"),
+            max_latency_ms=int(latency) if isinstance(latency, (int, float)) and not isinstance(latency, bool) else None,
+        )
+
+
+def _fx(fixture_id: str, profile: str, prompt: str, *required: str, json_keys: tuple[str, ...] = ()) -> QualificationFixture:
+    return QualificationFixture(
+        fixture_id=fixture_id,
+        task_profile=profile,
+        prompt=prompt,
+        required_substrings=required,
+        expected_json_keys=json_keys,
+        max_latency_ms=60_000,
+    )
+
+
+#: Versioned default fixtures (deterministic checks only).  A custom
+#: versioned set may be supplied via :func:`load_qualification_fixtures`.
+DEFAULT_QUALIFICATION_FIXTURES: tuple[QualificationFixture, ...] = (
+    _fx("extraction-sentiment", "extraction", "Classify the sentiment. Reply with the single token SENTIMENT-POSITIVE if positive. Text: great result", "SENTIMENT-POSITIVE"),
+    _fx("extraction-city", "extraction", "Name the city. Reply with the single token CITY-PARIS if the text is about Paris. Text: Paris in spring", "CITY-PARIS"),
+    _fx("extraction-json", "extraction", 'Reply with a JSON object with keys "label" and "confidence" classifying: good news', '"label"', json_keys=("label", "confidence")),
+    _fx("extraction-intent", "extraction", "Classify intent. Reply with the single token INTENT-REFUND for a refund request. Text: I want my money back", "INTENT-REFUND"),
+    _fx("short-reasoning-arithmetic", "short-reasoning", "What is 17 + 25? Reply with the single token ANSWER-42", "ANSWER-42"),
+    _fx("short-reasoning-sequence", "short-reasoning", "Next number in 2, 4, 6? Reply with the single token ANSWER-8", "ANSWER-8"),
+    _fx("short-reasoning-logic", "short-reasoning", "All roses are flowers; this is a rose. Reply with the token LOGIC-ALL-PRESENT", "LOGIC-ALL-PRESENT"),
+    _fx("short-reasoning-compare", "short-reasoning", "Which is larger, red=3 or blue=5? Reply with the token LARGER-BLUE", "LARGER-BLUE"),
+    _fx("coding-add", "coding", "Write a Python function add(a, b). Include the line 'def add(a, b):'", "def add(a, b):"),
+    _fx("coding-sum", "coding", "Write Python code summing a list variable named total. Include 'return total'", "return total"),
+    _fx("coding-test", "coding", "Write a Python assert testing add(2, 3) == 5. Include exactly 'assert add(2, 3) == 5'", "assert add(2, 3) == 5"),
+    _fx("coding-loop", "coding", "Write a Python for loop over items. Include 'for item in items:'", "for item in items:"),
+    _fx("long-context-needle", "long-context", "In the long document the needle token is NEEDLE-LONG-7. Reply with that token.", "NEEDLE-LONG-7"),
+    _fx("long-summary", "long-context", "Summarize the long document in one line containing SUMMARY-DOC-1.", "SUMMARY-DOC-1"),
+    _fx("long-qa", "long-context", "Answer from the long document with the token ANSWER-LONG-2.", "ANSWER-LONG-2"),
+    _fx("long-cite", "long-context", "Cite the passage with the token CITE-PAGE-9.", "CITE-PAGE-9"),
+    _fx("typed-decision-json", "typed-decision", 'Reply with a JSON object with keys "decision" and "reason" for approving a small docs change.', '"decision"', json_keys=("decision", "reason")),
+    _fx("typed-risk-json", "typed-decision", 'Reply with a JSON object with keys "risk" and "action" assessing a typo fix.', '"risk"', json_keys=("risk", "action")),
+    _fx("typed-verdict-json", "typed-decision", 'Reply with a JSON object with keys "verdict" and "confidence" judging a claim true.', '"verdict"', json_keys=("verdict", "confidence")),
+    _fx("typed-priority-json", "typed-decision", 'Reply with a JSON object with keys "priority" and "owner" triaging a minor bug.', '"priority"', json_keys=("priority", "owner")),
+)
+
+
+def load_qualification_fixture_set(path: str | Path) -> tuple[str, tuple[QualificationFixture, ...]]:
+    """Load a versioned fixture-set JSON: ``{version, fixtures: [...]}``."""
+
+    payload = json.loads(Path(path).read_text(encoding="utf-8"))
+    if not isinstance(payload, Mapping):
+        raise ValueError("qualification fixture set must be a JSON object with version+fixtures")
+    version = str(payload.get("version") or payload.get("fixture_set_version") or "")
+    if not version.strip():
+        raise ValueError("qualification fixture set requires a non-empty version")
+    raw = payload.get("fixtures")
+    if not isinstance(raw, list) or not raw:
+        raise ValueError("qualification fixture set requires a non-empty fixtures list")
+    fixtures = tuple(QualificationFixture.from_dict(f) for f in raw if isinstance(f, Mapping))
+    if not fixtures or any(not f.fixture_id or not f.prompt for f in fixtures):
+        raise ValueError("every qualification fixture needs fixture_id and prompt")
+    return version, fixtures
+
+
+def load_qualification_fixtures(path: str | Path) -> tuple[QualificationFixture, ...]:
+    """Load versioned fixtures (version validated; see fixture-set loader)."""
+
+    return load_qualification_fixture_set(path)[1]
+
+
+@dataclass(frozen=True, slots=True)
+class QualificationCallResult:
+    """Deterministic result of one qualification call."""
+
+    fixture_id: str
+    model_id: str
+    content: str = ""
+    passed: bool = False
+    checks: tuple[tuple[str, bool], ...] = ()
+    latency_ms: int | None = None
+    cost_usd: float | None = None
+    error: str | None = None
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "fixture_id": self.fixture_id,
+            "model_id": self.model_id,
+            "content": self.content,
+            "passed": self.passed,
+            "checks": {k: v for k, v in self.checks},
+            "latency_ms": self.latency_ms,
+            "cost_usd": self.cost_usd,
+            "error": self.error,
+        }
+
+
+@dataclass(frozen=True, slots=True)
+class QualificationReport:
+    """Candidate report + proposal; never an applied promotion."""
+
+    candidate_model_id: str
+    task_profile: str
+    incumbent_model_id: str | None = None
+    mode: str = "qualification"
+    fixture_set_version: str = QUALIFICATION_FIXTURE_SET_VERSION
+    budget: int = DEFAULT_QUALIFICATION_BUDGET
+    calls_made: int = 0
+    aborted: bool = False
+    abort_reason: str | None = None
+    proposal: str = "more-data"
+    status: str = "completed"
+    call_results: tuple[QualificationCallResult, ...] = ()
+    shadow_records: tuple[dict[str, Any], ...] = ()
+    incumbent_baseline: dict[str, Any] | None = None
+    candidate_summary: dict[str, Any] | None = None
+    generated_at: str = ""
+    paths: tuple[tuple[str, str], ...] = ()
+
+    @property
+    def auto_promotion(self) -> bool:
+        return False
+
+    @property
+    def served_candidate_output(self) -> bool:
+        return False
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "schema": QUALIFICATION_REPORT_SCHEMA,
+            "candidate_model_id": self.candidate_model_id,
+            "incumbent_model_id": self.incumbent_model_id,
+            "task_profile": self.task_profile,
+            "mode": self.mode,
+            "fixture_set_version": self.fixture_set_version,
+            "budget": self.budget,
+            "calls_made": self.calls_made,
+            "aborted": self.aborted,
+            "abort_reason": self.abort_reason,
+            "proposal": self.proposal,
+            "status": self.status,
+            "auto_promotion": self.auto_promotion,
+            "served_candidate_output": self.served_candidate_output,
+            "candidate_summary": self.candidate_summary,
+            "incumbent_baseline": self.incumbent_baseline,
+            "call_results": [c.to_dict() for c in self.call_results],
+            "shadow_records": list(self.shadow_records),
+            "generated_at": self.generated_at,
+            "paths": {k: v for k, v in self.paths},
+        }
+
+
+def _response_fields(response: object) -> tuple[str, float | None, int | None]:
+    """Extract (content, cost_usd, latency_ms) from any transport response."""
+
+    def _get(obj: object, key: str) -> object:
+        if isinstance(obj, Mapping):
+            return obj.get(key)
+        return getattr(obj, key, None)
+    content_obj = _get(response, "content")
+    if content_obj is None:
+        content_obj = _get(response, "text")
+    if not content_obj:
+        typed = _get(response, "typed_payload")
+        if typed is not None:
+            content_obj = json.dumps(typed, sort_keys=True)
+    content = str(content_obj or "")
+    cost: float | None = None
+    for key in ("billed_cost_usd", "estimated_cost_usd", "cost_usd", "cost_per_call_usd"):
+        value = _pricing_number(_get(response, key))
+        if value is not None:
+            cost = value
+            break
+    latency_raw = _get(response, "latency_ms")
+    latency = int(latency_raw) if isinstance(latency_raw, (int, float)) and not isinstance(latency_raw, bool) else None
+    return content, cost, latency
+
+
+def _check_fixture(fixture: QualificationFixture, content: str, latency_ms: int | None) -> tuple[tuple[str, bool], ...]:
+    checks: list[tuple[str, bool]] = []
+    for needle in fixture.required_substrings:
+        checks.append((f"contains:{needle}", needle in content))
+    if fixture.expected_json_keys:
+        ok = False
+        try:
+            parsed = json.loads(content)
+            ok = isinstance(parsed, Mapping) and all(k in parsed for k in fixture.expected_json_keys)
+        except (ValueError, TypeError):
+            ok = False
+        checks.append(("schema_json_keys", ok))
+    if fixture.max_latency_ms is not None:
+        checks.append(("latency_within_budget", latency_ms is not None and latency_ms <= fixture.max_latency_ms))
+    return tuple(checks)
+
+
+def _build_qualification_request(model_id: str, fixture: QualificationFixture, profile: TaskCapabilityProfile) -> object:
+    from advisorai.ports import GatewayInvocationMode, GatewayMessage, GatewayRequest, GatewayRoute
+
+    structured = profile.requires_structured_outputs or bool(fixture.expected_json_keys)
+    route = GatewayRoute(
+        provider=model_id,
+        model=model_id,
+        gateway="openrouter",
+        schema_mode="typed_json" if structured else "text",
+    )
+    return GatewayRequest(
+        route=route,
+        messages=(GatewayMessage(role="user", content=fixture.prompt),),
+        prompt_version=f"qualification-{QUALIFICATION_FIXTURE_SET_VERSION}",
+        invocation_mode=GatewayInvocationMode.STRUCTURED_OUTPUT if structured else GatewayInvocationMode.TEXT,
+        task_kind=f"model-qualification-{profile.key}",
+    )
+
+
+def _baseline_summary(baseline: object, incumbent_model_id: str | None) -> dict[str, Any] | None:
+    if baseline is None:
+        return None
+    if isinstance(baseline, Scorecard):
+        scorecard = baseline
+    elif isinstance(baseline, (str, Path)):
+        scorecard = load_scorecard_input(baseline)
+    else:
+        scorecard = build_scorecard(baseline)
+    rows = scorecard.for_model(incumbent_model_id) if incumbent_model_id else scorecard.rows
+    if not rows:
+        rows = scorecard.rows
+    attempts = sum(r.attempts for r in rows)
+    successes = sum(r.successes for r in rows)
+    latencies = [r.mean_latency_ms for r in rows if r.mean_latency_ms is not None]
+    return {
+        "model_id": incumbent_model_id,
+        "attempts": attempts,
+        "successes": successes,
+        "success_rate": (successes / attempts) if attempts else None,
+        "mean_latency_ms": (sum(latencies) / len(latencies)) if latencies else None,
+        "rows": [r.to_dict() for r in rows],
+    }
+
+
+def _proposal_for(*, aborted: bool, attempts: int, pass_rate: float | None, baseline_rate: float | None) -> str:
+    if aborted:
+        return "reject"
+    if attempts < 3 or pass_rate is None:
+        return "more-data"
+    if pass_rate < 0.5:
+        return "reject"
+    if baseline_rate is not None and pass_rate < baseline_rate - 0.25:
+        return "reject"
+    if pass_rate >= 0.75 and (baseline_rate is None or pass_rate >= baseline_rate - 0.05):
+        return "promote"
+    return "more-data"
+
+
+def rollback_diff_text(candidate_model_id: str, incumbent_model_id: str | None, task_profile: str) -> str:
+    """Promote + rollback config diffs as text (applied by nobody automatically)."""
+
+    if incumbent_model_id:
+        return (
+            "```diff\n"
+            f"# promote (reviewed config change only; task_profile={task_profile})\n"
+            f"- incumbent_model: {incumbent_model_id}\n"
+            f"+ candidate_model: {candidate_model_id}\n"
+            "# rollback (revert the promote change above)\n"
+            f"- candidate_model: {candidate_model_id}\n"
+            f"+ incumbent_model: {incumbent_model_id}\n"
+            "```"
+        )
+    return (
+        "```diff\n"
+        f"# promote (reviewed config change only; task_profile={task_profile})\n"
+        f"+ candidate_model: {candidate_model_id}\n"
+        "# rollback (remove the candidate assignment)\n"
+        f"- candidate_model: {candidate_model_id}\n"
+        "```"
+    )
+
+
+def render_qualification_proposal(report: QualificationReport) -> str:
+    """Proposal doc: scorecard vs incumbent, recommendation, rollback diff."""
+
+    summary = report.candidate_summary or {}
+    baseline = report.incumbent_baseline or {}
+    lines = [
+        f"# Qualification proposal — `{report.candidate_model_id}` ({report.task_profile})",
+        "",
+        f"- Mode: `{report.mode}` (shadow = evidence only; candidate output never served)",
+        f"- Fixture set: `{report.fixture_set_version}`; budget: {report.budget} call(s), made: {report.calls_made}",
+        f"- Status: `{report.status}`" + (f" (abort: {report.abort_reason})" if report.abort_reason else ""),
+        "- $0-verified: every completed call reported cost USD 0 (priced/unverified aborts)",
+        f"- Proposal: **{report.proposal}** — NOT applied. No auto role reassignment;",
+        "  promotion requires a reviewed config change by the owner.",
+        f"- Auto-promotion: `{report.auto_promotion}`; candidate output served: `{report.served_candidate_output}`",
+        "",
+        "## Scorecard vs incumbent baseline",
+        "",
+        "| Model | Attempts | Passed | Pass rate | Mean latency ms |",
+        "|---|---|---|---|---|",
+        f"| `{report.candidate_model_id}` (candidate) | {summary.get('attempts', 0)} | {summary.get('successes', 0)} | {summary.get('success_rate')} | {summary.get('mean_latency_ms')} |",
+        f"| `{report.incumbent_model_id}` (incumbent baseline) | {baseline.get('attempts', '—')} | {baseline.get('successes', '—')} | {baseline.get('success_rate')} | {baseline.get('mean_latency_ms')} |",
+        "",
+        "Incumbent baseline source: " + ("none supplied" if not baseline else "supplied scorecard file/object"),
+        "",
+        "## Promote / rollback config diff (reviewed change only)",
+        "",
+        rollback_diff_text(report.candidate_model_id, report.incumbent_model_id, report.task_profile),
+        "",
+        "## Call results",
+        "",
+    ]
+    for call in report.call_results:
+        lines.append(
+            f"- `{call.fixture_id}` passed={call.passed} latency_ms={call.latency_ms} "
+            f"cost_usd={call.cost_usd}" + (f" error={call.error}" if call.error else "")
+        )
+    if not report.call_results:
+        lines.append("- none")
+    if report.shadow_records:
+        lines += ["", "## Shadow records (evidence only; not served)", ""]
+        for record in report.shadow_records:
+            lines.append(
+                f"- `{record.get('fixture_id')}` incumbent_passed={record.get('incumbent_passed')} "
+                f"candidate_passed={record.get('candidate_passed')}"
+            )
+    lines.append("")
+    return "\n".join(lines)
+
+
+def write_qualification_report(report: QualificationReport, path: str | Path) -> Path:
+    return _atomic_write(Path(path), json.dumps(report.to_dict(), sort_keys=True, indent=2) + "\n")
+
+
+def write_qualification_proposal(report: QualificationReport, path: str | Path) -> Path:
+    return _atomic_write(Path(path), render_qualification_proposal(report))
+
+
+def qualify_candidate(
+    *,
+    candidate_model_id: str,
+    transport: QualificationTransport,
+    profile: TaskCategory | TaskCapabilityProfile | str | None = None,
+    incumbent_model_id: str | None = None,
+    incumbent_transport: QualificationTransport | None = None,
+    incumbent_baseline: object = None,
+    fixtures: Sequence[QualificationFixture] | None = None,
+    fixture_set_version: str = QUALIFICATION_FIXTURE_SET_VERSION,
+    budget: int = DEFAULT_QUALIFICATION_BUDGET,
+    shadow: bool = False,
+    candidate_entry: ModelCatalogueEntry | None = None,
+    output_dir: str | Path | None = None,
+    report_path: str | Path | None = None,
+    proposal_path: str | Path | None = None,
+    now: datetime | str | None = None,
+) -> QualificationReport:
+    """Run at most ``budget`` $0-verified calls (hard cap 12) on fixtures.
+
+    A priced (cost > 0) or cost-unverified response aborts the run
+    immediately — no further calls are made.  Deterministic checks per
+    call: required substrings, JSON schema keys when the fixture/ profile
+    requires them, and latency budget.  ``shadow=True`` additionally
+    calls ``incumbent_transport`` per fixture and records pairs as
+    evidence only.  This function makes no role/config change and
+    serves no candidate output: ``proposal`` is promote/reject/more-data
+    for owner review, with the rollback diff in the proposal doc.
+    """
+
+    if not str(candidate_model_id).strip():
+        raise ValueError("candidate_model_id is required")
+    if not isinstance(budget, int) or isinstance(budget, bool) or budget < 1:
+        raise ValueError("budget must be a positive integer")
+    if budget > QUALIFICATION_HARD_CAP:
+        raise ValueError(f"budget {budget} exceeds hard cap {QUALIFICATION_HARD_CAP}")
+    if shadow and (incumbent_transport is None or not incumbent_model_id):
+        raise ValueError("shadow mode requires incumbent_model_id and incumbent_transport")
+    resolved = resolve_task_profile(profile)
+    pool = tuple(fixtures) if fixtures is not None else DEFAULT_QUALIFICATION_FIXTURES
+    selected = [f for f in pool if f.task_profile == resolved.key]
+    if not selected:
+        raise ValueError(f"no qualification fixtures for task profile {resolved.key!r}")
+    generated_at = _iso(now if now is not None else datetime.now(UTC))
+    baseline = _baseline_summary(incumbent_baseline, incumbent_model_id)
+    results: list[QualificationCallResult] = []
+    shadow_records: list[dict[str, Any]] = []
+    aborted = False
+    abort_reason: str | None = None
+    if candidate_entry is not None and not candidate_entry.is_verified_free:
+        aborted, abort_reason = True, "candidate_not_verified_free"
+    calls_made = 0
+    for index in range(budget):
+        if aborted:
+            break
+        fixture = selected[index % len(selected)]
+        incumbent_result: QualificationCallResult | None = None
+        if shadow:
+            assert incumbent_transport is not None and incumbent_model_id
+            calls_made += 1
+            incumbent_result, priced_reason = _run_one(
+                fixture, incumbent_model_id, incumbent_transport, resolved
+            )
+            if priced_reason:
+                aborted, abort_reason = True, priced_reason
+                break
+        calls_made += 1
+        candidate_result, priced_reason = _run_one(fixture, candidate_model_id, transport, resolved)
+        results.append(candidate_result)
+        if shadow and incumbent_result is not None:
+            shadow_records.append(
+                {
+                    "fixture_id": fixture.fixture_id,
+                    "candidate_model_id": candidate_model_id,
+                    "incumbent_model_id": incumbent_model_id,
+                    "candidate_content": candidate_result.content,
+                    "incumbent_content": incumbent_result.content,
+                    "candidate_passed": candidate_result.passed,
+                    "incumbent_passed": incumbent_result.passed,
+                    "served_candidate_output": False,
+                }
+            )
+        if priced_reason:
+            aborted, abort_reason = True, priced_reason
+            break
+    attempts = len(results)
+    successes = sum(1 for r in results if r.passed)
+    latencies = [float(r.latency_ms) for r in results if r.latency_ms is not None]
+    summary = {
+        "attempts": attempts,
+        "successes": successes,
+        "success_rate": (successes / attempts) if attempts else None,
+        "mean_latency_ms": (sum(latencies) / len(latencies)) if latencies else None,
+        "total_cost_usd": sum(float(r.cost_usd) for r in results if r.cost_usd is not None),
+    }
+    baseline_rate = baseline.get("success_rate") if baseline else None
+    proposal = _proposal_for(
+        aborted=aborted,
+        attempts=attempts,
+        pass_rate=summary["success_rate"],
+        baseline_rate=float(baseline_rate) if isinstance(baseline_rate, (int, float)) else None,
+    )
+    report = QualificationReport(
+        candidate_model_id=candidate_model_id,
+        incumbent_model_id=incumbent_model_id,
+        task_profile=resolved.key,
+        mode="shadow" if shadow else "qualification",
+        fixture_set_version=fixture_set_version,
+        budget=budget,
+        calls_made=calls_made,
+        aborted=aborted,
+        abort_reason=abort_reason,
+        proposal=proposal,
+        status="aborted" if aborted else "completed",
+        call_results=tuple(results),
+        shadow_records=tuple(shadow_records),
+        incumbent_baseline=baseline,
+        candidate_summary=summary,
+        generated_at=generated_at,
+    )
+    paths: dict[str, str] = {}
+    if output_dir is not None or report_path is not None or proposal_path is not None:
+        base = Path(output_dir) if output_dir is not None else Path(".")
+        rp = Path(report_path) if report_path is not None else base / "qualification-report.json"
+        pp = Path(proposal_path) if proposal_path is not None else base / "qualification-proposal.md"
+        paths["report"] = str(write_qualification_report(report, rp))
+        paths["proposal"] = str(write_qualification_proposal(report, pp))
+        report = replace(report, paths=tuple(sorted(paths.items())))
+    return report
+
+
+def _run_one(
+    fixture: QualificationFixture,
+    model_id: str,
+    transport: QualificationTransport,
+    profile: TaskCapabilityProfile,
+) -> tuple[QualificationCallResult, str | None]:
+    """One call; returns (result, abort_reason) — priced/unverified aborts."""
+
+    try:
+        response = transport(_build_qualification_request(model_id, fixture, profile))
+    except Exception as exc:  # transport failure: recorded, not priced
+        return (
+            QualificationCallResult(
+                fixture_id=fixture.fixture_id, model_id=model_id,
+                passed=False, checks=(("transport_ok", False),), error=type(exc).__name__,
+            ),
+            None,
+        )
+    content, cost, latency = _response_fields(response)
+    if cost is None:
+        checks = _check_fixture(fixture, content, latency) + (("zero_cost_verified", False),)
+        return (
+            QualificationCallResult(fixture_id=fixture.fixture_id, model_id=model_id, content=content, passed=False, checks=checks, latency_ms=latency, cost_usd=None, error="cost_unverified"),
+            "cost_unverified",
+        )
+    if cost > 0:
+        checks = _check_fixture(fixture, content, latency) + (("zero_cost_verified", False),)
+        return (
+            QualificationCallResult(fixture_id=fixture.fixture_id, model_id=model_id, content=content, passed=False, checks=checks, latency_ms=latency, cost_usd=cost, error="priced_response"),
+            "priced_response_abort",
+        )
+    checks = _check_fixture(fixture, content, latency) + (("zero_cost_verified", True),)
+    return (
+        QualificationCallResult(fixture_id=fixture.fixture_id, model_id=model_id, content=content, passed=all(ok for _, ok in checks), checks=checks, latency_ms=latency, cost_usd=cost),
+        None,
+    )
 
 __all__ = [
     "CatalogueDiff",
     "CatalogueSnapshot",
     "CANDIDATE_MIN_CONTEXT_LENGTH",
     "CANDIDATE_SCREENING_CRITERIA",
+    "DEFAULT_TASK_PROFILE",
+    "DEFAULT_QUALIFICATION_BUDGET",
+    "DEFAULT_QUALIFICATION_FIXTURES",
+    "QUALIFICATION_FIXTURE_SET_VERSION",
+    "QUALIFICATION_HARD_CAP",
+    "QUALIFICATION_REPORT_SCHEMA",
+    "TASK_PROFILES",
+    "TaskCapabilityProfile",
+    "TaskCategory",
+    "TaskProfile",
+    "QualificationCallResult",
+    "QualificationFixture",
+    "QualificationReport",
+    "QualificationTransport",
     "CandidateScreening",
     "CatalogueTransport",
     "CapabilityChange",
@@ -1406,9 +2110,16 @@ __all__ = [
     "ScorecardRow",
     "VerifiedSource",
     "apply_quarantine_overlay",
-    "build_catalogue_summary",
-    "build_quarantine_overlay",
     "build_scorecard",
+    "load_qualification_fixture_set",
+    "load_qualification_fixtures",
+    "qualify_candidate",
+    "render_qualification_proposal",
+    "resolve_task_profile",
+    "rollback_diff_text",
+    "write_qualification_proposal",
+    "write_qualification_report",
+    "build_quarantine_overlay",
     "diff_entries",
     "diff_snapshots",
     "fetch_openrouter_catalogue",
