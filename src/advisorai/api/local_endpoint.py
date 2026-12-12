@@ -14,8 +14,13 @@ provider, tier, or privacy class: logical aliases are resolved server-side,
 request fields that try to elevate tier/privacy are rejected with ``403``
 when they exceed the token allowance or the alias profile cap (and are
 otherwise ignored), and paid aliases are absent unless the owner sets
-``budget_approved=True``.  Streaming is rejected with a typed error rather
-than silently degraded.  Every completed or failed call is recorded through
+``budget_approved=True``.  ``stream=true`` is served as buffered SSE when the
+alias profile admits it (``allows_streaming``): the request runs the identical
+non-streaming dispatch -- every auth, elevation, tool, budget and recording
+gate unchanged -- and the finished completion is then rendered as
+OpenAI-compatible chunks, so time-to-first-token equals full generation time
+(delegates expose ``complete()`` only; there is no token-streaming surface to
+pass through).  Every completed or failed call is recorded through
 the existing :class:`GatewayRecorder` path when one is configured, so actual
 model/cost provenance lands in the same ``GatewayCallRecord`` ledger.
 """
@@ -26,6 +31,7 @@ import hashlib
 import hmac
 import ipaddress
 import json
+import re
 import secrets
 import threading
 import time
@@ -315,6 +321,9 @@ class AliasProfile:
     tier_max: TierLevel
     privacy: Literal["public", "restricted"] = "public"
     allows_tools: bool = False
+    # Buffered-SSE streaming (see module docstring); False keeps the typed
+    # stream_not_supported rejection for this alias and never dispatches.
+    allows_streaming: bool = True
     output_mode: Literal["text", "structured"] = "structured"
     delegate: ModelGatewayPort | None = None
     route: GatewayRoute | None = None
@@ -352,6 +361,7 @@ class AliasProfile:
             "tier_max": self.tier_max.value,
             "privacy": self.privacy,
             "allows_tools": self.allows_tools,
+            "allows_streaming": self.allows_streaming,
             "output_mode": self.output_mode,
             "paid": self.effective_paid,
             "pinned_model": self.pinned_model,
@@ -814,7 +824,7 @@ def create_local_endpoint_app(
     try:
         from fastapi import FastAPI, Request, status
         from fastapi.exceptions import RequestValidationError
-        from fastapi.responses import JSONResponse
+        from fastapi.responses import JSONResponse, StreamingResponse
     except ImportError as exc:  # pragma: no cover - depends on installation extra
         raise RuntimeError(
             "fastapi is required for the local endpoint; install the dashboard extra"
@@ -879,6 +889,27 @@ def create_local_endpoint_app(
     def authenticate(request: Request) -> AgentToken:
         return state.authenticate(request.headers.get("authorization"))
 
+    def _respond(payload: _ChatCompletionIn, completion: Mapping[str, object]) -> Any:
+        """Return JSON, or pre-rendered buffered SSE for ``stream=true``.
+
+        ``completion`` is already finished (dispatch, budget spend and
+        recording all happened exactly once on the non-streaming path), so
+        rendering the events here cannot fail mid-stream.
+        """
+
+        if not payload.stream:
+            return completion
+        stream_options = (payload.model_extra or {}).get("stream_options")
+        include_usage = isinstance(stream_options, Mapping) and bool(
+            stream_options.get("include_usage")
+        )
+        events = _chat_completion_sse_events(completion, include_usage=include_usage)
+        return StreamingResponse(
+            iter(events),
+            media_type="text/event-stream",
+            headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"},
+        )
+
     authenticate.__annotations__["request"] = Request
 
     @app.get("/v1/models")
@@ -899,14 +930,8 @@ def create_local_endpoint_app(
     list_models.__annotations__["request"] = Request
 
     @app.post("/v1/chat/completions")
-    async def chat_completions(payload: _ChatCompletionIn, request: Request) -> dict[str, object]:
+    async def chat_completions(payload: _ChatCompletionIn, request: Request) -> Any:
         token = authenticate(request)
-        if payload.stream:
-            raise LocalEndpointError(
-                400,
-                code="stream_not_supported",
-                message="stream=true is not supported by local endpoint v1; retry with stream=false",
-            )
         if payload.n is not None and payload.n != 1:
             raise LocalEndpointError(
                 400, code="n_not_supported", message="n>1 is not supported by local endpoint v1"
@@ -915,6 +940,15 @@ def create_local_endpoint_app(
         profile = state.visible_profile(token, payload.model)
         state.check_token_allowance(token, profile)
         state.check_caller_elevation(token, profile, extra)
+        if payload.stream and not profile.allows_streaming:
+            raise LocalEndpointError(
+                400,
+                code="stream_not_supported",
+                message=(
+                    f"alias {profile.alias!r} does not admit streaming; "
+                    "retry with stream=false"
+                ),
+            )
 
         if profile.alias == ADVISOR_EMBEDDINGS:
             raise LocalEndpointError(
@@ -960,7 +994,8 @@ def create_local_endpoint_app(
         )
 
         if profile.alias == ADVISOR_DECISION:
-            return _complete_decision(state, token, profile, messages, extra, payload)
+            completion = _complete_decision(state, token, profile, messages, extra, payload)
+            return _respond(payload, completion)
 
         delegate = profile.delegate
         if delegate is None:
@@ -1019,7 +1054,7 @@ def create_local_endpoint_app(
             succeeded=True,
             started_ns=started,
         )
-        return _chat_response(profile, gateway_request, validated)
+        return _respond(payload, _chat_response(profile, gateway_request, validated))
 
     chat_completions.__annotations__["payload"] = _ChatCompletionIn
     chat_completions.__annotations__["request"] = Request
@@ -1167,6 +1202,87 @@ def _chat_response(
             "estimated_cost_usd": response.estimated_cost_usd,
         },
     }
+
+
+def _content_pieces(content: str) -> list[str]:
+    """Split finished content into word-sized pieces, losing no character."""
+
+    return re.findall(r"\S+\s*|\s+", content)
+
+
+def _chat_completion_sse_events(
+    completion: Mapping[str, object], *, include_usage: bool = False
+) -> list[str]:
+    """Render a *finished* completion as OpenAI-compatible SSE events.
+
+    Buffered streaming only: delegates on ``ModelGatewayPort`` expose
+    ``complete()`` and no token-streaming surface (``PolicyGateway``,
+    ``TierRouter`` and the free-first chain are all complete-only), so the
+    caller first runs the normal dispatch and only then is this called.
+    Time-to-first-token therefore equals full generation time.  The events
+    are pre-rendered before any response is returned, so no error can occur
+    mid-stream: every failure raised during dispatch stays a typed JSON
+    error rendered before the first chunk.
+    """
+
+    choices = completion.get("choices")
+    first: Mapping[str, object] = (
+        choices[0] if isinstance(choices, Sequence) and choices else {}
+    )
+    message = first.get("message")
+    message_map: Mapping[str, object] = message if isinstance(message, Mapping) else {}
+    base: dict[str, object] = {
+        "id": completion.get("id"),
+        "object": "chat.completion.chunk",
+        "created": completion.get("created"),
+        "model": completion.get("model"),
+    }
+
+    def chunk(
+        delta: Mapping[str, object], finish_reason: str | None = None
+    ) -> dict[str, object]:
+        return {
+            **base,
+            "choices": [{"index": 0, "delta": dict(delta), "finish_reason": finish_reason}],
+        }
+
+    chunks: list[dict[str, object]] = [chunk({"role": "assistant", "content": ""})]
+    content = message_map.get("content")
+    if isinstance(content, str) and content:
+        chunks.extend(chunk({"content": piece}) for piece in _content_pieces(content))
+    tool_calls = message_map.get("tool_calls")
+    if isinstance(tool_calls, Sequence) and tool_calls:
+        rendered: list[dict[str, object]] = []
+        for index, call in enumerate(tool_calls):
+            if not isinstance(call, Mapping):
+                continue
+            function = call.get("function")
+            function_map: Mapping[str, object] = (
+                function if isinstance(function, Mapping) else {}
+            )
+            rendered.append(
+                {
+                    "index": index,
+                    "id": call.get("id"),
+                    "type": call.get("type", "function"),
+                    "function": {
+                        "name": function_map.get("name", ""),
+                        "arguments": function_map.get("arguments", ""),
+                    },
+                }
+            )
+        if rendered:
+            chunks.append(chunk({"tool_calls": rendered}))
+    finish_reason = first.get("finish_reason")
+    chunks.append(
+        chunk({}, finish_reason=finish_reason if isinstance(finish_reason, str) else "stop")
+    )
+    usage = completion.get("usage")
+    if include_usage and isinstance(usage, Mapping):
+        chunks.append({**base, "choices": [], "usage": dict(usage)})
+    events = [f"data: {json.dumps(event, ensure_ascii=False)}\n\n" for event in chunks]
+    events.append("data: [DONE]\n\n")
+    return events
 
 
 def _complete_decision(
