@@ -288,3 +288,37 @@ this rejects the candidate at its registered definition, not the
 paper→code→experiment workflow. Reopen trigger: new preregistration
 on PIT constituents with forward (post-2025) evidence; do not tune on
 this viewed window.
+
+## NR-2026-12-11-12 — Autoresearch campaign 1: no keep; generator-side failures dominate (2026-12-11)
+
+Evidence: `../evidence/autoresearch-campaign1-2026-12-11.md` (+ same-name
+JSON). Preregistered before any trial (commit `21658a0`): families
+{vol-scaled momentum horizons, short-term reversal horizons,
+liquidity-conditioned momentum, low-vol}; budgets trials ≤12,
+upstream calls ≤40, wall ≤1800 s, $0. One bounded run through the #304
+loop with generation via the #303 isolated-netns relay pattern
+(declared deviation from the share-net demonstrator wiring): 9
+trials, 0 keeps, loop calls 37 / observed upstream 16, wall 1326 s,
+$0 on the `:free` upstream, promoted=false, registry factor/experiment
+0→9, promotion 0→0.
+
+Only vol-scaled momentum produced evaluated candidates (T2 IC
+0.01413 3/7 folds; T3 IC 0.01859, net +447.44%, 4/7 folds — best of
+campaign, still below incumbent+0.005 and the trial-adjusted 0.033
+floor; T7 degenerate, IC None). Incumbent `mom12_1` re-evaluated IC
+0.01785 / +417.42% / 5-of-7 (matches #276); **no replacement**. Six
+of nine trials died generation-side: 2× Hermes emitting
+`idx.__index__()` (AST dunder allowlist), 3× Hermes exiting 0 without
+writing the artifact, 1× host loopback-relay startup failure. The
+loop's conservative 5-call failure charge burned the call budget on
+failures (37 charged vs 16 observed). Reversal/low-vol/liquidity
+families are untested, not falsified (closes-only candidate
+interface also bars direct dollar-volume conditioning).
+
+Learning for any successor campaign (new preregistration required):
+show validator-forbidden constructs in the generation prompt, retry
+artifact-missing inside the trial's call cap, harden relay startup.
+This rejects nothing about the loop or the untested families; it
+rejects this campaign's candidates at their registered definitions
+on this viewed, survivorship-biased window. Reopen trigger: new
+preregistration addressing the generator-reliability items above.
