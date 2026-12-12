@@ -290,3 +290,22 @@ Go-subscription claim are blocked on owner actions recorded in the probe
 (§8). Implementation: NOT PRESENT for this provider. Admission: NOT
 APPLICABLE. Revisit only on the §8 evidence; historical decisions above
 are unchanged.
+
+## ATT12 wave addendum (2026-12-11)
+
+Dated addendum; supersedes conflicting earlier wording by scope below and
+preserves history. Labels: **implemented** = on `main`; **live-proven** =
+measured against a live upstream; **CONFIG-only** = declared, unverified
+live. No entry here grants admission, credentials, or spend.
+
+| Candidate / decision | Decision and boundary | Evidence state |
+|---|---|---|
+| TTM-R3 correction (cross-ref #320) | **CORRECTION to the #308/#315 record.** The #308 failure was PROVEN harness class error: `TinyTimeMixerForPrediction` was used for a `decompose=true` checkpoint — 0/468 tensors matched, randomly-initialised weights evaluated. Correct class `TinyTimeMixerForDecomposedPrediction` loads 468/468, finite 9/9, native h30 only, worse than TTM-R2-h30 in 3/3 windows. **Status unchanged: rejected-as-measured** — but the cause was the wrong-class load, not the model; the earlier "non-finite / ~10× naive model failure" rationale is superseded. | IMPLEMENTED evidence on main (#320, merged `59bd0da`): 3 windows × 3 seeds, h32/h64. Kronos-base > small relatively (bar met) but neither beats naive-flat reliably → no champion. Roster correction in `docs/runbooks/model-runtime-qualification.md`. |
+| Laya trial | **IDENTIFIED + sidecar trial; NOT adopted, NOT wired.** Upstream = Convai Innovations Laya (`convaiinnovations/laya-typed-decisions` @ `4d97aac`, Apache-2.0, #318 `a0e50a9`); `vegaml`→`transformers>=5.17` conflict forces sidecar isolation. Isolated loopback sidecar + `LayaSidecarAdapter` exist (#323 `f9642a1`), shadow-only, unwired into any default profile; `ReferenceDecisionAdapter` remains the qualified default. | LIVE-MEASURED trial (#323): 24-packet bench — schema-valid 14/18, label acc 7/18, gate-fail abstain 1.0. Verdict **more-data, leaning reject** (below FLAT baseline, long-biased, confidences uncalibrated). Retrial only with ±2e-4 probability-sum tolerance + larger packets, if pursued. |
+| Lifecycle schedules (§24.3) | **ACTIVE-SPEC, owner-armed via script — not a daemon.** `LifecycleSchedule` specs (daily catalogue, weekly discovery+report, monthly stub) + owner-run `scripts/serve_model_lifecycle.py` (`flow.serve`; nothing arms on import, no daemon in CI). Monthly stub emits docs/planned-benchmark triggers only. | IMPLEMENTED + first live weekly report run once (#319 `a620f22`): 437 entries, 14 verified-free, 0 added/removed, no flips, quarantine empty. Candidate screening list-only — no auto-benchmark, spend, or promotion. |
+| Canonical local endpoint streaming | **BUFFERED SSE implemented; true token-streaming NOT implemented.** Delegate completes first, then pre-rendered SSE (role → content chunks → single tool_calls chunk → finish → optional usage → `[DONE]`); first byte arrives after completion. All dispatch errors stay typed JSON before the first chunk, never SSE. `AliasProfile.allows_streaming=false` (surfaced in `/v1/models`) keeps typed 400 `stream_not_supported`, never dispatched. | IMPLEMENTED (#326 `ce38732`, 46 offline tests, fake delegates) + LIVE-PROVEN buffered path (#327 `d39b76f`: Hermes round 1 schema-valid, validator PASS, 2/4 calls, $0; call-2 provider-side HTTP 400 caveat, Meta via openrouter, attributed provider/model-side not endpoint). #322 E2E pieces (auth/cache/quota/fallback/paid-fail-closed/isolation) live-proven earlier. True-streaming delegate is a future task only if ever needed. |
+
+Cross-references: #318–#327 (see work-log ATT12 entry). Earlier rows for
+Laya (placeholder), lifecycle (planned/ADOPTED-DESIGN), and the endpoint
+(PLANNED) are superseded in the scopes above by this dated addendum;
+their history is preserved, not rewritten.
