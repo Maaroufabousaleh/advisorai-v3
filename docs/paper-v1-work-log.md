@@ -715,3 +715,51 @@ Credentials and raw private data never enter this log.
 - PAPER-V1 still 6/10 NOT READY. Remaining owner items: P06 arm, IBKR
   paper, I9 real-duration run, BEA rotation. Paid LLM route no longer
   blocks research (free tier proven); $8 balance untouched.
+
+## 2026-12-11 — Autoresearch loop/campaign1 + gateway wave (#304–#315 merged)
+
+- Merges (merge-commit SHAs): #304 autoresearch loop
+  `b696dba7a88a9cf828032c645f9bbf1a892ac974`; #305 Gemini/Gemma probe
+  `4ac5d95594ce57c0c26815c69cc37e3cc8aff0d0`; #306 L0-L6 tier router +
+  Gemini adapter `6c4df84d5955a103e820e95ea7078045efd0729c`; #307 prompt
+  cache `c50689ca10b728dce820e1c5cbbb06d3a2a470e4`; #308 GPU bench
+  `834b79921818ce242c8d1416011717ec25b5e21b`; #309 OpenCode probe
+  `ecdbe1e49e3714bc794e29a87a65702c110d5cec`; #310 arch-docs
+  `ce7cca712eab1360272f1e131eb98bf21c49994f`; #311 lifecycle v1
+  `42b7a1df9d85bc4991a800453d50bf90b9edc8ed`; #312 local endpoint
+  `c317c8ad56f42aa4fd451933e6af4034dd4297d0`; #313 decision bench
+  `fac09df0f656e50250e61d94282de7021bcfd87f`; #314 campaign 1
+  `77af92db8485b9dbaf695f822035a2414028806c`; #315 roster inventory
+  `759377fc1ac75c78fc502d3ffa03aed0d6da68d6` (origin/main head).
+- Campaign 1 (#314, NR-2026-12-11-12): preregistered (`21658a0`), 9 trials,
+  **0 keeps**, incumbent mom12_1 unchanged (re-evaluated IC 0.01785).
+  Best evaluated T3 IC 0.01859 — discard (below adjusted floor + min-delta).
+  6/9 generator-side crashes (2x dunder AST, 3x artifact-missing, 1x relay
+  startup); loop calls 37 vs observed upstream 16; wall 1326s/1800s; $0.
+  Valid-implementation rate 3/9. A/B/C comparison:
+  `docs/plans/research-approach-comparison-2026-12-11.md` — B unproven vs
+  A (#276, best IC 0.0179, 4/4 evaluated) on quality; B's value is
+  automation throughput + failure accounting. RD-Agent (C) DEFERRED,
+  no run; reopen evidence stated in comparison §4.
+- Honest status labels: **free-first** implemented and live-proven on the
+  free route (council PASS #293, $0) — unchanged. **Tier router (#306)**
+  implemented, tested on fake transport only; Gemini adapter/tier quotas
+  are **CONFIG-unverified** (no Gemini key present, #305: GOOGLE_API_KEY /
+  GEMINI_API_KEY absent by name; catalogue/quota claims UNVERIFIED-live,
+  free tier PUBLIC-only). **Lifecycle (#311) v1 report-only**: snapshot/
+  diff/quarantine-overlay/report, weekly flow **not armed**, no route
+  changes. **Local endpoint (#312)** implemented (35 TestClient tests,
+  fake delegates) but **untested-live** — no real upstream call made;
+  live smoke needs an owner-minted token. Prompt-cache (#307) opt-in,
+  default off. Decision hybrid bench (#313): measured, 6 dispatched calls
+  $0, recommendation hybrid (local default, remote gated second opinion).
+- PAPER-V1 **unchanged: 6/10 NOT READY.** Gates/status unchanged by this
+  wave. Owner-blocked items stand: **P06** forward dispatch pending owner
+  arm (agent dispatch cannot be armed by agents); **IBKR** owner account;
+  **BEA** key rotation (compromised, owner action).
+- Next tasks: (1) campaign-2 generator-interface fix (validator-forbidden
+  constructs in prompt, artifact-missing bounded retry in-trial, relay
+  startup hardening) then new preregistration; (2) local-endpoint live
+  smoke (owner token); (3) lifecycle weekly arming decision (owner);
+  (4) OpenCode key owner action (#309: key absent, no authenticated probe);
+  (5) Gemini key owner action (#305: add one named key, then re-probe).
