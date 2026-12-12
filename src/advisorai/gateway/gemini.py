@@ -217,6 +217,17 @@ class GeminiGatewayAdapter(TypedGatewayAdapter):
         ):
             if price is not None and price < 0:
                 raise ValueError(f"gemini {label} cannot be negative")
+        if paid_capability and zero_price_verified:
+            raise ValueError(
+                "gemini adapter cannot attest both paid capability and zero price"
+            )
+        if zero_price_verified and any(
+            price is not None and price > 0
+            for price in (input_price_per_million, output_price_per_million, request_price_usd)
+        ):
+            raise ValueError(
+                "gemini adapter cannot attest zero price with nonzero configured prices"
+            )
         object.__setattr__(self, "_transport", transport)
         object.__setattr__(self, "_client", client)
         object.__setattr__(self, "_api_key", api_key.strip())

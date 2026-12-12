@@ -1144,3 +1144,103 @@ def test_gemini_model_id_is_path_quoted():
     assert "%2F" in url and "%3F" in url and "%3D" in url
     assert "k=SECRET" not in url
     assert url.endswith(":generateContent")
+
+
+
+# ---------------------------------------------------------------------------
+# Narrow re-review: contradictory attestation rejected at construction
+# ---------------------------------------------------------------------------
+
+
+def test_gemini_init_rejects_paid_capability_and_zero_price_together():
+    with pytest.raises(ValueError, match="both paid capability and zero price"):
+        GeminiGatewayAdapter(
+            gemma_route(),
+            transport=FakeGeminiTransport(body=gemini_body()),
+            api_key="synthetic-test-key",
+            paid_capability=True,
+            zero_price_verified=True,
+        )
+
+
+def test_gemini_init_rejects_zero_price_with_nonzero_configured_prices():
+    with pytest.raises(ValueError, match="nonzero configured prices"):
+        GeminiGatewayAdapter(
+            gemma_route(),
+            transport=FakeGeminiTransport(body=gemini_body()),
+            api_key="synthetic-test-key",
+            zero_price_verified=True,
+            input_price_per_million=0.30,
+        )
+
+
+def test_gemini_init_single_attestations_accepted():
+    paid = GeminiGatewayAdapter(
+        gemma_route(),
+        transport=FakeGeminiTransport(body=gemini_body()),
+        api_key="synthetic-test-key",
+        paid_capability=True,
+    )
+    assert paid.paid_capability is True and paid.zero_price_verified is False
+    free = GeminiGatewayAdapter(
+        gemma_route(),
+        transport=FakeGeminiTransport(body=gemini_body()),
+        api_key="synthetic-test-key",
+        zero_price_verified=True,
+    )
+    assert free.zero_price_verified is True and free.paid_capability is False
+
+
+def test_tier_route_zero_override_on_priced_declared_gemini_rejected():
+    priced = GeminiGatewayAdapter(
+        make_route("gemini-2.5-flash", provider="google", gateway="gemini"),
+        transport=FakeGeminiTransport(body=gemini_body()),
+        api_key="synthetic-test-key",
+        input_price_per_million=0.30,
+    )
+    assert priced.priced_declared is True
+    with pytest.raises(ValueError, match="priced_declared"):
+        TierRoute(priced, zero_price_verified=True)
+
+
+def test_tier_route_zero_override_on_paid_capable_adapter_rejected():
+    delegate = FakeDelegate(
+        make_route("vendor/paid"), zero_price_verified=False, paid_capability=True
+    )
+    with pytest.raises(ValueError, match="paid_capability=True"):
+        TierRoute(delegate, zero_price_verified=True)
+
+
+@pytest.mark.parametrize(
+    ("adapter_paid", "override_paid"),
+    [(True, False), (False, True)],
+)
+def test_tier_route_paid_capability_override_mismatch_rejected(
+    adapter_paid: bool, override_paid: bool
+):
+    delegate = FakeDelegate(
+        make_route("vendor/model"),
+        zero_price_verified=False,
+        paid_capability=adapter_paid,
+    )
+    with pytest.raises(ValueError, match="contradicts adapter"):
+        TierRoute(delegate, paid_capability=override_paid)
+
+
+def test_tier_route_matching_paid_capability_override_accepted():
+    paid_delegate = FakeDelegate(
+        make_route("vendor/paid"), zero_price_verified=False, paid_capability=True
+    )
+    assert TierRoute(paid_delegate, paid_capability=True).paid_capability is True
+    free_delegate = FakeDelegate(
+        make_route("vendor/free"), zero_price_verified=True, paid_capability=False
+    )
+    assert TierRoute(free_delegate, paid_capability=False).paid_capability is False
+
+
+def test_tier_route_zero_override_on_unpriced_unverified_adapter_accepted():
+    delegate = TypedGatewayAdapter(
+        "x", make_route("m"), lambda request: {"content": "x"}
+    )
+    entry = TierRoute(delegate, zero_price_verified=True)
+    assert entry.zero_price_verified is True

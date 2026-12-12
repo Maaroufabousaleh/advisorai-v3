@@ -429,9 +429,12 @@ class TierRoute:
 
     ``zero_price_verified`` / ``paid_capability`` default to ``None``,
     meaning "read the adapter attribute" (both default False/unverified
-    on adapters that do not attest).  An explicit value is an operator
-    attestation for this pinned delegate.  ``paid`` is a legacy label
-    kept for compatibility; it never dispatches by itself.
+    on adapters that do not attest).  An explicit override must not
+    contradict the adapter: a zero-price override on a priced-declared
+    or paid-capable adapter, or any ``paid_capability`` override that
+    differs from the adapter's, is rejected at construction.  ``paid``
+    is a legacy label kept for compatibility; it never dispatches by
+    itself.
     """
 
     adapter: ModelGatewayPort
@@ -445,6 +448,24 @@ class TierRoute:
         if self.zero_price_verified and self.paid_capability:
             raise ValueError(
                 "tier delegate cannot attest both zero-price and paid capability"
+            )
+        adapter_paid_capability = getattr(self.adapter, "paid_capability", False) is True
+        adapter_priced_declared = getattr(self.adapter, "priced_declared", False) is True
+        if self.zero_price_verified and adapter_priced_declared:
+            raise ValueError(
+                "tier zero-price override contradicts priced adapter "
+                "(priced_declared=True)"
+            )
+        if self.zero_price_verified and adapter_paid_capability:
+            raise ValueError(
+                "tier zero-price override contradicts adapter paid_capability=True"
+            )
+        if self.paid_capability is not None and bool(self.paid_capability) != (
+            adapter_paid_capability
+        ):
+            raise ValueError(
+                "tier paid_capability override contradicts adapter "
+                f"paid_capability={adapter_paid_capability}"
             )
 
 
@@ -467,6 +488,11 @@ def _breaker_key(entry: TierRoute) -> str:
 
 
 def _zero_price_verified(entry: TierRoute) -> bool:
+    # An adapter that has since declared pricing (e.g. via catalogue
+    # verification) can never serve as zero-price, whatever a TierRoute
+    # override said at construction time.
+    if getattr(entry.adapter, "priced_declared", False) is True:
+        return False
     if entry.zero_price_verified is not None:
         return bool(entry.zero_price_verified)
     return getattr(entry.adapter, "zero_price_verified", False) is True
