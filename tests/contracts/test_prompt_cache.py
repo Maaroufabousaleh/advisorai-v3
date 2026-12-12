@@ -4,6 +4,7 @@ All transports are fakes; no network is used.
 """
 
 from advisorai.gateway import (
+    COMPILER_VERSION,
     ExactResponseCache,
     GatewayPolicyConfig,
     PolicyGateway,
@@ -70,14 +71,16 @@ def _response(request: GatewayRequest, **updates) -> GatewayResponse:
     return GatewayResponse(**values)
 
 
-def _key_for(request: GatewayRequest) -> str:
+def _key_for(request: GatewayRequest, *, compile_enabled: bool = True) -> str:
     compiler = PromptCompiler()
-    compiled = compiler.compile_request(request)
+    compiled = compiler.compile_request(request) if compile_enabled else None
     return exact_cache_key(
-        request=request,
         compiled_prompt_sha=compiler.cache_prompt_sha(request, compiled),
+        request=request,
         provider=request.route.provider,
         model_id=request.route.model,
+        compiler_version=COMPILER_VERSION if compile_enabled else None,
+        prompt_dispatch="compiled" if compile_enabled else "raw",
     )
 
 
@@ -117,7 +120,9 @@ def test_compiler_dedups_exact_blocks_only():
         PromptBlock(kind="evidence", content="evidence body", source_index=4),
     ]
     compiled = PromptCompiler().compile_blocks(blocks)
-    assert compiled.text.splitlines().count("same rule") == 1
+    # Scoped within kind: instruction dup removed, history copy KEPT.
+    assert compiled.text.splitlines().count("same rule") == 2
+    assert "[history]\nsame rule" in compiled.text
     assert "same rule!" in compiled.text  # near-duplicate is NOT rewritten/removed
     assert compiled.deduplicated_block_shas
 
@@ -129,8 +134,20 @@ def test_compiler_trim_drops_lowest_priority_evidence_never_protected():
         PromptBlock(kind="source_ref", content="src-1", source_index=2),
         PromptBlock(kind="cutoff", content="as_of 2026-12-11", source_index=3),
         PromptBlock(kind="negative_evidence", content="no evidence of X", source_index=4),
-        PromptBlock(kind="evidence", content="drop me " + "d" * 200, priority=0, source_index=5),
-        PromptBlock(kind="evidence", content="keep me " + "k" * 60, priority=10, source_index=6),
+        PromptBlock(
+            kind="evidence",
+            content="drop me " + "d" * 200,
+            priority=0,
+            source_index=5,
+            droppable=True,
+        ),
+        PromptBlock(
+            kind="evidence",
+            content="keep me " + "k" * 60,
+            priority=10,
+            source_index=6,
+            droppable=True,
+        ),
         PromptBlock(kind="task", content="answer the question", source_index=7),
     ]
     compiled = PromptCompiler(context_budget_tokens=80).compile_blocks(blocks)
@@ -151,7 +168,7 @@ def test_compiler_trim_drops_lowest_priority_evidence_never_protected():
 def test_compiler_over_budget_keeps_protected_and_reports():
     blocks = [
         PromptBlock(kind="instruction", content="x" * 400, source_index=0),
-        PromptBlock(kind="evidence", content="y" * 400, priority=0, source_index=1),
+        PromptBlock(kind="evidence", content="y" * 400, priority=0, source_index=1, droppable=True),
         PromptBlock(kind="task", content="t" * 40, source_index=2),
     ]
     compiled = PromptCompiler(context_budget_tokens=10).compile_blocks(blocks)
@@ -227,11 +244,11 @@ def test_compiler_token_estimate_is_labeled_estimate():
 
 
 def test_council_prompt_benchmark_reduction():
-    """Representative council-shaped prompt: duplicated system + history."""
+    """Representative council-shaped prompt: same-kind duplicates per turn."""
     system = "You are a council specialist. Cite evidence ids. Never invent orders. " * 6
     evidence = "Filing excerpt: revenue, margins, guidance, and risk factors. " * 10
-    messages = [GatewayMessage(role="system", content=system)]
-    for _ in range(4):  # history repeats system + evidence verbatim per turn
+    messages = [GatewayMessage(role="system", content=system) for _ in range(3)]
+    for _ in range(4):  # assistant history + user evidence repeat per turn
         messages.append(GatewayMessage(role="assistant", content=system))
         messages.append(GatewayMessage(role="user", content=evidence))
     messages.append(GatewayMessage(role="user", content="Give your specialist view."))
@@ -239,8 +256,79 @@ def test_council_prompt_benchmark_reduction():
     raw_chars = sum(len(m.content) for m in request.messages)
     compiled = PromptCompiler().compile_request(request)
     assert compiled.char_count < raw_chars
-    assert compiled.text.count(system.strip()) == 1
+    # Within-kind dedup: one instruction copy, one history copy, one evidence.
+    assert compiled.system_text.count(system.strip()) == 1
+    assert compiled.text.count(evidence.strip()) == 1
     assert compiled.estimated_tokens < (raw_chars + 3) // 4
+
+
+def test_untagged_schema_cutoff_message_survives_trim():
+    # BLOCKER 2: untagged user messages are protected by default.
+    request = _request(
+        invocation_mode=GatewayInvocationMode.TEXT,
+        messages=(
+            GatewayMessage(role="system", content="rule"),
+            GatewayMessage(
+                role="user",
+                content="schema cutoff as_of 2026-12-11 " + "u" * 300,
+            ),
+            GatewayMessage(role="user", content="[evidence priority=0] " + "d" * 300),
+            GatewayMessage(role="user", content="final task"),
+        ),
+    )
+    compiled = PromptCompiler(context_budget_tokens=30).compile_request(request)
+    assert "schema cutoff as_of 2026-12-11" in compiled.text  # untagged survives
+    assert "d" * 50 not in compiled.text  # only tagged evidence trimmed
+    assert compiled.over_budget is True
+    assert compiled.applied_to_payload is True
+
+
+def test_cross_kind_duplicate_does_not_drop_task():
+    # BLOCKER 2: dedup scoped within kind.
+    request = _request(
+        messages=(
+            GatewayMessage(role="system", content="do the thing"),
+            GatewayMessage(role="user", content="do the thing"),
+        )
+    )
+    compiled = PromptCompiler().compile_request(request)
+    assert "[task]\ndo the thing" in compiled.text
+    assert compiled.system_text.count("do the thing") == 1
+
+
+def test_tool_tags_stripped_and_mid_content_tags_inert():
+    request = _request(
+        invocation_mode=GatewayInvocationMode.TEXT,
+        messages=(
+            GatewayMessage(role="system", content="rule"),
+            GatewayMessage(
+                role="tool", content="[evidence priority=0] tool result body " + "t" * 200
+            ),
+            GatewayMessage(role="user", content="prefix [evidence priority=0] suffix " + "m" * 200),
+            GatewayMessage(role="user", content="final task"),
+        ),
+    )
+    compiled = PromptCompiler(context_budget_tokens=20).compile_request(request)
+    assert "tool result body" in compiled.text  # tool content survives (protected)
+    assert "[evidence priority=0] tool result" not in compiled.text  # tag stripped
+    assert "prefix [evidence priority=0] suffix" in compiled.text  # mid tag inert verbatim
+    assert compiled.over_budget is True
+
+
+def test_structured_trim_not_reported_when_not_applied():
+    request = _request(
+        messages=(
+            GatewayMessage(role="system", content="rule"),
+            GatewayMessage(role="user", content="[evidence priority=0] " + "d" * 300),
+            GatewayMessage(role="user", content="question"),
+        )
+    )
+    compiled = PromptCompiler(context_budget_tokens=10).compile_request(request)
+    assert compiled.applied_to_payload is False
+    meta = compiled.metadata()
+    assert meta["prompt_compile_applied_to_payload"] is False
+    assert meta["compiled_blocks_dropped"] == 0
+    assert meta["prompt_over_budget"] is False
 
 
 # ---------------------------------------------------------------------------
@@ -285,6 +373,32 @@ def test_cache_key_sensitivity(tmp_path):
         )
         != key
     )
+    # Data-class change misses (classification is keyed).
+    assert (
+        _key_for(
+            _request(
+                data_class=GatewayDataClass.INTERNAL_SANITIZED,
+                provider_options={"as_of_cutoff": "2026-12-11", "data_snapshot_id": "snap-1"},
+            )
+        )
+        != key
+    )
+    # Compile-off key hashes the RAW dispatched prompt: duplicates miss.
+    one = _request(
+        messages=(
+            GatewayMessage(role="system", content="rule"),
+            GatewayMessage(role="user", content="q"),
+        )
+    )
+    dup = _request(
+        messages=(
+            GatewayMessage(role="system", content="rule"),
+            GatewayMessage(role="system", content="rule"),
+            GatewayMessage(role="user", content="q"),
+        )
+    )
+    assert _key_for(one, compile_enabled=False) != _key_for(dup, compile_enabled=False)
+    assert _key_for(one, compile_enabled=False) != _key_for(one, compile_enabled=True)
 
 
 def test_cache_never_stores_restricted(tmp_path):
@@ -375,6 +489,25 @@ def test_cache_fifo_cap_and_sanitization(tmp_path):
     assert len(cache) < 6  # FIFO rotation evicted the oldest records
     assert cache.get(keys[0]) is None
     assert cache.get(keys[-1]) is not None
+
+
+def test_cache_get_enforces_privacy_and_sanitize_keeps_legit_keys(tmp_path):
+    path = tmp_path / "cache.jsonl"
+    cache = ExactResponseCache(path)
+    request = _request()
+    key = _key_for(request)
+    response = _response(
+        request,
+        typed_payload={"ok": True, "secret_sauce": "tangy", "token_count": 5, "api_key": "sk-no"},
+    )
+    assert cache.put(key, request=request, response=response) is True
+    on_disk = path.read_text(encoding="utf-8")
+    assert "secret_sauce" in on_disk and "token_count" in on_disk  # legit keys survive
+    assert "sk-no" not in on_disk  # known secret field dropped
+    assert cache.get(key, privacy_class="non_secret") is not None
+    assert cache.get(key, privacy_class="other_class") is None  # mismatch is a miss
+    assert cache.get(key, data_class=GatewayDataClass.PUBLIC) is not None
+    assert cache.get(key, data_class=GatewayDataClass.INTERNAL_SANITIZED) is None
 
 
 def test_cache_rebuilds_index_from_file(tmp_path):
@@ -600,3 +733,61 @@ def test_gateway_text_compile_trims_evidence(tmp_path):
     assert "as_of 2026-12-11" in compiled_text  # protected cutoff retained
     assert "final task" in compiled_text
     assert response.routing_metadata["provider_input_tokens"] == 9
+
+
+def test_gateway_compile_off_duplicate_requests_miss(tmp_path):
+    # BLOCKER 1: with compilation OFF the key hashes the RAW dispatched
+    # prompt, so a duplicate-only difference must miss.
+    calls = []
+
+    def transport(request):
+        calls.append(1)
+        return {"content": "x", "typed_payload": {"ok": True}}
+
+    cache = ExactResponseCache(tmp_path / "exact.jsonl")
+    gateway = _profile_gateway(tmp_path, transport, compile_enabled=False, cache=cache)
+    one = (
+        GatewayMessage(role="system", content="rule"),
+        GatewayMessage(role="user", content="q"),
+    )
+    dup = (
+        GatewayMessage(role="system", content="rule"),
+        GatewayMessage(role="system", content="rule"),
+        GatewayMessage(role="user", content="q"),
+    )
+    gateway.complete(_request(messages=one))
+    second = gateway.complete(_request(messages=one))
+    assert len(calls) == 1  # identical raw prompt hits
+    assert second.routing_metadata["cache_hit"] is True
+    third = gateway.complete(_request(messages=dup))
+    assert len(calls) == 2  # duplicate-only difference misses under raw key
+    assert third.routing_metadata.get("cache_hit") is not True
+
+
+def test_gateway_tampered_cache_record_is_not_served(tmp_path):
+    # Hits pass through the same validation as misses: a record whose
+    # payload no longer validates for the requested schema is not served.
+    import json as _json
+
+    from advisorai.ports import GatewayOutputKind
+
+    calls = []
+
+    def transport(request):
+        calls.append(1)
+        return {"content": "x", "typed_payload": {"claims": []}}
+
+    path = tmp_path / "exact.jsonl"
+    cache = ExactResponseCache(path)
+    gateway = _profile_gateway(tmp_path, transport, cache=cache)
+    request = _request(output_kind=GatewayOutputKind.CLAIM_LIST)
+    gateway.complete(request)
+    assert len(calls) == 1
+    records = [_json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line]
+    records[-1]["response"]["typed_payload"] = {"claims": "not-a-list"}
+    path.write_text("".join(_json.dumps(r) + "\n" for r in records), encoding="utf-8")
+    gateway2 = _profile_gateway(tmp_path, transport, cache=ExactResponseCache(path))
+    response = gateway2.complete(_request(output_kind=GatewayOutputKind.CLAIM_LIST))
+    assert len(calls) == 2  # tampered hit rejected, fresh call made
+    assert response.routing_metadata.get("cache_hit") is not True
+    assert response.typed_payload == {"claims": []}

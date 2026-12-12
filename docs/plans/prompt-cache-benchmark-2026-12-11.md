@@ -7,19 +7,19 @@ usage is recorded post-hoc in response metadata when compilation is enabled.
 
 ## Scenario 1 — duplicated system/evidence across history turns
 
-Shape: 1 system instruction (438 chars) repeated as assistant history 4×,
-1 evidence block (620 chars) repeated 4× as user turns, 1 final task.
-This mirrors council prompts that restate the specialist system text and the
-same evidence pack for every role/turn.
+Shape: system instruction (438 chars) sent 3× as system messages, repeated
+4× as assistant history, 1 evidence block (620 chars) repeated 4× as user
+turns, 1 final task. Dedup is scoped within kind, so the instruction,
+history, and evidence copies each collapse to one.
 
 | Metric | Raw | Compiled |
 | --- | ---: | ---: |
-| Characters | 4597 | 1101 |
-| Token ESTIMATE (char/4) | 1150 | 276 |
+| Characters | 5435 | 1532 |
+| Token ESTIMATE (char/4) | 1359 | 383 |
 
-- Reduction: 3496 chars (−76.0%); 7 exact-duplicate blocks removed
-  (4 assistant restatements of the system text, 3 duplicate evidence blocks;
-  the first occurrence of each is kept).
+- Reduction: 3903 chars (−71.8%); 8 exact-duplicate blocks removed
+  (2 duplicate system messages, 3 duplicate history turns, 3 duplicate
+  evidence blocks; the first occurrence of each kind/content is kept).
 - No block text was rewritten: kept blocks appear verbatim, in canonical
   order (instructions → schema → protected markers → evidence → history → task).
 
@@ -47,3 +47,6 @@ priority-10 evidence block (200 chars), a `[cutoff]` protected marker, task.
 - Protected content (instructions, schema, source refs, cutoffs,
   negative-evidence markers, task) is never dropped; if protected content
   alone exceeds budget the compiler reports `over_budget=True` instead.
+- Untagged messages are protected by default; only explicitly tagged
+  `[evidence priority=N]` blocks are droppable. Tool-result tags are
+  stripped before classification (tool content is untrusted).

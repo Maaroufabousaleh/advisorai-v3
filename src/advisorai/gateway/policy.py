@@ -43,6 +43,7 @@ from advisorai.ports import (
 from .core import GatewayAttempt, GatewayFailure, GatewayRecorder
 from .free_route import FreeFirstGatewayAdapter
 from .prompt_cache import (
+    COMPILER_VERSION,
     ExactResponseCache,
     PromptCompiler,
     exact_cache_key,
@@ -1419,46 +1420,58 @@ class PolicyGateway:
             compiled = None
             cache_key: str | None = None
             cache_hit_response: GatewayResponse | None = None
-            if profile.prompt_compile_enabled or profile.exact_cache_enabled:
+            if profile.prompt_compile_enabled:
                 compiler = PromptCompiler(
                     context_budget_tokens=profile.prompt_context_budget_tokens
                 )
                 compiled = compiler.compile_request(attempt_request)
-                if profile.exact_cache_enabled and request_is_cacheable(attempt_request):
-                    assert profile.exact_cache is not None  # noqa: S101 - validated in RouteProfile
-                    cache_key = exact_cache_key(
+            if profile.exact_cache_enabled and request_is_cacheable(attempt_request):
+                assert profile.exact_cache is not None  # noqa: S101 - validated in RouteProfile
+                # Key hashes the prompt AS DISPATCHED: compiled digest (+
+                # compiler version) when compiling, raw digest when not.
+                dispatch_compiler = compiler or PromptCompiler()
+                cache_key = exact_cache_key(
+                    request=attempt_request,
+                    compiled_prompt_sha=dispatch_compiler.cache_prompt_sha(
+                        attempt_request, compiled
+                    ),
+                    provider=attempt_request.route.provider,
+                    model_id=attempt_request.requested_model or attempt_request.route.model,
+                    data_snapshot_id=(
+                        request.provider_options.get("data_snapshot_id")
+                        if isinstance(request.provider_options.get("data_snapshot_id"), str)
+                        else None
+                    ),
+                    as_of_cutoff=(
+                        request.provider_options.get("as_of_cutoff")
+                        if isinstance(request.provider_options.get("as_of_cutoff"), str)
+                        else None
+                    ),
+                    compiler_version=COMPILER_VERSION if compiled is not None else None,
+                    prompt_dispatch="compiled" if compiled is not None else "raw",
+                )
+                stored = profile.exact_cache.get(
+                    cache_key,
+                    privacy_class=attempt_request.privacy_class,
+                    data_class=attempt_request.data_class,
+                )
+                if stored is not None:
+                    candidate = profile.exact_cache.synthetic_response(
+                        stored,
                         request=attempt_request,
-                        compiled_prompt_sha=compiler.cache_prompt_sha(attempt_request, compiled),
-                        provider=attempt_request.route.provider,
-                        model_id=attempt_request.requested_model or attempt_request.route.model,
-                        data_snapshot_id=(
-                            request.provider_options.get("data_snapshot_id")
-                            if isinstance(request.provider_options.get("data_snapshot_id"), str)
-                            else None
-                        ),
-                        as_of_cutoff=(
-                            request.provider_options.get("as_of_cutoff")
-                            if isinstance(request.provider_options.get("as_of_cutoff"), str)
-                            else None
-                        ),
+                        route=attempt_request.route,
+                        cache_key=cache_key,
                     )
-                    stored = profile.exact_cache.get(cache_key)
-                    if stored is not None:
-                        candidate = profile.exact_cache.synthetic_response(
-                            stored,
-                            request=attempt_request,
-                            route=attempt_request.route,
-                            cache_key=cache_key,
-                        )
-                        if response_is_valid_for_cache(attempt_request, candidate):
-                            cache_hit_response = candidate
-                if profile.prompt_compile_enabled:
-                    attempt_request = compiler.apply_to_request(attempt_request, compiled)
+                    if response_is_valid_for_cache(attempt_request, candidate):
+                        cache_hit_response = candidate
+            if compiled is not None:
+                assert compiler is not None  # noqa: S101
+                attempt_request = compiler.apply_to_request(attempt_request, compiled)
             started = perf_counter_ns()
             try:
                 if cache_hit_response is not None:
-                    # Synthetic cache-hit record: no provider call was made,
-                    # so provider-response admission checks do not apply.
+                    # Synthetic hit record (stored route/prices restored):
+                    # it flows through the SAME validation below as a miss.
                     response = cache_hit_response
                 else:
                     response = GatewayResponse.model_validate(
@@ -1484,20 +1497,19 @@ class PolicyGateway:
                     validation_request = attempt_request.model_copy(
                         update={"route": validation_pinned_route}
                     )
-                if cache_hit_response is None:
-                    profile.provider_policy.validate_response(
-                        response,
-                        pinned_route=validation_pinned_route,
-                        request=validation_request,
-                    )
-                    self._validate_response(
-                        response,
-                        GatewayTier.CONTRIBUTOR
-                        if profile.route_tier is RouteTier.CONTRIBUTOR_PUBLIC
-                        else GatewayTier.PRIVATE,
-                        validation_request,
-                        provider_policy=profile.provider_policy,
-                    )
+                profile.provider_policy.validate_response(
+                    response,
+                    pinned_route=validation_pinned_route,
+                    request=validation_request,
+                )
+                self._validate_response(
+                    response,
+                    GatewayTier.CONTRIBUTOR
+                    if profile.route_tier is RouteTier.CONTRIBUTOR_PUBLIC
+                    else GatewayTier.PRIVATE,
+                    validation_request,
+                    provider_policy=profile.provider_policy,
+                )
                 elapsed = max(0, (perf_counter_ns() - started) // 1_000_000)
                 routing_metadata = dict(response.routing_metadata)
                 if compiled is not None:

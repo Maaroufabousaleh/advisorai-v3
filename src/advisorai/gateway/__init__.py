@@ -68,6 +68,7 @@ from .policy import (
     redact_text,
 )
 from .prompt_cache import (
+    COMPILER_VERSION,
     CompiledPrompt,
     ExactResponseCache,
     PromptBlock,
@@ -75,6 +76,7 @@ from .prompt_cache import (
     exact_cache_key,
     extract_cached_tokens,
     provider_cache_telemetry,
+    raw_prompt_sha,
 )
 
 __all__ = [
@@ -122,6 +124,8 @@ __all__ = [
     "FreeRouteError",
     "ModelCatalogueCache",
     "CompiledPrompt",
+    "COMPILER_VERSION",
+    "raw_prompt_sha",
     "ExactResponseCache",
     "PromptBlock",
     "PromptCompiler",

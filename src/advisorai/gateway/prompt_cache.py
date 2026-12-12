@@ -68,16 +68,16 @@ RESTRICTED_DATA_CLASSES: frozenset[GatewayDataClass] = frozenset(
 
 ESTIMATE_BASIS = "char_div_4_estimate"
 
+#: Bumped whenever compilation semantics change; part of the cache key so a
+#: new compiler can never serve a hit produced under different semantics.
+COMPILER_VERSION = "prompt-compiler-v1"
+
 _TAG_RE = re.compile(
     r"^\[(evidence|instruction|schema|history|task|source_ref|cutoff|negative_evidence)"
     r"(?:\s+([^\]]*))?\]\s*",
     re.IGNORECASE,
 )
 _PRIORITY_RE = re.compile(r"priority\s*=\s*(-?\d+)", re.IGNORECASE)
-_SECRET_KEY_RE = re.compile(
-    r"(api[_-]?key|authorization|password|passphrase|secret|credential|private[_-]?key|cookie)",
-    re.IGNORECASE,
-)
 
 
 def estimate_tokens(text: str) -> int:
@@ -90,7 +90,9 @@ class PromptBlock:
     """One explicitly classified prompt block.
 
     ``priority`` only orders *evidence* trimming (higher is kept longer).
-    ``protected`` blocks are never dropped regardless of ``kind``.
+    Blocks are protected by default: only a block explicitly marked
+    ``droppable`` (a trusted ``[evidence priority=N]`` tag at block start)
+    may ever be trimmed.  ``protected`` blocks are never dropped.
     """
 
     kind: PromptBlockKind
@@ -98,10 +100,11 @@ class PromptBlock:
     priority: int = 0
     protected: bool = False
     source_index: int = 0
+    droppable: bool = False
 
     @property
     def is_protected(self) -> bool:
-        return self.protected or self.kind in PROTECTED_KINDS
+        return self.protected or self.kind in PROTECTED_KINDS or not self.droppable
 
     @property
     def sha256(self) -> str:
@@ -121,6 +124,9 @@ class CompiledPrompt:
     dropped_block_shas: tuple[str, ...] = ()
     deduplicated_block_shas: tuple[str, ...] = ()
     provider_input_tokens: int | None = None
+    # False for structured/tool modes: the full compiled assembly (incl.
+    # evidence trim) is NOT what is dispatched — only system text is.
+    applied_to_payload: bool = True
 
     @property
     def sha256(self) -> str:
@@ -138,9 +144,15 @@ class CompiledPrompt:
             "compiled_prompt_chars": self.char_count,
             "compiled_prompt_sha256": self.sha256,
             "compiled_blocks_kept": self.kept_block_count,
-            "compiled_blocks_dropped": len(self.dropped_block_shas),
+            # Never report a trim that was not applied to the dispatched
+            # payload (structured modes dispatch system text only).
+            "compiled_blocks_dropped": len(self.dropped_block_shas)
+            if self.applied_to_payload
+            else 0,
             "compiled_blocks_deduplicated": len(self.deduplicated_block_shas),
-            "prompt_over_budget": self.over_budget,
+            "prompt_over_budget": self.over_budget if self.applied_to_payload else False,
+            "prompt_compile_applied_to_payload": self.applied_to_payload,
+            "prompt_compiler_version": COMPILER_VERSION,
         }
         if self.budget_tokens is not None:
             meta["prompt_context_budget_tokens"] = self.budget_tokens
@@ -169,10 +181,13 @@ def _parse_tagged(content: str) -> tuple[str | None, str, int, bool]:
 def blocks_from_request(request: GatewayRequest) -> tuple[PromptBlock, ...]:
     """Classify request messages into blocks without altering their text.
 
-    System/developer messages are instructions; assistant messages are
-    history; tool messages are evidence; the last untagged user message is
-    the task and earlier untagged user messages are evidence.  An explicit
-    ``[kind ...]`` prefix always wins over role-based classification.
+    Trust model: only a tag at the very start of a non-tool message is
+    honored, and only an explicitly tagged ``[evidence priority=N]`` block
+    is droppable.  Untagged messages are protected by default (never
+    trimmed).  Tool-result content is untrusted: any leading tag token is
+    stripped before classification and the block is protected evidence —
+    tool content can never make itself droppable or reclassify itself.
+    Tags elsewhere in a message (not at block start) are inert text.
     """
     user_positions = [
         index for index, message in enumerate(request.messages) if message.role.lower() == "user"
@@ -181,21 +196,32 @@ def blocks_from_request(request: GatewayRequest) -> tuple[PromptBlock, ...]:
     blocks: list[PromptBlock] = []
     for index, message in enumerate(request.messages):
         role = message.role.strip().lower()
+        if role == "tool":
+            _kind, content, _prio, _prot = _parse_tagged(message.content)
+            blocks.append(
+                PromptBlock(kind="evidence", content=content, protected=True, source_index=index)
+            )
+            continue
         tag_kind, content, priority, protected = _parse_tagged(message.content)
+        droppable = False
         if tag_kind is not None:
             kind = tag_kind  # type: ignore[assignment]
+            droppable = kind == "evidence" and not protected
         elif role in {"system", "developer"}:
             kind = "instruction"
+            protected = True
         elif role == "assistant":
             kind = "history"
-        elif role == "tool":
-            kind = "evidence"
+            protected = True
         elif role == "user" and index == last_user:
             kind = "task"
+            protected = True
         else:
             kind = "evidence"
+            protected = True  # untagged user evidence: protected by default
         if kind in PROTECTED_KINDS:
             protected = True
+            droppable = False
         blocks.append(
             PromptBlock(
                 kind=kind,  # type: ignore[arg-type]
@@ -203,6 +229,7 @@ def blocks_from_request(request: GatewayRequest) -> tuple[PromptBlock, ...]:
                 priority=priority,
                 protected=protected,
                 source_index=index,
+                droppable=droppable,
             )
         )
     return tuple(blocks)
@@ -255,6 +282,7 @@ class PromptCompiler:
         blocks: Sequence[PromptBlock],
         *,
         budget_tokens: int | None = None,
+        applied_to_payload: bool = True,
     ) -> CompiledPrompt:
         budget = budget_tokens if budget_tokens is not None else self.context_budget_tokens
         if budget is not None and budget < 1:
@@ -268,21 +296,27 @@ class PromptCompiler:
                 block.source_index,
             ),
         )
-        seen: set[str] = set()
+        # Dedup is scoped WITHIN kind: identical content in a different kind
+        # (e.g. an instruction repeated as the task) never drops the later kind.
+        seen: set[tuple[str, str]] = set()
         kept: list[PromptBlock] = []
         deduplicated: list[str] = []
         for block in ordered:
-            if block.content in seen:
+            key = (block.kind, block.content)
+            if key in seen:
                 deduplicated.append(block.sha256)
                 continue
-            seen.add(block.content)
+            seen.add(key)
             kept.append(block)
         dropped: list[str] = []
         text = _assemble(kept)
         if budget is not None:
             while estimate_tokens(text) > budget:
+                # Only explicitly droppable (trusted tagged) evidence trims.
                 droppable = [
-                    block for block in kept if block.kind == "evidence" and not block.is_protected
+                    block
+                    for block in kept
+                    if block.kind == "evidence" and block.droppable and not block.protected
                 ]
                 if not droppable:
                     break
@@ -303,12 +337,19 @@ class PromptCompiler:
             kept_block_count=len(kept),
             dropped_block_shas=tuple(dropped),
             deduplicated_block_shas=tuple(deduplicated),
+            applied_to_payload=applied_to_payload,
         )
 
     def compile_request(
         self, request: GatewayRequest, *, budget_tokens: int | None = None
     ) -> CompiledPrompt:
-        return self.compile_blocks(blocks_from_request(request), budget_tokens=budget_tokens)
+        return self.compile_blocks(
+            blocks_from_request(request),
+            budget_tokens=budget_tokens,
+            # Full assembly (incl. trim) is dispatched only in TEXT mode;
+            # structured modes dispatch system text only.
+            applied_to_payload=request.invocation_mode is GatewayInvocationMode.TEXT,
+        )
 
     def system_text_for(self, request: GatewayRequest) -> str:
         """Compiled instructions/schema/protected-marker text for structured mode."""
@@ -346,13 +387,17 @@ class PromptCompiler:
             messages.insert(0, GatewayMessage(role="system", content=compiled.system_text))
         return request.model_copy(update={"messages": tuple(messages)})
 
-    def cache_prompt_sha(self, request: GatewayRequest, compiled: CompiledPrompt) -> str:
-        """Prompt component of the exact-cache key.
+    def cache_prompt_sha(self, request: GatewayRequest, compiled: CompiledPrompt | None) -> str:
+        """Prompt component of the exact-cache key, hashed AS DISPATCHED.
 
-        TEXT mode hashes the full compiled text.  Structured modes hash the
-        compiled system text plus the canonical pass-through messages, so an
-        evidence change still misses even though evidence is not rewritten.
+        ``compiled is None`` means compilation is off: the raw dispatched
+        prompt (all messages verbatim) is hashed, so two requests differing
+        only in duplicates miss.  With compilation on, TEXT hashes the full
+        compiled text and structured modes hash compiled system text plus
+        canonical pass-through messages.
         """
+        if compiled is None:
+            return raw_prompt_sha(request)
         if request.invocation_mode is GatewayInvocationMode.TEXT:
             return compiled.sha256
         others = [
@@ -366,6 +411,15 @@ class PromptCompiler:
             "invocation_mode": request.invocation_mode.value,
         }
         return sha256(_canonical_json(payload).encode("utf-8")).hexdigest()
+
+
+def raw_prompt_sha(request: GatewayRequest) -> str:
+    """Digest of the prompt exactly as dispatched when compilation is off."""
+    payload = {
+        "messages": [message.model_dump(mode="json") for message in request.messages],
+        "invocation_mode": request.invocation_mode.value,
+    }
+    return sha256(_canonical_json(payload).encode("utf-8")).hexdigest()
 
 
 def _canonical(value: object) -> object:
@@ -382,14 +436,41 @@ def _canonical_json(value: object) -> str:
     return json.dumps(_canonical(value), sort_keys=True, separators=(",", ":"), ensure_ascii=False)
 
 
+_KNOWN_SECRET_FIELDS: frozenset[str] = frozenset(
+    {
+        "api_key",
+        "apikey",
+        "access_token",
+        "refresh_token",
+        "auth_token",
+        "authorization",
+        "password",
+        "passphrase",
+        "secret",
+        "client_secret",
+        "api_secret",
+        "credential",
+        "credentials",
+        "private_key",
+        "cookie",
+        "token",
+    }
+)
+
+
 def _sanitize(value: object) -> object:
-    """Drop credential-shaped keys recursively; keep token *counts*."""
+    """Drop only known secret fields recursively; legit keys are untouched.
+
+    Substring matching is deliberately NOT used: keys such as
+    ``secret_sauce`` or ``token_count`` are legitimate payload data and
+    must survive verbatim.
+    """
     if isinstance(value, Mapping):
         cleaned: dict[str, object] = {}
         for key, child in value.items():
             name = str(key)
-            lowered = name.strip().lower()
-            if lowered == "token" or _SECRET_KEY_RE.search(name):
+            normalized = name.strip().lower().replace("-", "_")
+            if normalized in _KNOWN_SECRET_FIELDS:
                 continue
             cleaned[name] = _sanitize(child)
         return cleaned
@@ -432,14 +513,15 @@ def exact_cache_key(
     model_id: str,
     data_snapshot_id: str | None = None,
     as_of_cutoff: str | None = None,
+    compiler_version: str | None = None,
+    prompt_dispatch: str = "compiled",
 ) -> str:
     """Content-addressed exact-cache key over the full determinism inputs.
 
-    ``model_id`` is the requested/resolved-or-requested model identity used
-    consistently before and after the call (the resolved model is stored as
-    provenance, not keyed on, so a lookup can never miss itself).
-    ``data_snapshot_id`` / ``as_of_cutoff`` default to the same-named
-    ``provider_options`` entries when present.
+    ``compiled_prompt_sha`` must hash the prompt AS DISPATCHED (raw digest
+    when compilation is off, compiled digest + ``compiler_version`` when
+    on).  ``data_class`` and ``privacy_class`` are keyed so a record can
+    never be served across classification boundaries.
     """
     options = request.provider_options
     if data_snapshot_id is None:
@@ -463,6 +545,9 @@ def exact_cache_key(
         "data_snapshot_id": data_snapshot_id,
         "as_of_cutoff": as_of_cutoff,
         "privacy_class": request.privacy_class,
+        "compiler_version": compiler_version,
+        "prompt_dispatch": prompt_dispatch,
+        "data_class": request.data_class.value,
     }
     return sha256(_canonical_json(payload).encode("utf-8")).hexdigest()
 
@@ -595,8 +680,19 @@ class ExactResponseCache:
     def stats(self) -> dict[str, int]:
         return {"hits": self._hits, "misses": self._misses, "entries": len(self._index)}
 
-    def get(self, key: str, *, now: float | None = None) -> dict[str, object] | None:
-        """Return the stored sanitized response dict, or ``None`` on miss/expiry."""
+    def get(
+        self,
+        key: str,
+        *,
+        privacy_class: str | None = None,
+        data_class: GatewayDataClass | str | None = None,
+        now: float | None = None,
+    ) -> dict[str, object] | None:
+        """Return the stored response dict, or ``None`` on miss/expiry.
+
+        When ``privacy_class``/``data_class`` are supplied, a record stored
+        under a different class is a miss (never served across boundaries).
+        """
         with self._lock:
             record = self._index.get(key)
             if record is None:
@@ -607,6 +703,18 @@ class ExactResponseCache:
                 self._index.pop(key, None)
                 self._misses += 1
                 return None
+            if privacy_class is not None and record.get("privacy_class") != privacy_class:
+                self._misses += 1
+                return None
+            if data_class is not None:
+                wanted = (
+                    data_class.value
+                    if isinstance(data_class, GatewayDataClass)
+                    else str(data_class)
+                )
+                if record.get("data_class") != wanted:
+                    self._misses += 1
+                    return None
             response = record.get("response")
             if not isinstance(response, Mapping):
                 self._index.pop(key, None)
@@ -647,12 +755,17 @@ class ExactResponseCache:
             "estimated_cost_usd": response.estimated_cost_usd,
             "cached_tokens": cached_tokens,
             "route": response.route.model_dump(mode="json"),
+            "input_price_per_million": response.input_price_per_million,
+            "output_price_per_million": response.output_price_per_million,
+            "request_price_usd": response.request_price_usd,
+            "billed_cost_usd": response.billed_cost_usd,
         }
         record = {
             "key": key,
             "stored_at": stored_at,
             "expires_at": stored_at + self.ttl_seconds,
             "privacy_class": request.privacy_class,
+            "data_class": request.data_class.value,
             "prompt_version": request.prompt_version,
             "response": _sanitize(record_response),
         }
@@ -686,9 +799,27 @@ class ExactResponseCache:
         if isinstance(stored.get("cached_tokens"), int):
             routing_metadata["cached_tokens"] = stored["cached_tokens"]
         typed_payload = stored.get("typed_payload")
+        # Restore the stored actual route/prices so a hit can pass through
+        # the same provider + policy response validation as a fresh miss.
+        stored_route = route
+        raw_route = stored.get("route")
+        if isinstance(raw_route, Mapping):
+            try:
+                stored_route = GatewayRoute.model_validate(raw_route)
+            except Exception:
+                stored_route = route
+
+        def _price(field: str) -> float | None:
+            value = stored.get(field)
+            return (
+                float(value)
+                if isinstance(value, (int, float)) and not isinstance(value, bool)
+                else None
+            )
+
         return GatewayResponse(
             request_id=request.request_id,
-            route=route,
+            route=stored_route,
             requested_route=route,
             content=str(stored.get("content") or ""),
             typed_payload=dict(typed_payload) if isinstance(typed_payload, Mapping) else None,
@@ -717,5 +848,11 @@ class ExactResponseCache:
             else route.gateway,
             output_kind=request.output_kind,
             routing_metadata=routing_metadata,
+            input_price_per_million=_price("input_price_per_million"),
+            output_price_per_million=_price("output_price_per_million"),
+            request_price_usd=_price("request_price_usd"),
+            billed_cost_usd=_price("billed_cost_usd"),
+            endpoint_variant=stored_route.endpoint_variant,
+            actual_endpoint_variant=stored_route.endpoint_variant,
             authoritative=False,
         )
