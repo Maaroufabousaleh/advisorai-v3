@@ -42,6 +42,7 @@ from advisorai.ports import (
 
 from .core import GatewayAttempt, GatewayFailure, GatewayRecorder
 from .free_route import FreeFirstGatewayAdapter
+from .tier_router import TierRouter
 
 
 class GatewayPolicyError(PermissionError):
@@ -837,7 +838,7 @@ class RouteProfile:
     provider_policy: ProviderRoutePolicy
     terms: ProviderTerms
     fallback_profile_ids: tuple[str, ...] = ()
-    preference: Literal["default", "free_first"] = "default"
+    preference: Literal["default", "free_first", "tiered"] = "default"
     free_fallback_models: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
@@ -871,6 +872,21 @@ class RouteProfile:
                 raise ValueError("free_first profiles require dynamic provider identity")
             if not self.provider_policy.allow_fallbacks:
                 raise ValueError("free_first profiles must make fallback behavior explicit")
+        if self.preference == "tiered":
+            if self.route_tier is not RouteTier.CONTRIBUTOR_PUBLIC:
+                raise ValueError("tiered profiles are public contributor routes only")
+            if not isinstance(self.adapter, TierRouter):
+                raise ValueError("tiered profiles require a TierRouter adapter")
+            if self.fallback_profile_ids:
+                raise ValueError("tiered profiles cannot declare profile fallbacks")
+            if self.free_fallback_models:
+                raise ValueError("tiered profiles cannot declare free fallback models")
+            if self.provider_policy.endpoint_admission is not None:
+                raise ValueError("tiered profiles cannot use pinned endpoint admission")
+            if self.provider_policy.actual_identity_mode != "dynamic":
+                raise ValueError("tiered profiles require dynamic provider identity")
+            if not self.provider_policy.allow_fallbacks:
+                raise ValueError("tiered profiles must make fallback behavior explicit")
 
     @property
     def route(self) -> GatewayRoute | None:
@@ -1401,18 +1417,22 @@ class PolicyGateway:
                 )
                 if response.request_id != request.request_id:
                     raise GatewayFailure("policy gateway received a response for another request")
-                if response.route.gateway != attempt_request.route.gateway:
+                if (
+                    response.route.gateway != attempt_request.route.gateway
+                    and profile.preference != "tiered"
+                ):
                     raise GatewayFailure("provider returned an unpinned gateway route")
                 validation_request = attempt_request
                 validation_pinned_route = attempt_request.route
-                if profile.preference == "free_first":
-                    # Rotation across verified-free models is the admitted
-                    # behavior of this preference; validate against the
+                if profile.preference in {"free_first", "tiered"}:
+                    # Rotation (free chain / tier selection) is the admitted
+                    # behavior of these preferences; validate against the
                     # actual dispatched route, never the template model.
                     validation_pinned_route = attempt_request.route.model_copy(
                         update={
                             "provider": response.route.provider,
                             "model": response.route.model,
+                            "gateway": response.route.gateway,
                             "endpoint_variant": response.route.endpoint_variant,
                         }
                     )
@@ -1527,7 +1547,7 @@ class PolicyGateway:
                         failure_metadata=getattr(exc, "failure_metadata", None),
                     )
                 if (
-                    profile.preference == "free_first"
+                    profile.preference in {"free_first", "tiered"}
                     or getattr(exc, "no_cross_provider_fallback", False)
                     or (
                         profile.provider_policy.endpoint_admission is not None
