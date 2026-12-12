@@ -243,3 +243,25 @@ Recheck the exact revision before installation or distribution:
 - [TimesFM code and weight terms](https://github.com/google-research/timesfm), [IBM TTM-R3 model card](https://huggingface.co/ibm-granite/granite-timeseries-ttm-r3), and the repository's [model/data license audit](../compliance/license-audit.md).
 - [Optuna](https://github.com/optuna/optuna), [Qlib](https://github.com/microsoft/qlib), [QuantaAlpha](https://github.com/QuantaAlpha/QuantaAlpha), [DEAP](https://github.com/DEAP/deap), and [WorldQuant terms](https://www.worldquant.com/terms-and-conditions/).
 - [Kata Containers](https://github.com/kata-containers/kata-containers), [gVisor](https://gvisor.dev/docs/), [NIST SSDF](https://csrc.nist.gov/projects/ssdf), and the [OWASP Secrets Management Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/Secrets_Management_Cheat_Sheet).
+
+## OpenCode ecosystem — dated docs probe (2026-12-11)
+
+Disposition: **PROTOTYPE/EXPERIMENT candidate only, behind the canonical
+gateway; no adoption or admission.** Evidence:
+[`opencode-ecosystem-probe-2026-12-11.md`](../plans/opencode-ecosystem-probe-2026-12-11.md).
+Official docs fetched 2026-12-11 show three disjoint entitlements:
+Console pay-as-you-go (balance), Console free chat models (native
+OpenCode client only — other clients get HTTP 403 even with a key), and
+OpenCode Go (subscription; chat expects genuine coding-agent traffic with
+the client's own user agent and session header, while decision/embedding
+traffic is any-client at list price). SystemOne decision models
+(`jev-1.13-free` free limited-time; `jev-1.14`/`jev-1.13` $0.042/1M input)
+are the only surface proposed for gateway serving, and only after a
+separately authorised qualification slice proves keyed callability and
+`billing_source` accounting. No client-identity or session-header spoofing
+is proposed. No `OPENCODE_API_KEY` is present by name in the environment
+or the checked-in credential registry, so authenticated probing and any
+Go-subscription claim are blocked on owner actions recorded in the probe
+(§8). Implementation: NOT PRESENT for this provider. Admission: NOT
+APPLICABLE. Revisit only on the §8 evidence; historical decisions above
+are unchanged.
