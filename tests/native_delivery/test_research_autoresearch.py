@@ -1,0 +1,479 @@
+"""Autoresearch loop: offline tests with a fake generator + synthetic bars.
+
+No real LLM/Hermes calls anywhere: the Hermes path is env-gated off and a
+test asserts it stays off. Bars are tiny synthetic drift series walkable
+on weekdays 2014-2022 (plus a 2023+ tail for the truncation guard).
+"""
+
+from __future__ import annotations
+
+import json
+import random
+from datetime import date, timedelta
+
+import pytest
+
+from advisorai.research.autoresearch import (
+    BarsData,
+    CampaignSpec,
+    CandidateProposal,
+    CandidateTimeout,
+    FakeHypothesisGenerator,
+    SandboxUnavailable,
+    build_prompt,
+    decide_verdict,
+    evaluate_candidate_code,
+    load_bars_json,
+    run_campaign,
+    run_hermes_candidate_via_proxy,
+    write_bars_json,
+)
+from advisorai.research.registry import ResearchRegistry
+
+GOOD_CODE = """
+import math
+
+def score(series, calendar, idx):
+    if idx < 21:
+        return None
+    cur = series.get(calendar[idx])
+    old = series.get(calendar[idx - 21])
+    if cur is None or old is None or old <= 0 or not math.isfinite(cur):
+        return None
+    return cur / old - 1.0
+"""
+
+REVERSED_CODE = """
+import math
+
+def score(series, calendar, idx):
+    if idx < 21:
+        return None
+    cur = series.get(calendar[idx])
+    old = series.get(calendar[idx - 21])
+    if cur is None or old is None or old <= 0 or not math.isfinite(cur):
+        return None
+    return -(cur / old - 1.0)
+"""
+
+CRASH_CODE = """
+raise RuntimeError("boom")
+
+def score(series, calendar, idx):
+    return None
+"""
+
+TIMEOUT_CODE = """
+def score(series, calendar, idx):
+    try:
+        while True:
+            pass
+    except Exception:
+        return 0.0
+"""
+
+
+def _make_bars(seed: int = 7, n_syms: int = 30, extra_2023: bool = False) -> BarsData:
+    """Weekday bars 2014-2022 with persistent per-symbol drift (momentum works)."""
+    rng = random.Random(seed)
+    calendar: list[str] = []
+    day = date(2014, 1, 1)
+    end = date(2024, 6, 28) if extra_2023 else date(2022, 12, 30)
+    while day <= end:
+        if day.weekday() < 5:
+            calendar.append(day.isoformat())
+        day += timedelta(days=1)
+    syms = [f"S{i:02d}" for i in range(n_syms)] + ["SPY"]
+    drifts = {
+        s: -0.0015 + 0.003 * (i / max(1, n_syms - 1)) for i, s in enumerate(syms[:-1])
+    }
+    drifts["SPY"] = 0.0002
+    opens: dict[str, dict[str, float]] = {}
+    closes: dict[str, dict[str, float]] = {}
+    for sym in syms:
+        price = 100.0
+        o_row: dict[str, float] = {}
+        c_row: dict[str, float] = {}
+        for d in calendar:
+            price *= 1.0 + drifts[sym] + rng.gauss(0.0, 0.004)
+            o_row[d] = price
+            c_row[d] = price
+        opens[sym] = o_row
+        closes[sym] = c_row
+    return BarsData(calendar=tuple(calendar), opens=opens, closes=closes)
+
+
+def _spec(**kw) -> CampaignSpec:
+    base = dict(
+        trial_budget=10,
+        call_budget=10,
+        wall_budget_seconds=120.0,
+        min_fold_wins=4,
+        trial_timeout_seconds=5.0,
+    )
+    base.update(kw)
+    return CampaignSpec(**base)
+
+
+@pytest.fixture(scope="module")
+def bars() -> BarsData:
+    return _make_bars()
+
+
+def test_keep_path_and_incumbent_replacement(bars):
+    gen = FakeHypothesisGenerator(
+        [CandidateProposal("21d momentum", GOOD_CODE, family="momentum")]
+    )
+    result = run_campaign(
+        _spec(),
+        gen,
+        bars,
+        incumbent_metrics={"mean_ic": 0.0, "pooled_net_pct": 0.0, "fold_wins_vs_ew": 0, "n_folds": 7},
+    )
+    assert len(result.records) == 1
+    rec = result.records[0]
+    assert rec.verdict == "keep", rec.reasons
+    assert rec.metrics is not None and rec.metrics["mean_ic"] >= 0.03
+    assert rec.metrics["fold_wins_vs_ew"] >= 4
+    assert (result.incumbent or {})["mean_ic"] == rec.metrics["mean_ic"]  # replaced
+    assert result.promoted is False and rec.promoted is False
+    assert result.stop_reason == "generator_exhausted"
+
+
+def test_discard_path_reversed_signal(bars):
+    gen = FakeHypothesisGenerator(
+        [CandidateProposal("anti-momentum", REVERSED_CODE, family="reversal")]
+    )
+    result = run_campaign(
+        _spec(),
+        gen,
+        bars,
+        incumbent_metrics={"mean_ic": 0.0, "pooled_net_pct": 0.0, "fold_wins_vs_ew": 0, "n_folds": 7},
+    )
+    rec = result.records[0]
+    assert rec.verdict == "discard"
+    assert rec.metrics is not None and rec.metrics["mean_ic"] < 0.03
+
+
+def test_crash_is_counted_and_logged(bars, tmp_path):
+    log = tmp_path / "campaign.jsonl"
+    gen = FakeHypothesisGenerator([CandidateProposal("explodes", CRASH_CODE)])
+    result = run_campaign(
+        _spec(),
+        gen,
+        bars,
+        incumbent_metrics={"mean_ic": 0.0},
+        log_path=log,
+    )
+    rec = result.records[0]
+    assert rec.verdict == "crash"
+    assert "boom" in " ".join(rec.reasons)
+    rows = [json.loads(line) for line in log.read_text().splitlines()]
+    assert len(rows) == 1 and rows[0]["verdict"] == "crash"
+    assert rows[0]["trial_index"] == 0 and len(rows[0]["code_sha256"]) == 64
+
+
+def test_timeout_verdict(bars):
+    gen = FakeHypothesisGenerator([CandidateProposal("hangs", TIMEOUT_CODE)])
+    result = run_campaign(
+        _spec(trial_timeout_seconds=0.2),
+        gen,
+        bars,
+        incumbent_metrics={"mean_ic": 0.0},
+    )
+    assert result.records[0].verdict == "timeout"
+
+
+def test_trial_budget_stops(bars):
+    gen = FakeHypothesisGenerator(
+        [CandidateProposal(f"bad {i}", REVERSED_CODE) for i in range(5)]
+    )
+    result = run_campaign(
+        _spec(trial_budget=2),
+        gen,
+        bars,
+        incumbent_metrics={"mean_ic": 0.0},
+    )
+    assert [r.trial_index for r in result.records] == [0, 1]
+    assert result.stop_reason == "trial_budget"
+
+
+def test_call_budget_stops(bars):
+    gen = FakeHypothesisGenerator(
+        [CandidateProposal(f"bad {i}", REVERSED_CODE) for i in range(5)]
+    )
+    result = run_campaign(
+        _spec(call_budget=1),
+        gen,
+        bars,
+        incumbent_metrics={"mean_ic": 0.0},
+    )
+    assert len(result.records) == 1
+    assert result.stop_reason == "call_budget"
+    assert result.total_calls == 1
+    assert gen.calls_made == 1  # budget checked BEFORE generation, no 2nd generate()
+
+
+def test_min_delta_vs_incumbent(bars):
+    # Same good candidate, but incumbent already within min_delta of it.
+    probe = run_campaign(
+        _spec(),
+        FakeHypothesisGenerator([CandidateProposal("probe", GOOD_CODE)]),
+        bars,
+        incumbent_metrics={"mean_ic": 0.0},
+    )
+    cand_ic = probe.records[0].metrics["mean_ic"]
+    gen = FakeHypothesisGenerator([CandidateProposal("clone", GOOD_CODE)])
+    result = run_campaign(
+        _spec(),
+        gen,
+        bars,
+        incumbent_metrics={"mean_ic": cand_ic},  # delta = 0 < 0.005
+    )
+    rec = result.records[0]
+    assert rec.verdict == "discard"
+    assert any("min_delta" in r for r in rec.reasons)
+
+
+def test_trial_adjusted_threshold_tightens():
+    spec = _spec(ic_min=0.03, ic_tightening_per_trial=0.001)
+    assert spec.adjusted_ic_min(0) == pytest.approx(0.03)
+    assert spec.adjusted_ic_min(10) == pytest.approx(0.04)
+
+
+def test_2023_truncation_guard():
+    bars23 = _make_bars(extra_2023=True)
+    spec = _spec()
+    scores = evaluate_candidate_code(GOOD_CODE, bars23, spec)
+    # candidate only ever saw dev dates
+    assert scores
+    for row in scores.values():
+        assert all(d <= "2022-12-31" for d in row)
+    result = run_campaign(
+        spec,
+        FakeHypothesisGenerator([CandidateProposal("mom", GOOD_CODE)]),
+        bars23,
+        incumbent_metrics={"mean_ic": 0.0},
+    )
+    metrics = result.records[0].metrics
+    assert metrics["max_interval_end"] <= "2022-12-31"
+    assert metrics["span"][1] <= "2022-12-31"
+
+
+def test_no_promotion_and_registry_log(bars, tmp_path):
+    registry = ResearchRegistry(tmp_path / "registry.sqlite")
+    log = tmp_path / "campaign.jsonl"
+    gen = FakeHypothesisGenerator(
+        [
+            CandidateProposal("mom", GOOD_CODE, family="momentum"),
+            CandidateProposal("boom", CRASH_CODE),
+        ]
+    )
+    result = run_campaign(
+        _spec(),
+        gen,
+        bars,
+        incumbent_metrics={"mean_ic": 0.0},
+        registry=registry,
+        log_path=log,
+    )
+    assert result.promoted is False
+    assert registry.count("promotion") == 0
+    assert registry.count("factor") == 2  # crash trial is logged too
+    assert registry.count("experiment") == 2
+    assert registry.count("validation") == 1  # keep only, approved=False inside
+    rows = [json.loads(line) for line in log.read_text().splitlines()]
+    assert [r["verdict"] for r in rows] == ["keep", "crash"]
+    assert all(r["promoted"] is False for r in rows)
+    with pytest.raises(ValueError, match="promotion_forbidden"):
+        run_campaign(
+            _spec(), FakeHypothesisGenerator([]), bars, enable_promotion=True
+        )
+
+
+def test_hermes_env_gated_no_real_calls(tmp_path):
+    with pytest.raises(RuntimeError, match="hermes_disabled"):
+        run_hermes_candidate_via_proxy(
+            prompt="x",
+            work=tmp_path,
+            secrets_path=tmp_path / "secrets.env",
+            hermes_venv=tmp_path / "hv",
+            litellm_venv=tmp_path / "lv",
+            hermes_clone=tmp_path / "hc",
+        )
+
+
+def test_prompt_pattern():
+    spec = _spec()
+    prompt = build_prompt(spec, {"mean_ic": 0.05}, ())
+    assert "# Autoresearch campaign" in prompt
+    assert "| trial | verdict |" in prompt
+    assert "score(series, calendar, idx)" in prompt
+
+
+@pytest.fixture(scope="module")
+def prefect_harness():
+    import os
+
+    os.environ.setdefault("PREFECT_TELEMETRY_ENABLED", "false")
+    from prefect.testing.utilities import prefect_test_harness
+
+    with prefect_test_harness(server_startup_timeout=180):
+        yield
+
+
+def test_prefect_wrapper_optional(bars, prefect_harness, tmp_path):
+    from advisorai.research.autoresearch import build_prefect_flow, write_bars_json
+
+    bars_file = tmp_path / "bars.json"
+    write_bars_json(bars, bars_file)
+    flow = build_prefect_flow()
+    out = flow(
+        _spec(trial_budget=1),
+        (CandidateProposal("mom", GOOD_CODE),),
+        str(bars_file),
+    )
+    assert out["promoted"] is False
+    assert len(out["trials"]) == 1
+
+
+def test_verdict_net_leg_ic_pass_net_lose_discards():
+    spec = _spec()
+    metrics = {
+        "mean_ic": 0.09,
+        "pooled_net_pct": -1.0,
+        "ew_net_pct": 2.0,
+        "fold_wins_vs_ew": 7,
+    }
+    verdict, reasons, _ = decide_verdict(metrics, 0.0, spec, 0)
+    assert verdict == "discard"
+    assert any("pooled_net_not_above_ew" in r for r in reasons)
+    metrics["pooled_net_pct"] = 3.0
+    verdict, reasons, _ = decide_verdict(metrics, 0.0, spec, 0)
+    assert verdict == "keep" and reasons == ()
+
+
+def test_verdict_min_delta_fail_closed_when_incumbent_ic_none():
+    spec = _spec()
+    metrics = {"mean_ic": 0.09, "pooled_net_pct": 3.0, "ew_net_pct": 2.0, "fold_wins_vs_ew": 7}
+    verdict, reasons, _ = decide_verdict(metrics, None, spec, 0)
+    assert verdict == "discard"
+    assert any("incumbent_ic_missing" in r for r in reasons)
+
+
+def test_timeout_is_baseexception_and_licit_try_except_still_times_out(bars):
+    assert issubclass(CandidateTimeout, BaseException)
+    assert not issubclass(CandidateTimeout, Exception)
+    with pytest.raises(CandidateTimeout):
+        evaluate_candidate_code(TIMEOUT_CODE, bars, _spec(trial_timeout_seconds=0.3))
+    result = run_campaign(
+        _spec(trial_timeout_seconds=0.3),
+        FakeHypothesisGenerator([CandidateProposal("hangs", TIMEOUT_CODE)]),
+        bars,
+        incumbent_metrics={"mean_ic": 0.0},
+    )
+    assert result.records[0].verdict == "timeout"
+
+
+def test_bwrap_mode_fail_closed_typed(bars):
+    with pytest.raises(SandboxUnavailable):
+        evaluate_candidate_code(GOOD_CODE, bars, _spec(), sandbox_mode="bwrap")
+    with pytest.raises(ValueError, match="in-process eval removed"):
+        evaluate_candidate_code(GOOD_CODE, bars, _spec(), sandbox_mode="inprocess")
+    result = run_campaign(
+        _spec(),
+        FakeHypothesisGenerator([CandidateProposal("mom", GOOD_CODE)]),
+        bars,
+        incumbent_metrics={"mean_ic": 0.0},
+        sandbox_mode="bwrap",
+    )
+    assert result.stop_reason == "sandbox_unavailable"
+    assert result.records[0].verdict == "crash"
+    assert "SandboxUnavailable" in " ".join(result.records[0].reasons)
+
+
+def test_live_generator_forces_bwrap_no_subprocess_fallback(bars):
+    class LiveGen:
+        expected_calls_per_proposal = 1
+        requires_bwrap_sandbox = True
+
+        def generate(self, context):
+            return CandidateProposal("live", GOOD_CODE)
+
+    result = run_campaign(
+        _spec(), LiveGen(), bars, incumbent_metrics={"mean_ic": 0.0}
+    )
+    assert result.stop_reason == "sandbox_unavailable"
+    assert result.records[0].verdict == "crash"
+
+
+def test_generator_exception_logged_and_campaign_survives(bars, tmp_path):
+    class FlakyGen:
+        expected_calls_per_proposal = 1
+        requires_bwrap_sandbox = False
+
+        def __init__(self):
+            self.calls = 0
+
+        def generate(self, context):
+            self.calls += 1
+            if self.calls == 1:
+                raise RuntimeError("generator exploded")
+            if self.calls > 2:
+                from advisorai.research.autoresearch import GeneratorExhausted
+
+                raise GeneratorExhausted("done")
+            return CandidateProposal("bad", REVERSED_CODE)
+
+    log = tmp_path / "campaign.jsonl"
+    result = run_campaign(
+        _spec(), FlakyGen(), bars, incumbent_metrics={"mean_ic": 0.0}, log_path=log
+    )
+    assert [r.verdict for r in result.records] == ["crash", "discard"]
+    assert result.records[0].family == "generator_error"
+    assert "generator exploded" in " ".join(result.records[0].reasons)
+    assert len(log.read_text().splitlines()) == 2
+
+
+def test_registry_exception_logged_not_lost(bars, tmp_path):
+    class BrokenRegistry:
+        def count(self, record_type=None):
+            return 0
+
+        def store(self, record, *, record_type):
+            raise RuntimeError("db on fire")
+
+        def link(self, *args):
+            pass
+
+    log = tmp_path / "campaign.jsonl"
+    result = run_campaign(
+        _spec(),
+        FakeHypothesisGenerator([CandidateProposal("bad", REVERSED_CODE)]),
+        bars,
+        incumbent_metrics={"mean_ic": 0.0},
+        registry=BrokenRegistry(),
+        log_path=log,
+    )
+    rec = result.records[0]
+    assert rec.verdict == "discard"
+    assert any("registry_store_failed" in r for r in rec.reasons)
+    assert "registry_store_failed" in log.read_text()
+
+
+def test_spec_validation_guards():
+    with pytest.raises(ValueError, match="trial_timeout_seconds"):
+        CampaignSpec(trial_timeout_seconds=0)
+    with pytest.raises(ValueError, match="top_k"):
+        CampaignSpec(top_k=0)
+    with pytest.raises(ValueError, match="ic thresholds"):
+        CampaignSpec(min_delta=-0.1)
+
+
+def test_load_bars_json_truncating_loader(tmp_path):
+    bars23 = _make_bars(extra_2023=True)
+    path = tmp_path / "bars.json"
+    write_bars_json(bars23, path)
+    loaded = load_bars_json(path, window_end="2022-12-31")
+    assert loaded.calendar[-1] <= "2022-12-31"
+    assert all(d <= "2022-12-31" for row in loaded.closes.values() for d in row)
