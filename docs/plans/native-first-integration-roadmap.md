@@ -574,6 +574,42 @@ Start at **I1 now**: establish the pinned NautilusTrader runtime, replace the in
 
 **No phase is completed merely by writing this roadmap.**
 
+## OpenCode ecosystem probe (2026-12-11) — docs only, no admission
+
+- **Now works:** nothing new operationally. Dated official-docs probe plus
+  one unauthenticated public catalogue GET (119 models, zero-price fields
+  verified for the free set and `jev-1.13-free`): US$0 spent, no inference
+  call, no authenticated request (no `OPENCODE_API_KEY` present by name in
+  env or registry; `CredentialResolver` would fail closed on the unknown
+  name today).
+  Evidence: [`opencode-ecosystem-probe-2026-12-11.md`](opencode-ecosystem-probe-2026-12-11.md).
+- **Acceptance:** entitlement distinctions recorded from official docs —
+  Console free chat is native-client-only (HTTP 403 for other clients even
+  with a key), Go chat expects genuine coding-agent traffic under the
+  client's own identity/session, and SystemOne decision / Go
+  decision+embedding traffic is the any-client surface. No
+  client-identity or session-header spoofing is proposed anywhere in the
+  design; gateway aliases name the entitlement, post-response
+  `billing_source` is verified fail-closed, and Go subscription presence
+  is recorded as unverifiable without an account. Probe PASS as a docs
+  slice; provider integration remains **not present / not admitted**.
+- **Still missing:** owner-created Console key and a deliberate one-scope
+  registry addition, an owner Go-subscription decision, region
+  eligibility for `muse-ember-1.1-free`, and the separately authorised
+  qualification slice (keyed model lists, then one bounded SystemOne
+  decision call). Owner: project owner (§8 of the probe).
+- **Next deliverable:** only on that authorisation — keyed catalogue
+  preflight through the canonical gateway's existing zero-price check,
+  then one capped `jev` decision call with recorded
+  `billing_source`/cost. No chat inference in that slice either.
+- **Links:** probe doc above; official docs
+  https://opencode.ai/docs/console/models/ ,
+  https://opencode.ai/docs/console/go/ ,
+  https://opencode.ai/docs/console/api/inference/ ,
+  https://opencode.ai/docs/console/api/models/ ,
+  https://opencode.ai/docs/models/ ; canonical adapter
+  `src/advisorai/gateway/free_route.py`.
+
 **Evidence note (2026-12-11, docs only — no status change):** direct
 Gemini/Gemma verification found both `GOOGLE_API_KEY` and
 `GEMINI_API_KEY` absent from the only scope that can carry them
