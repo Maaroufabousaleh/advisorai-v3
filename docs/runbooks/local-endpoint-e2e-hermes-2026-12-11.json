@@ -1,0 +1,156 @@
+{
+  "auth": {
+    "all_paid_false": true,
+    "budget_approved": false,
+    "correct_token_status": 200,
+    "paid_alias_probe": {
+      "code": "model_not_found",
+      "status": 404
+    },
+    "visible_aliases": [
+      "advisor-fast"
+    ],
+    "wrong_token_code": "unauthorized",
+    "wrong_token_status": 401
+  },
+  "baseline_303": {
+    "estimated_cost_usd": 0.0,
+    "hermes_elapsed_seconds": 10.671,
+    "model_calls": 2,
+    "source": "docs/runbooks/external-hermes-real-smoke-2026-12-11.json (recorded, not re-run)",
+    "status": "completed",
+    "usage_model": "hermes-smoke-free"
+  },
+  "bounds": {
+    "alias": "advisor-fast",
+    "endpoint": "127.0.0.1:4000",
+    "max_upstream_attempts_total": 8,
+    "prior_upstream_attempts": 6,
+    "spacing_seconds": 20.0
+  },
+  "cost_usd": {
+    "billed_sum": 0,
+    "estimated_sum": 0
+  },
+  "credential_source_name": "OPENROUTER_API_KEY",
+  "curl_phases": "skipped: proved in the prior run (see bounds.prior_upstream_attempts)",
+  "delegate_log": [
+    {
+      "at": "2026-12-12T01:55:04.991379+00:00",
+      "dispatch_started_at": "2026-12-12T01:55:04.995488+00:00",
+      "invocation_mode": "tool_optional",
+      "messages": [
+        {
+          "chars": 5167,
+          "content_sha256": "c37356a878bd20c8e6e0f6522764b04aea2a99fd972a8c93a5d2e7028b2a1b4b",
+          "role": "system"
+        },
+        {
+          "chars": 869,
+          "content_sha256": "354a9cc414412eff2d6fc6d1f2551357d640a322e90bea4b58eeb6f69c8fa88e",
+          "role": "user"
+        }
+      ],
+      "messages_sha256": "e60ec9fbe29c9e14bdfa6361e2757012091c33bbdd7bf5c0291c0b300590b3fd",
+      "phase": "hermes",
+      "requested_route_model": "meta/muse-ember-1.1:free",
+      "tools": [
+        "patch",
+        "read_file",
+        "search_files",
+        "write_file"
+      ]
+    }
+  ],
+  "endpoint_started": true,
+  "endpoint_stopped": true,
+  "finished_at": "2026-12-12T01:56:26.586560+00:00",
+  "hermes": {
+    "bwrap_net_unshared": true,
+    "child_env_names": [
+      "HERMES_HOME",
+      "HERMES_MAX_ITERATIONS",
+      "HOME",
+      "LC_CTYPE",
+      "OPENAI_API_KEY",
+      "OPENAI_BASE_URL",
+      "PATH",
+      "PWD",
+      "TMPDIR"
+    ],
+    "delegate_calls": 1,
+    "elapsed_seconds": 71.545,
+    "exit_code": 0,
+    "fs_write_probe": {
+      "/sandbox-escape-marker": "wrote",
+      "/tmp/hermes-smoke-venv/escape-marker": "OSError"
+    },
+    "hermes_config_model": "advisor-fast",
+    "hermes_env_timeouts": {
+      "HERMES_API_TIMEOUT": "900",
+      "HERMES_STREAM_READ_TIMEOUT": "900",
+      "HERMES_STREAM_STALE_TIMEOUT": "900"
+    },
+    "isolation_probe": {
+      "dns_openrouter_ai": "gaierror",
+      "https_openrouter": "URLError",
+      "tcp_external": "OSError",
+      "tcp_inner_relay": "connected"
+    },
+    "prompt_sha256": "d2a9dde77e310b704475047d13b6f3243551840df1852663071457c8f0e15cf2",
+    "prompt_verbatim_in_user_message": false,
+    "status": "failed",
+    "stderr_tail": "",
+    "stdout_tail": "API call failed after 1 retries: Connection error.\n",
+    "stream_shim": {
+      "note": "harness-only SSE translation; endpoint untouched",
+      "port": 36385,
+      "stats": {
+        "stream_translated": 0
+      }
+    },
+    "usage": {
+      "api_calls": 1,
+      "completed": false,
+      "cost_status": null,
+      "estimated_cost_usd": null,
+      "failed": true,
+      "input_tokens": null,
+      "model": null,
+      "output_tokens": null,
+      "total_tokens": null
+    },
+    "validator": "failed:hermes_artifact_missing"
+  },
+  "schema": "advisorai.local-endpoint-e2e/v1",
+  "secret_values_absent_from_evidence": true,
+  "started_at": "2026-12-12T01:54:56.709503+00:00",
+  "status": "failed",
+  "tokens": {
+    "file": ".advisorai-coord/local-endpoint-e2e.tokens.json (gitignored, hashes only)",
+    "scopes": [
+      {
+        "aliases": [
+          "advisor-fast"
+        ],
+        "daily_budget": 10,
+        "name": "e2e-hermes"
+      },
+      {
+        "aliases": [
+          "advisor-fast"
+        ],
+        "daily_budget": null,
+        "name": "e2e-curl"
+      },
+      {
+        "aliases": [
+          "advisor-fast"
+        ],
+        "daily_budget": 3,
+        "name": "e2e-quota"
+      }
+    ]
+  },
+  "upstream_attempts_total": 0
+}
