@@ -1,0 +1,820 @@
+{
+  "campaign_totals": {
+    "cost_statuses": [
+      "unknown",
+      "unknown",
+      "unknown",
+      "unknown",
+      null
+    ],
+    "estimated_cost_usd_numeric_sum": 0.0,
+    "loop_total_calls": 9,
+    "models_reported": [
+      "hermes-smoke-free",
+      "hermes-smoke-free",
+      "hermes-smoke-free",
+      "hermes-smoke-free",
+      null
+    ],
+    "observed_calls_by_trial": [
+      2,
+      2,
+      3,
+      2,
+      null
+    ],
+    "observed_upstream_calls": 9,
+    "promoted": false,
+    "stop_reason": "infrastructure_failed",
+    "trials_attempted": 4,
+    "wall_seconds_loop": 486.073
+  },
+  "final_dev_incumbent": {
+    "ew_net_pct": 281.363190475246,
+    "fold_wins_vs_ew": 5,
+    "folds": {
+      "2016": {
+        "beat_ew": false,
+        "comp_net_pct": 24.03255232293411,
+        "ew_universe_net_pct": 31.05447838114861,
+        "mean_ic": -0.02334921696643494,
+        "spy_net_pct": 20.028431338079812
+      },
+      "2017": {
+        "beat_ew": true,
+        "comp_net_pct": 48.487555818966065,
+        "ew_universe_net_pct": 36.1081097093805,
+        "mean_ic": 0.06573994314755793,
+        "spy_net_pct": 22.728896957875165
+      },
+      "2018": {
+        "beat_ew": true,
+        "comp_net_pct": 4.69691853112435,
+        "ew_universe_net_pct": 1.999344400014147,
+        "mean_ic": 0.02495865054929832,
+        "spy_net_pct": -5.835478767200019
+      },
+      "2019": {
+        "beat_ew": true,
+        "comp_net_pct": 40.34529242773062,
+        "ew_universe_net_pct": 37.84442492224187,
+        "mean_ic": 0.006531486964447596,
+        "spy_net_pct": 29.168337943287327
+      },
+      "2020": {
+        "beat_ew": true,
+        "comp_net_pct": 64.53977141925245,
+        "ew_universe_net_pct": 46.607485445174504,
+        "mean_ic": 0.022981056596174405,
+        "spy_net_pct": 20.039245590354348
+      },
+      "2021": {
+        "beat_ew": false,
+        "comp_net_pct": 2.910284124592599,
+        "ew_universe_net_pct": 26.236323076986913,
+        "mean_ic": -0.03320658023828669,
+        "spy_net_pct": 24.026314212796752
+      },
+      "2022": {
+        "beat_ew": true,
+        "comp_net_pct": 12.644849677868631,
+        "ew_universe_net_pct": -14.394273905621425,
+        "mean_ic": 0.06293945676964545,
+        "spy_net_pct": -15.970262350648923
+      }
+    },
+    "max_date_used": "2022-12-30",
+    "max_interval_end": "2022-12-27",
+    "mean_eligible": 98.25619834710744,
+    "mean_ic": 0.01785132666066609,
+    "n_folds": 7,
+    "n_ic_signals": 363,
+    "n_intervals": 363,
+    "one_way_turnover": 42.10000000000003,
+    "pooled_gross_pct": 439.66757395404625,
+    "pooled_net_pct": 417.41749929586734,
+    "span": [
+      "2016-01-11",
+      "2022-12-27"
+    ],
+    "spy_net_pct": 124.82657637424941,
+    "window_end": "2022-12-31"
+  },
+  "finished_at": "2026-12-12T01:52:24.096333+00:00",
+  "generation": {
+    "campaign_call_cap": 40,
+    "candidate_eval": "loop bwrap no-network runner (fail-closed)",
+    "network_mode": "isolated",
+    "per_generation_call_cap": 5,
+    "upstream_model": "openrouter/meta/muse-ember-1.1:free"
+  },
+  "head_at_run_start": "409e434d8613b1b6f1f8bac7059bb446154d6670",
+  "incumbent_reevaluated": {
+    "ew_net_pct": 281.363190475246,
+    "fold_wins_vs_ew": 5,
+    "folds": {
+      "2016": {
+        "beat_ew": false,
+        "comp_net_pct": 24.03255232293411,
+        "ew_universe_net_pct": 31.05447838114861,
+        "mean_ic": -0.02334921696643494,
+        "spy_net_pct": 20.028431338079812
+      },
+      "2017": {
+        "beat_ew": true,
+        "comp_net_pct": 48.487555818966065,
+        "ew_universe_net_pct": 36.1081097093805,
+        "mean_ic": 0.06573994314755793,
+        "spy_net_pct": 22.728896957875165
+      },
+      "2018": {
+        "beat_ew": true,
+        "comp_net_pct": 4.69691853112435,
+        "ew_universe_net_pct": 1.999344400014147,
+        "mean_ic": 0.02495865054929832,
+        "spy_net_pct": -5.835478767200019
+      },
+      "2019": {
+        "beat_ew": true,
+        "comp_net_pct": 40.34529242773062,
+        "ew_universe_net_pct": 37.84442492224187,
+        "mean_ic": 0.006531486964447596,
+        "spy_net_pct": 29.168337943287327
+      },
+      "2020": {
+        "beat_ew": true,
+        "comp_net_pct": 64.53977141925245,
+        "ew_universe_net_pct": 46.607485445174504,
+        "mean_ic": 0.022981056596174405,
+        "spy_net_pct": 20.039245590354348
+      },
+      "2021": {
+        "beat_ew": false,
+        "comp_net_pct": 2.910284124592599,
+        "ew_universe_net_pct": 26.236323076986913,
+        "mean_ic": -0.03320658023828669,
+        "spy_net_pct": 24.026314212796752
+      },
+      "2022": {
+        "beat_ew": true,
+        "comp_net_pct": 12.644849677868631,
+        "ew_universe_net_pct": -14.394273905621425,
+        "mean_ic": 0.06293945676964545,
+        "spy_net_pct": -15.970262350648923
+      }
+    },
+    "max_date_used": "2022-12-30",
+    "max_interval_end": "2022-12-27",
+    "mean_eligible": 98.25619834710744,
+    "mean_ic": 0.01785132666066609,
+    "n_folds": 7,
+    "n_ic_signals": 363,
+    "n_intervals": 363,
+    "one_way_turnover": 42.10000000000003,
+    "pooled_gross_pct": 439.66757395404625,
+    "pooled_net_pct": 417.41749929586734,
+    "span": [
+      "2016-01-11",
+      "2022-12-27"
+    ],
+    "spy_net_pct": 124.82657637424941,
+    "window_end": "2022-12-31"
+  },
+  "measurement": {
+    "campaign1_reference": {
+      "evaluated": 3,
+      "evaluated_rate": 0.3333,
+      "trials": 9
+    },
+    "definition": "valid_generation_rate = completed contract-valid generations / trials attempted; evaluated_rate = trials with metrics is not None / trials attempted (preregistered 2026-12-11; campaign-1 reference 3/9 evaluated)",
+    "distinct_candidate_code_sha256": 4,
+    "distinct_hypotheses": 4,
+    "evaluated_above_campaign1_count": true,
+    "evaluated_rate": 1.0,
+    "evaluated_trials": 4,
+    "failure_taxonomy_counts": {
+      "evaluated": 4
+    },
+    "infra_stop_detail": {
+      "credential_source_name": "OPENROUTER_API_KEY",
+      "failure_message": "loopback_relay_host_failed:uds_not_ready",
+      "failure_type": "GeneratorInfrastructureFailure",
+      "per_generation_cap": 5,
+      "proxy_alias": "hermes-smoke-free",
+      "proxy_model_ids": [
+        "hermes-smoke-free"
+      ],
+      "status": "failed",
+      "trial_index": 4,
+      "upstream_model": "openrouter/meta/muse-ember-1.1:free"
+    },
+    "per_trial_taxonomy": [
+      {
+        "category": "evaluated",
+        "trial_index": 0
+      },
+      {
+        "category": "evaluated",
+        "trial_index": 1
+      },
+      {
+        "category": "evaluated",
+        "trial_index": 2
+      },
+      {
+        "category": "evaluated",
+        "trial_index": 3
+      }
+    ],
+    "trials_attempted": 4,
+    "valid_generation_rate": 1.0,
+    "valid_generations": 4
+  },
+  "persistence": {
+    "jsonl_lines": 4,
+    "jsonl_matches_trials": true,
+    "registry_counts_after": {
+      "experiment": 4,
+      "factor": 4,
+      "promotion": 0,
+      "validation": 0
+    },
+    "registry_counts_before": {
+      "experiment": 0,
+      "factor": 0,
+      "promotion": 0,
+      "validation": 0
+    }
+  },
+  "preregistration": "docs/plans/autoresearch-campaign2-preregistration-2026-12-11.md",
+  "preregistration_in_head_before_trials": true,
+  "provider": {
+    "bars_calendar_days": 3272,
+    "bars_max_date": "2022-12-30",
+    "bars_n_symbols": 105,
+    "manifest_verified_files": 632,
+    "root": "/tmp/omp-baselines/artifacts/qlib-universe",
+    "sealed_2023plus": true
+  },
+  "schema": "advisorai.autoresearch-campaign2/v1",
+  "secret_values_absent_from_records": true,
+  "spec": {
+    "call_budget": 40,
+    "campaign_id": "campaign2-2026-12-11",
+    "dev_years": [
+      2016,
+      2017,
+      2018,
+      2019,
+      2020,
+      2021,
+      2022
+    ],
+    "hypothesis_families": [
+      "short-term reversal (1-5d horizons)",
+      "low-volatility (vol-scaled/reward-to-vol ranking)",
+      "vol-scaled momentum refinement (T3 lineage)"
+    ],
+    "ic_min": 0.03,
+    "ic_tightening_per_trial": 0.001,
+    "incumbent_ic_276_recorded": 0.0179,
+    "incumbent_name": "mom12_1",
+    "min_delta": 0.005,
+    "min_fold_wins": 4,
+    "trial_budget": 12,
+    "wall_budget_seconds": 1800.0,
+    "window_end": "2022-12-31"
+  },
+  "started_at": "2026-12-12T01:44:17.968014+00:00",
+  "trials": [
+    {
+      "adjusted_ic_min": 0.03,
+      "calls_used": 2,
+      "campaign_id": "campaign2-2026-12-11",
+      "code_sha256": "54dc8c950ac3f2c7470ba9ae24950c070b404772096423d1aa5e36feae927402",
+      "family": "short-term reversal (1-5d horizons)",
+      "generation_detail": {
+        "artifact_sha256": "54dc8c950ac3f2c7470ba9ae24950c070b404772096423d1aa5e36feae927402",
+        "bwrap": {
+          "cap_drop_all": true,
+          "clearenv": true,
+          "net_unshared": true,
+          "network_mode": "isolated",
+          "unshare_flags": [
+            "--unshare-all"
+          ]
+        },
+        "credential_source_name": "OPENROUTER_API_KEY",
+        "hermes_elapsed_seconds": 64.531,
+        "hermes_exit_code": 0,
+        "hermes_stderr_tail": "",
+        "hermes_stdout_tail": "done\n",
+        "hermes_timed_out": false,
+        "observed_upstream_calls": 2,
+        "per_generation_cap": 5,
+        "proxy_alias": "hermes-smoke-free",
+        "proxy_model_ids": [
+          "hermes-smoke-free"
+        ],
+        "status": "completed",
+        "trial_index": 0,
+        "uds_relay": {
+          "socket_name": "proxy.sock",
+          "via_unix_socket": true
+        },
+        "upstream_cap_breached": false,
+        "upstream_model": "openrouter/meta/muse-ember-1.1:free",
+        "usage": {
+          "api_calls": 2,
+          "completed": true,
+          "cost_status": "unknown",
+          "estimated_cost_usd": 0.0,
+          "failed": false,
+          "input_tokens": 2032,
+          "model": "hermes-smoke-free",
+          "output_tokens": 4422,
+          "total_tokens": 13598
+        }
+      },
+      "hypothesis_summary": "vol-scaled 1-5d reversal; oversold names relative to prior 60d vol bounce",
+      "incumbent_mean_ic": 0.01785132666066609,
+      "metrics": {
+        "ew_net_pct": 281.363190475246,
+        "fold_wins_vs_ew": 5,
+        "folds": {
+          "2016": {
+            "beat_ew": true,
+            "comp_net_pct": 32.251865335899566,
+            "ew_universe_net_pct": 31.05447838114861,
+            "mean_ic": 0.032244257792202385,
+            "spy_net_pct": 20.028431338079812
+          },
+          "2017": {
+            "beat_ew": true,
+            "comp_net_pct": 39.39360517262542,
+            "ew_universe_net_pct": 36.1081097093805,
+            "mean_ic": 0.01844312602291326,
+            "spy_net_pct": 22.728896957875165
+          },
+          "2018": {
+            "beat_ew": false,
+            "comp_net_pct": 1.0960662024553924,
+            "ew_universe_net_pct": 1.999344400014147,
+            "mean_ic": 0.024918823229588348,
+            "spy_net_pct": -5.835478767200019
+          },
+          "2019": {
+            "beat_ew": true,
+            "comp_net_pct": 40.15829868316627,
+            "ew_universe_net_pct": 37.84442492224187,
+            "mean_ic": 0.03822993796773631,
+            "spy_net_pct": 29.168337943287327
+          },
+          "2020": {
+            "beat_ew": true,
+            "comp_net_pct": 88.68643979978516,
+            "ew_universe_net_pct": 46.607485445174504,
+            "mean_ic": 0.04237264781019606,
+            "spy_net_pct": 20.039245590354348
+          },
+          "2021": {
+            "beat_ew": false,
+            "comp_net_pct": 11.096356905532922,
+            "ew_universe_net_pct": 26.236323076986913,
+            "mean_ic": -0.03940329524773703,
+            "spy_net_pct": 24.026314212796752
+          },
+          "2022": {
+            "beat_ew": true,
+            "comp_net_pct": -0.08273823379473244,
+            "ew_universe_net_pct": -14.394273905621425,
+            "mean_ic": 0.029229317851959355,
+            "spy_net_pct": -15.970262350648923
+          }
+        },
+        "max_date_used": "2022-12-30",
+        "max_interval_end": "2022-12-27",
+        "mean_eligible": 99.55096418732782,
+        "mean_ic": 0.020875273868603113,
+        "n_folds": 7,
+        "n_ic_signals": 363,
+        "n_intervals": 363,
+        "one_way_turnover": 283.7500000000001,
+        "pooled_gross_pct": 625.2899509452182,
+        "pooled_net_pct": 446.04862268821455,
+        "span": [
+          "2016-01-11",
+          "2022-12-27"
+        ],
+        "spy_net_pct": 124.82657637424941,
+        "window_end": "2022-12-31"
+      },
+      "promoted": false,
+      "reasons": [
+        "ic_below_adjusted_min:0.020875273868603113<0.0300",
+        "ic_below_incumbent_plus_min_delta:0.020875273868603113<0.0229"
+      ],
+      "trial_id": "35a14440-16d2-50bc-8ef7-f8a0d6d0aaa7",
+      "trial_index": 0,
+      "verdict": "discard",
+      "wall_seconds": 86.64001540000027
+    },
+    {
+      "adjusted_ic_min": 0.031,
+      "calls_used": 2,
+      "campaign_id": "campaign2-2026-12-11",
+      "code_sha256": "22e9e8d6344eb337ea8d0c0666222fe6f42f23a5b8e3a3694cca794057923313",
+      "family": "vol-scaled momentum refinement (T3 lineage)",
+      "generation_detail": {
+        "artifact_sha256": "22e9e8d6344eb337ea8d0c0666222fe6f42f23a5b8e3a3694cca794057923313",
+        "bwrap": {
+          "cap_drop_all": true,
+          "clearenv": true,
+          "net_unshared": true,
+          "network_mode": "isolated",
+          "unshare_flags": [
+            "--unshare-all"
+          ]
+        },
+        "credential_source_name": "OPENROUTER_API_KEY",
+        "hermes_elapsed_seconds": 28.016,
+        "hermes_exit_code": 0,
+        "hermes_stderr_tail": "",
+        "hermes_stdout_tail": "done\n",
+        "hermes_timed_out": false,
+        "observed_upstream_calls": 2,
+        "per_generation_cap": 5,
+        "proxy_alias": "hermes-smoke-free",
+        "proxy_model_ids": [
+          "hermes-smoke-free"
+        ],
+        "status": "completed",
+        "trial_index": 1,
+        "uds_relay": {
+          "socket_name": "proxy.sock",
+          "via_unix_socket": true
+        },
+        "upstream_cap_breached": false,
+        "upstream_model": "openrouter/meta/muse-ember-1.1:free",
+        "usage": {
+          "api_calls": 2,
+          "completed": true,
+          "cost_status": "unknown",
+          "estimated_cost_usd": 0.0,
+          "failed": false,
+          "input_tokens": 6395,
+          "model": "hermes-smoke-free",
+          "output_tokens": 6714,
+          "total_tokens": 16157
+        }
+      },
+      "hypothesis_summary": "soft-clipped risk-adjusted 12-1 and 6-1 momentum minus vol-scaled 5-day reversal, with a modest low-volatility tilt",
+      "incumbent_mean_ic": 0.01785132666066609,
+      "metrics": {
+        "ew_net_pct": 281.363190475246,
+        "fold_wins_vs_ew": 3,
+        "folds": {
+          "2016": {
+            "beat_ew": false,
+            "comp_net_pct": 18.84692562518222,
+            "ew_universe_net_pct": 31.05447838114861,
+            "mean_ic": -0.012604385590478773,
+            "spy_net_pct": 20.028431338079812
+          },
+          "2017": {
+            "beat_ew": true,
+            "comp_net_pct": 42.12176105335037,
+            "ew_universe_net_pct": 36.1081097093805,
+            "mean_ic": 0.05188404470669308,
+            "spy_net_pct": 22.728896957875165
+          },
+          "2018": {
+            "beat_ew": true,
+            "comp_net_pct": 3.237805085870593,
+            "ew_universe_net_pct": 1.999344400014147,
+            "mean_ic": 0.021203706931078172,
+            "spy_net_pct": -5.835478767200019
+          },
+          "2019": {
+            "beat_ew": false,
+            "comp_net_pct": 29.50956810895562,
+            "ew_universe_net_pct": 37.84442492224187,
+            "mean_ic": -0.0007932478310259154,
+            "spy_net_pct": 29.168337943287327
+          },
+          "2020": {
+            "beat_ew": false,
+            "comp_net_pct": 44.54449823654747,
+            "ew_universe_net_pct": 46.607485445174504,
+            "mean_ic": 0.018560171733817393,
+            "spy_net_pct": 20.039245590354348
+          },
+          "2021": {
+            "beat_ew": false,
+            "comp_net_pct": 7.50082605485527,
+            "ew_universe_net_pct": 26.236323076986913,
+            "mean_ic": -0.044076098120680626,
+            "spy_net_pct": 24.026314212796752
+          },
+          "2022": {
+            "beat_ew": true,
+            "comp_net_pct": 14.33093603476272,
+            "ew_universe_net_pct": -14.394273905621425,
+            "mean_ic": 0.06664918100767156,
+            "spy_net_pct": -15.970262350648923
+          }
+        },
+        "max_date_used": "2022-12-30",
+        "max_interval_end": "2022-12-27",
+        "mean_eligible": 98.25619834710744,
+        "mean_ic": 0.01412693442767595,
+        "n_folds": 7,
+        "n_ic_signals": 363,
+        "n_intervals": 363,
+        "one_way_turnover": 129.54999999999995,
+        "pooled_gross_pct": 357.14384519800177,
+        "pooled_net_pct": 301.5863907272303,
+        "span": [
+          "2016-01-11",
+          "2022-12-27"
+        ],
+        "spy_net_pct": 124.82657637424941,
+        "window_end": "2022-12-31"
+      },
+      "promoted": false,
+      "reasons": [
+        "ic_below_adjusted_min:0.01412693442767595<0.0310",
+        "ic_below_incumbent_plus_min_delta:0.01412693442767595<0.0229",
+        "fold_wins_below_min:3<4"
+      ],
+      "trial_id": "afffb69f-8f9c-503d-aabb-069e40fa2c20",
+      "trial_index": 1,
+      "verdict": "discard",
+      "wall_seconds": 47.84073276900017
+    },
+    {
+      "adjusted_ic_min": 0.032,
+      "calls_used": 3,
+      "campaign_id": "campaign2-2026-12-11",
+      "code_sha256": "881d8b852ba9c4f21e6c8d5b31a9e8743271c7092f2a9bb7790407c8be53ecde",
+      "family": "short-term reversal (1-5d horizons)",
+      "generation_detail": {
+        "artifact_sha256": "881d8b852ba9c4f21e6c8d5b31a9e8743271c7092f2a9bb7790407c8be53ecde",
+        "bwrap": {
+          "cap_drop_all": true,
+          "clearenv": true,
+          "net_unshared": true,
+          "network_mode": "isolated",
+          "unshare_flags": [
+            "--unshare-all"
+          ]
+        },
+        "credential_source_name": "OPENROUTER_API_KEY",
+        "hermes_elapsed_seconds": 136.235,
+        "hermes_exit_code": 0,
+        "hermes_stderr_tail": "",
+        "hermes_stdout_tail": "done\n",
+        "hermes_timed_out": false,
+        "observed_upstream_calls": 3,
+        "per_generation_cap": 5,
+        "proxy_alias": "hermes-smoke-free",
+        "proxy_model_ids": [
+          "hermes-smoke-free"
+        ],
+        "status": "completed",
+        "trial_index": 2,
+        "uds_relay": {
+          "socket_name": "proxy.sock",
+          "via_unix_socket": true
+        },
+        "upstream_cap_breached": false,
+        "upstream_model": "openrouter/meta/muse-ember-1.1:free",
+        "usage": {
+          "api_calls": 2,
+          "completed": true,
+          "cost_status": "unknown",
+          "estimated_cost_usd": 0.0,
+          "failed": false,
+          "input_tokens": 807,
+          "model": "hermes-smoke-free",
+          "output_tokens": 7033,
+          "total_tokens": 16520
+        }
+      },
+      "hypothesis_summary": "vol-scaled tanh-clipped 2/5/10/21d reversal; moderate oversold moves bounce most, extremes capped",
+      "incumbent_mean_ic": 0.01785132666066609,
+      "metrics": {
+        "ew_net_pct": 281.363190475246,
+        "fold_wins_vs_ew": 4,
+        "folds": {
+          "2016": {
+            "beat_ew": true,
+            "comp_net_pct": 41.05258261731595,
+            "ew_universe_net_pct": 31.05447838114861,
+            "mean_ic": 0.0407241652749952,
+            "spy_net_pct": 20.028431338079812
+          },
+          "2017": {
+            "beat_ew": false,
+            "comp_net_pct": 31.716335539081754,
+            "ew_universe_net_pct": 36.1081097093805,
+            "mean_ic": 0.0015136424325953974,
+            "spy_net_pct": 22.728896957875165
+          },
+          "2018": {
+            "beat_ew": false,
+            "comp_net_pct": -0.9633951029781485,
+            "ew_universe_net_pct": 1.999344400014147,
+            "mean_ic": 0.004385841654935298,
+            "spy_net_pct": -5.835478767200019
+          },
+          "2019": {
+            "beat_ew": true,
+            "comp_net_pct": 41.68003958272624,
+            "ew_universe_net_pct": 37.84442492224187,
+            "mean_ic": 0.03165803559158354,
+            "spy_net_pct": 29.168337943287327
+          },
+          "2020": {
+            "beat_ew": true,
+            "comp_net_pct": 83.87836899254604,
+            "ew_universe_net_pct": 46.607485445174504,
+            "mean_ic": 0.02575558905209822,
+            "spy_net_pct": 20.039245590354348
+          },
+          "2021": {
+            "beat_ew": false,
+            "comp_net_pct": 19.185994080546664,
+            "ew_universe_net_pct": 26.236323076986913,
+            "mean_ic": -0.019771767081960545,
+            "spy_net_pct": 24.026314212796752
+          },
+          "2022": {
+            "beat_ew": true,
+            "comp_net_pct": -3.3413046322747886,
+            "ew_universe_net_pct": -14.394273905621425,
+            "mean_ic": 0.018234086668048932,
+            "spy_net_pct": -15.970262350648923
+          }
+        },
+        "max_date_used": "2022-12-30",
+        "max_interval_end": "2022-12-27",
+        "mean_eligible": 99.5840220385675,
+        "mean_ic": 0.014653626122631939,
+        "n_folds": 7,
+        "n_ic_signals": 363,
+        "n_intervals": 363,
+        "one_way_turnover": 223.50000000000003,
+        "pooled_gross_pct": 589.757512376278,
+        "pooled_net_pct": 451.5697161027524,
+        "span": [
+          "2016-01-11",
+          "2022-12-27"
+        ],
+        "spy_net_pct": 124.82657637424941,
+        "window_end": "2022-12-31"
+      },
+      "promoted": false,
+      "reasons": [
+        "ic_below_adjusted_min:0.014653626122631939<0.0320",
+        "ic_below_incumbent_plus_min_delta:0.014653626122631939<0.0229"
+      ],
+      "trial_id": "ac08f09c-aca3-5de9-881f-9aae68330896",
+      "trial_index": 2,
+      "verdict": "discard",
+      "wall_seconds": 158.5439758700013
+    },
+    {
+      "adjusted_ic_min": 0.033,
+      "calls_used": 2,
+      "campaign_id": "campaign2-2026-12-11",
+      "code_sha256": "5b0b65cc9ea89ac7299c28e5a79b21a55810bd6b650455240654432fb35826bc",
+      "family": "short-term reversal (1-5d horizons)",
+      "generation_detail": {
+        "artifact_sha256": "5b0b65cc9ea89ac7299c28e5a79b21a55810bd6b650455240654432fb35826bc",
+        "bwrap": {
+          "cap_drop_all": true,
+          "clearenv": true,
+          "net_unshared": true,
+          "network_mode": "isolated",
+          "unshare_flags": [
+            "--unshare-all"
+          ]
+        },
+        "credential_source_name": "OPENROUTER_API_KEY",
+        "hermes_elapsed_seconds": 108.257,
+        "hermes_exit_code": 0,
+        "hermes_stderr_tail": "",
+        "hermes_stdout_tail": "done\n",
+        "hermes_timed_out": false,
+        "observed_upstream_calls": 2,
+        "per_generation_cap": 5,
+        "proxy_alias": "hermes-smoke-free",
+        "proxy_model_ids": [
+          "hermes-smoke-free"
+        ],
+        "status": "completed",
+        "trial_index": 3,
+        "uds_relay": {
+          "socket_name": "proxy.sock",
+          "via_unix_socket": true
+        },
+        "upstream_cap_breached": false,
+        "upstream_model": "openrouter/meta/muse-ember-1.1:free",
+        "usage": {
+          "api_calls": 2,
+          "completed": true,
+          "cost_status": "unknown",
+          "estimated_cost_usd": 0.0,
+          "failed": false,
+          "input_tokens": 2341,
+          "model": "hermes-smoke-free",
+          "output_tokens": 9347,
+          "total_tokens": 19088
+        }
+      },
+      "hypothesis_summary": "vol-scaled, clipped 1-5d reversal bounce amplified when the prior 20d trend ending 5d ago aligns (dips in uptrends bounce, rallies in downtrends fail), using prior-regime volatility only",
+      "incumbent_mean_ic": 0.01785132666066609,
+      "metrics": {
+        "ew_net_pct": 281.363190475246,
+        "fold_wins_vs_ew": 4,
+        "folds": {
+          "2016": {
+            "beat_ew": true,
+            "comp_net_pct": 34.3126032620479,
+            "ew_universe_net_pct": 31.05447838114861,
+            "mean_ic": 0.021770112315528275,
+            "spy_net_pct": 20.028431338079812
+          },
+          "2017": {
+            "beat_ew": false,
+            "comp_net_pct": 34.43311503403805,
+            "ew_universe_net_pct": 36.1081097093805,
+            "mean_ic": 0.003973210440175726,
+            "spy_net_pct": 22.728896957875165
+          },
+          "2018": {
+            "beat_ew": true,
+            "comp_net_pct": 4.27156313176098,
+            "ew_universe_net_pct": 1.999344400014147,
+            "mean_ic": 0.026397525121481864,
+            "spy_net_pct": -5.835478767200019
+          },
+          "2019": {
+            "beat_ew": false,
+            "comp_net_pct": 36.220943741997914,
+            "ew_universe_net_pct": 37.84442492224187,
+            "mean_ic": 0.02782451660964088,
+            "spy_net_pct": 29.168337943287327
+          },
+          "2020": {
+            "beat_ew": true,
+            "comp_net_pct": 103.51302742527425,
+            "ew_universe_net_pct": 46.607485445174504,
+            "mean_ic": 0.0486523533594765,
+            "spy_net_pct": 20.039245590354348
+          },
+          "2021": {
+            "beat_ew": false,
+            "comp_net_pct": 9.842176749435794,
+            "ew_universe_net_pct": 26.236323076986913,
+            "mean_ic": -0.04392069243760876,
+            "spy_net_pct": 24.026314212796752
+          },
+          "2022": {
+            "beat_ew": true,
+            "comp_net_pct": -5.701644701108988,
+            "ew_universe_net_pct": -14.394273905621425,
+            "mean_ic": 0.01820651047066143,
+            "spy_net_pct": -15.970262350648923
+          }
+        },
+        "max_date_used": "2022-12-30",
+        "max_interval_end": "2022-12-27",
+        "mean_eligible": 99.55096418732782,
+        "mean_ic": 0.01477471955411752,
+        "n_folds": 7,
+        "n_ic_signals": 363,
+        "n_intervals": 363,
+        "one_way_turnover": 290.2499999999997,
+        "pooled_gross_pct": 621.2586876090935,
+        "pooled_net_pct": 439.49275937182,
+        "span": [
+          "2016-01-11",
+          "2022-12-27"
+        ],
+        "spy_net_pct": 124.82657637424941,
+        "window_end": "2022-12-31"
+      },
+      "promoted": false,
+      "reasons": [
+        "ic_below_adjusted_min:0.01477471955411752<0.0330",
+        "ic_below_incumbent_plus_min_delta:0.01477471955411752<0.0229"
+      ],
+      "trial_id": "8d05139f-b5e4-5cbf-9eaa-8ec042a1d4eb",
+      "trial_index": 3,
+      "verdict": "discard",
+      "wall_seconds": 133.4513025740016
+    }
+  ]
+}

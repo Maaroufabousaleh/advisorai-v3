@@ -1,0 +1,344 @@
+{
+  "auth": {
+    "all_paid_false": true,
+    "budget_approved": false,
+    "correct_token_status": 200,
+    "paid_alias_probe": {
+      "code": "model_not_found",
+      "status": 404
+    },
+    "visible_aliases": [
+      "advisor-fast"
+    ],
+    "wrong_token_code": "unauthorized",
+    "wrong_token_status": 401
+  },
+  "baseline_303": {
+    "estimated_cost_usd": 0.0,
+    "hermes_elapsed_seconds": 10.671,
+    "model_calls": 2,
+    "source": "docs/runbooks/external-hermes-real-smoke-2026-12-11.json (recorded, not re-run)",
+    "status": "completed",
+    "usage_model": "hermes-smoke-free"
+  },
+  "bounds": {
+    "alias": "advisor-fast",
+    "endpoint": "127.0.0.1:4000",
+    "max_upstream_attempts": 8,
+    "spacing_seconds": 20.0
+  },
+  "cost_usd": {
+    "billed_sum": 0,
+    "estimated_sum": 0
+  },
+  "credential_source_name": "OPENROUTER_API_KEY",
+  "curl_primary": {
+    "content": "Paris",
+    "route": {
+      "actual_gateway": "openrouter",
+      "actual_model": "nvidia/nemotron-3.5-super-vl-20261015:free",
+      "actual_provider": "Nvidia",
+      "alias": "advisor-fast",
+      "estimated_cost_usd": 0.0,
+      "tier_max": "L2",
+      "tier_min": "L1"
+    },
+    "status": 200,
+    "upstream_attempts": 2
+  },
+  "delegate_log": [
+    {
+      "actual_gateway": "openrouter",
+      "actual_model": "nvidia/nemotron-3.5-super-vl-20261015:free",
+      "actual_provider": "Nvidia",
+      "at": "2026-12-12T01:46:08.533638+00:00",
+      "billed_cost_usd": 0.0,
+      "cache_hit": false,
+      "elapsed_seconds": 68.208,
+      "estimated_cost_usd": 0.0,
+      "finish_reason": "stop",
+      "input_tokens": 37,
+      "invocation_mode": "text",
+      "messages": [
+        {
+          "chars": 58,
+          "content_sha256": "2e59340c262e93c1d4a7935eec748a5fcdefa184b24c3f24aad227c04ab7a32a",
+          "role": "system"
+        },
+        {
+          "chars": 39,
+          "content_sha256": "9ed8aedbf837250a95871c33e457ab91d8d679c4006a1859623b299f875eaf40",
+          "role": "user"
+        }
+      ],
+      "messages_sha256": "f5cd5d4b39228bc0db8ea1b1f52b5551c2ae359d6926079e068d2ddafe77e110",
+      "output_tokens": 55,
+      "phase": "curl-primary",
+      "requested_route_model": "meta/muse-ember-1.1:free",
+      "routing_metadata": {
+        "cache_hit": null,
+        "fallback_reason": "blank_content_length"
+      },
+      "tool_calls": [],
+      "tools": [],
+      "upstream_attempts": 2
+    },
+    {
+      "actual_gateway": "openrouter",
+      "actual_model": "nvidia/nemotron-3.5-super-vl-20261015:free",
+      "actual_provider": "Nvidia",
+      "at": "2026-12-12T01:47:16.760567+00:00",
+      "billed_cost_usd": 0.0,
+      "cache_hit": true,
+      "estimated_cost_usd": 0.0,
+      "invocation_mode": "text",
+      "messages": [
+        {
+          "chars": 58,
+          "content_sha256": "2e59340c262e93c1d4a7935eec748a5fcdefa184b24c3f24aad227c04ab7a32a",
+          "role": "system"
+        },
+        {
+          "chars": 39,
+          "content_sha256": "9ed8aedbf837250a95871c33e457ab91d8d679c4006a1859623b299f875eaf40",
+          "role": "user"
+        }
+      ],
+      "messages_sha256": "f5cd5d4b39228bc0db8ea1b1f52b5551c2ae359d6926079e068d2ddafe77e110",
+      "phase": "curl-cache-repeat",
+      "requested_route_model": "meta/muse-ember-1.1:free",
+      "tools": [],
+      "upstream_attempts": 0
+    },
+    {
+      "actual_gateway": "openrouter",
+      "actual_model": "nvidia/nemotron-3.5-super-vl-20261015:free",
+      "actual_provider": "Nvidia",
+      "at": "2026-12-12T01:47:16.763071+00:00",
+      "billed_cost_usd": 0.0,
+      "cache_hit": true,
+      "estimated_cost_usd": 0.0,
+      "invocation_mode": "text",
+      "messages": [
+        {
+          "chars": 58,
+          "content_sha256": "2e59340c262e93c1d4a7935eec748a5fcdefa184b24c3f24aad227c04ab7a32a",
+          "role": "system"
+        },
+        {
+          "chars": 39,
+          "content_sha256": "9ed8aedbf837250a95871c33e457ab91d8d679c4006a1859623b299f875eaf40",
+          "role": "user"
+        }
+      ],
+      "messages_sha256": "f5cd5d4b39228bc0db8ea1b1f52b5551c2ae359d6926079e068d2ddafe77e110",
+      "phase": "quota",
+      "requested_route_model": "meta/muse-ember-1.1:free",
+      "tools": [],
+      "upstream_attempts": 0
+    },
+    {
+      "actual_gateway": "openrouter",
+      "actual_model": "nvidia/nemotron-3.5-super-vl-20261015:free",
+      "actual_provider": "Nvidia",
+      "at": "2026-12-12T01:47:16.764844+00:00",
+      "billed_cost_usd": 0.0,
+      "cache_hit": true,
+      "estimated_cost_usd": 0.0,
+      "invocation_mode": "text",
+      "messages": [
+        {
+          "chars": 58,
+          "content_sha256": "2e59340c262e93c1d4a7935eec748a5fcdefa184b24c3f24aad227c04ab7a32a",
+          "role": "system"
+        },
+        {
+          "chars": 39,
+          "content_sha256": "9ed8aedbf837250a95871c33e457ab91d8d679c4006a1859623b299f875eaf40",
+          "role": "user"
+        }
+      ],
+      "messages_sha256": "f5cd5d4b39228bc0db8ea1b1f52b5551c2ae359d6926079e068d2ddafe77e110",
+      "phase": "quota",
+      "requested_route_model": "meta/muse-ember-1.1:free",
+      "tools": [],
+      "upstream_attempts": 0
+    },
+    {
+      "actual_gateway": "openrouter",
+      "actual_model": "nvidia/nemotron-3.5-super-vl-20261015:free",
+      "actual_provider": "Nvidia",
+      "at": "2026-12-12T01:47:16.766426+00:00",
+      "billed_cost_usd": 0.0,
+      "cache_hit": true,
+      "estimated_cost_usd": 0.0,
+      "invocation_mode": "text",
+      "messages": [
+        {
+          "chars": 58,
+          "content_sha256": "2e59340c262e93c1d4a7935eec748a5fcdefa184b24c3f24aad227c04ab7a32a",
+          "role": "system"
+        },
+        {
+          "chars": 39,
+          "content_sha256": "9ed8aedbf837250a95871c33e457ab91d8d679c4006a1859623b299f875eaf40",
+          "role": "user"
+        }
+      ],
+      "messages_sha256": "f5cd5d4b39228bc0db8ea1b1f52b5551c2ae359d6926079e068d2ddafe77e110",
+      "phase": "quota",
+      "requested_route_model": "meta/muse-ember-1.1:free",
+      "tools": [],
+      "upstream_attempts": 0
+    },
+    {
+      "actual_gateway": "openrouter",
+      "actual_model": "nvidia/nemotron-3.5-super-vl-20261015:free",
+      "actual_provider": "Nvidia",
+      "at": "2026-12-12T01:47:17.479991+00:00",
+      "billed_cost_usd": 0.0,
+      "cache_hit": false,
+      "elapsed_seconds": 5.415,
+      "estimated_cost_usd": 0.0,
+      "finish_reason": "stop",
+      "input_tokens": 23,
+      "invocation_mode": "text",
+      "messages": [
+        {
+          "chars": 36,
+          "content_sha256": "030415ababba688094f9ef99d9e5beb1a011915fbfff434c67636f8f7265c141",
+          "role": "user"
+        }
+      ],
+      "messages_sha256": "9e1a292db25e175bc987806f343154e7a4baed0b583700c456d3a0291a57e1db",
+      "output_tokens": 28,
+      "phase": "fallback",
+      "requested_route_model": "meta/muse-ember-1.1:free",
+      "routing_metadata": {
+        "cache_hit": null,
+        "fallback_reason": null
+      },
+      "tool_calls": [],
+      "tools": [],
+      "upstream_attempts": 1
+    }
+  ],
+  "endpoint_started": true,
+  "endpoint_stopped": true,
+  "exact_cache": {
+    "cache_stats": {
+      "entries": 1,
+      "hits": 1,
+      "misses": 1
+    },
+    "client_messages_sha256": "f5cd5d4b39228bc0db8ea1b1f52b5551c2ae359d6926079e068d2ddafe77e110",
+    "identical_content": true,
+    "repeat_status": 200,
+    "upstream_attempts_on_repeat": 0
+  },
+  "fallback": {
+    "actual_model": "nvidia/nemotron-3.5-super-vl-20261015:free",
+    "chain_after_kill": [
+      "nvidia/nemotron-3.5-super-vl:free"
+    ],
+    "killed_primary": "e2e-disabled/dead-primary:free",
+    "route": {
+      "actual_gateway": "openrouter",
+      "actual_model": "nvidia/nemotron-3.5-super-vl-20261015:free",
+      "actual_provider": "Nvidia",
+      "alias": "advisor-fast",
+      "estimated_cost_usd": 0.0,
+      "tier_max": "L2",
+      "tier_min": "L1"
+    },
+    "status": 200,
+    "upstream_attempts": 1
+  },
+  "finished_at": "2026-12-12T01:47:42.359687+00:00",
+  "hermes": {
+    "bwrap_net_unshared": true,
+    "child_env_names": [
+      "HERMES_HOME",
+      "HERMES_MAX_ITERATIONS",
+      "HOME",
+      "LC_CTYPE",
+      "OPENAI_API_KEY",
+      "OPENAI_BASE_URL",
+      "PATH",
+      "PWD",
+      "TMPDIR"
+    ],
+    "delegate_calls": 0,
+    "elapsed_seconds": 4.016,
+    "exit_code": 0,
+    "fs_write_probe": {
+      "/sandbox-escape-marker": "wrote",
+      "/tmp/hermes-smoke-venv/escape-marker": "OSError"
+    },
+    "hermes_config_model": "advisor-fast",
+    "isolation_probe": {
+      "dns_openrouter_ai": "gaierror",
+      "https_openrouter": "URLError",
+      "tcp_external": "OSError",
+      "tcp_inner_relay": "connected"
+    },
+    "prompt_sha256": "d2a9dde77e310b704475047d13b6f3243551840df1852663071457c8f0e15cf2",
+    "prompt_verbatim_in_user_message": false,
+    "status": "failed",
+    "stderr_tail": "",
+    "stdout_tail": "HTTP 400: stream=true is not supported by local endpoint v1; retry with stream=false\n",
+    "usage": {
+      "api_calls": 1,
+      "completed": false,
+      "cost_status": null,
+      "estimated_cost_usd": null,
+      "failed": true,
+      "input_tokens": null,
+      "model": null,
+      "output_tokens": null,
+      "total_tokens": null
+    },
+    "validator": "failed:hermes_artifact_missing"
+  },
+  "quota": {
+    "exhausted_429": true,
+    "statuses": [
+      200,
+      200,
+      200,
+      429
+    ],
+    "token_daily_budget": 3
+  },
+  "schema": "advisorai.local-endpoint-e2e/v1",
+  "secret_values_absent_from_evidence": true,
+  "started_at": "2026-12-12T01:46:02.151142+00:00",
+  "status": "completed",
+  "tokens": {
+    "file": ".advisorai-coord/local-endpoint-e2e.tokens.json (gitignored, hashes only)",
+    "scopes": [
+      {
+        "aliases": [
+          "advisor-fast"
+        ],
+        "daily_budget": 10,
+        "name": "e2e-hermes"
+      },
+      {
+        "aliases": [
+          "advisor-fast"
+        ],
+        "daily_budget": null,
+        "name": "e2e-curl"
+      },
+      {
+        "aliases": [
+          "advisor-fast"
+        ],
+        "daily_budget": 3,
+        "name": "e2e-quota"
+      }
+    ]
+  },
+  "upstream_attempts_total": 3
+}
