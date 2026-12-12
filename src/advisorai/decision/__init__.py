@@ -204,6 +204,10 @@ class ReferenceDecisionAdapter:
             else "reference adapter: deterministic test directional stance",
         )
 
+from .remote import (  # noqa: E402  (remote imports the types defined above)
+    RemoteCallRecord,
+    RemoteDecisionAdapter,
+)
 
 __all__ = [
     "DecisionModelArtifact",
@@ -212,4 +216,6 @@ __all__ = [
     "DecisionProposal",
     "DecisionStance",
     "ReferenceDecisionAdapter",
+    "RemoteCallRecord",
+    "RemoteDecisionAdapter",
 ]
