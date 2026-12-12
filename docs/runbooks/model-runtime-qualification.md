@@ -273,3 +273,44 @@ append-only log is
 `artifacts/phase0/model-runtime-qualification/stability/20260807T225158.694501Z/cycles.jsonl`
 (SHA-256 `30a387c9ee2a824c45babe9047691fc23126aef67fa39fd84227bffe9f61cf23`).
 Its status is correctly `short_smoke_complete`, never a 24-hour pass.
+
+## Roster reconciliation (2026-12-11, dated addendum)
+
+This addendum supersedes the role assignments in the historical tables
+above where they conflict; those tables and their evidence are preserved
+unchanged. Labels: **active** = current frozen fabric / default route;
+**challenger** = measured candidate, not promoted; **dropped/rejected**
+= measured against; **qualified** = bounded benchmark only. Sources:
+merged free-model qualification matrix (#291) and the GPU-first benchmark
+(#308, **draft** — single synthetic SPY window, cutoff 2847, 512-bar
+context, naive MAE 107.83 bps; no promotion claims).
+
+### Local fabric (I4 frozen reference roster)
+
+| Model | Reconciled role | Basis |
+|---|---|---|
+| Chronos-2-small | **Active — probabilistic forecast.** Keep CPU-resident: GPU ≈ CPU latency at batch-1 (#308: 107.43 bps both devices, 117 MiB VRAM on CUDA). | I4 evidence on main (2026-12-10); #308 draft corroborates |
+| TTM-R2 | **Active — independent temporal control**, CPU fp32 only. CUDA fp16 produced non-finite outputs (#308) — dtype guard required before any GPU fp16 use. | I4 evidence on main; #308 draft guard note |
+| Kronos-small | **Active — OHLCV forecast.** CUDA fp32 inference 0.20 s vs 2.0 s CPU (#308); cross-device MAE delta is sampling noise. | I4 evidence on main; #308 draft |
+| Kronos-base | **Challenger only — must NOT replace small.** Fits easily (450 MiB VRAM fp32) but MAE 737.59/700.17 bps vs small 178.65 on this window, 1.6-2.7x slower inference (#308). | #308 draft, single window |
+| Chronos-2 (full) | **Challenger only.** 110.08 bps / 466 MiB VRAM vs small 107.43 / 117 MiB (#308); no measured gain justifying replacement. | #308 draft, single window |
+| TTM-R3 | **Rejected as measured** (supersedes the historical "lightweight challenger/qualified" rows above for this pinned granite-tsfm 0.3.12 path): non-finite in 2 of 4 runs, 1111.65-1195.77 bps when finite (#308). Re-admit only via a new preregistered multi-window trial. | #308 draft, single window |
+| LightGBM | **Active — structured baseline** (unchanged). | I4 evidence on main |
+| finbert-minilm | **Active — fast sentiment primary** (unchanged; see I4 size-blocked note in roadmap: ModernFinBERT challenger-only/not qualified, finsentiment-deberta-v3 dropped from active roster). | Roadmap I4 evidence on main |
+| BGE-small (embeddings) | **Active — local embeddings** via the fail-closed Embedder port (#286, merged). CUDA route is a measured win when GPU-resident (0.051-0.101 s vs 0.418 s per 100 texts, batch-32; cosine >= 0.999999 vs CPU, #308 draft); CPU default remains fine. | #286 merged; #308 draft |
+| TSPulse, TabPFN-TS, Kronos-mini | **Unchanged** from tables above (feature/regime-only; gated/waiting; challenger resp.). No new evidence in #308/#291. | Historical tables above |
+
+### Remote free chain (gateway-routed, $0-verified at preflight)
+
+| Model / alias | Reconciled role | Basis |
+|---|---|---|
+| `meta/muse-ember-1.1:free` (logical L1 base) | **Active default** for council/smoke/research. Qual matrix (#291, merged): T1/T3 PASS, T2 unproven (`blank_content`, no quality sample — retest at >=180 s spacing before relying on it for reasoning-formatted roles). Dated-snapshot resolution verified (#290). | #291 merged, bounded n=1-3 cells |
+| `nvidia/nemotron-3.5-super-vl:free` | **Proven first fallback (L2)** — only candidate passing all three qual tasks (#291). | #291 merged, bounded |
+| `openrouter/free` / pinned `nvidia/nemotron-3-ultra-550b-a55b:free` | **Third fallback (L3)** — T1-proven (#291); router identity rotates to dated snapshots, recorded per call. | #291 merged, bounded |
+| `liquid/lfm-3-1.7b:free` | **Inconclusive** — both attempts fast-429'd, no quality sample; do not list ahead of proven candidates. | #291 merged |
+| `nvidia/nemotron-3.5-lightning:free` | **Preflight-clean, untested** (no calls; call budget exhausted). Candidate for next bounded pass. | #291 merged |
+| Gemini/Gemma direct route | **Not active — keys verified absent** in the only carrying scope (`LITELLM`); no live catalogue/completion/quota verified. Owner-reported allowances remain unverified claims; any future free route is `CONTRIBUTOR_PUBLIC`/`PUBLIC`-only. | #305 merged (`gemini-gemma-verification-2026-12-11.md`) |
+
+No roster promotion follows from #308 (draft, one synthetic window) or
+from #291's small-n cells. I4 remains IN PROGRESS; the machine-readable
+roster JSON is unchanged by this addendum.

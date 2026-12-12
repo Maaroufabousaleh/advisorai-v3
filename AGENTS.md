@@ -69,3 +69,51 @@ evidence may be present. Stage reviewed paths explicitly.
 - Paid inference is a last resort and requires presenting measured
   free-route failure evidence, the exact unmet requirement, and an
   estimated cost for owner authorization first.
+
+## Hybrid architecture reconciliation (2026-12-11, dated addendum)
+
+This addendum supersedes conflicting earlier assignments on model routing
+where they differ; history above is preserved. Status words below are
+load-bearing: **verified** = evidence on `main`; **implemented** = code and
+tests on `main`; **qualified** = bounded benchmark evidence only;
+**owner-reported** = claim not independently verified; **planned /
+adopted-design** = decision recorded, not built; **draft** = branch-only
+(draft PRs #306/#307/#308 at time of writing).
+
+- **Logical tiers L0-L6 (planned routing vocabulary; draft #306):** callers
+  request a tier/alias, never a concrete provider model. L0 = local
+  deterministic callable (never an LLM); L1 = short-context free model;
+  L2 = free frontier/chat by quota; L3/L4 = free-chain delegates
+  (e.g. Gemini Flash free route, OpenRouter free chain); L5/L6 = paid only
+  with explicit budget approval. Tier routing itself is **draft-only**
+  (#306, fake-transport tests, no network calls) - not on `main`.
+- **Routing modes:** `fixed` (pinned model/alias), `session` (one alias for
+  a session), `role` (alias per council/agent role), `adaptive` (tier
+  router selects under quota/privacy/budget gates). `fixed`/`session` by
+  hand is the current verified practice; `adaptive` is planned (#306).
+- **Logical alias principle (implemented in part, verified #290/#291):**
+  callers name a logical alias (e.g. the L1 base `meta/muse-ember-1.1:free`);
+  the gateway resolves the dated snapshot, and `actual_model` is recorded
+  per call. Aliases never bypass price/terms verification.
+- **Prompt levels P0-P4 (adopted-design, planned):** P0 minimal context is
+  the **default for external agents**; P1 standard, P2 detailed, P3 full
+  evidence packet, P4 maximum/debug only. Raise the level only with a
+  recorded reason; prompt compilation/caching to support this is draft-only
+  and opt-in (#307, default off). No semantic rewriting of prompts.
+- **Lifecycle manager principle (adopted-design, planned):** one manager
+  owns model/provider lifecycle - lazy load, GPU lease (one GPU family
+  resident), unload, quota/breaker state, and fail-closed shutdown.
+  Partial primitives exist on `main` (GPU lease, per-model breakers,
+  file-backed daily budget); a unified lifecycle-manager service is
+  **planned, not implemented**.
+- **Resource notes (concise):** GPU-first is measured only as a bounded
+  single-window synthetic benchmark (#308 draft; no promotion claims -
+  Kronos-base fits VRAM but must not replace small; Chronos-2-small stays
+  CPU-resident; BGE-small wins when GPU-resident). Gemini/Gemma direct
+  free route: keys verified absent (`docs/plans/gemini-gemma-verification-2026-12-11.md`,
+  #305 merged), so quotas are owner-reported and **unverified**; any free
+  Google route is `CONTRIBUTOR_PUBLIC`/`PUBLIC`-only. OpenCode is
+  **evaluating, owner-reported** - no verified local integration; a
+  canonical local endpoint is **planned**, not implemented (the #303
+  loopback relay is Hermes network isolation, not a model endpoint).
+  Cross-references: #285-#308.

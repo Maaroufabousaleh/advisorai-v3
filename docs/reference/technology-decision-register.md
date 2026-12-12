@@ -232,6 +232,30 @@ operational admission.
 Live-capital authorization remains disabled until Phase 10's separate explicit
 human-approved gate. No documentation or open PR listed above grants it.
 
+## Hybrid-architecture reconciliation (2026-12-11)
+
+Dated addendum; it supersedes conflicting earlier entries by scope below
+and preserves their history. Labels: **verified/implemented** = on
+`main`; **qualified** = bounded benchmark only; **owner-reported** =
+unverified; **planned** = decided, not built; **draft** = branch-only.
+No entry here grants admission, credentials, or spend.
+
+| Candidate / decision | Decision and boundary | Evidence state |
+|---|---|---|
+| Canonical local endpoint | **PLANNED.** One gateway-owned local model endpoint (loopback, lifecycle-managed) behind the logical-alias principle; callers never address a concrete local snapshot directly. | NOT IMPLEMENTED. Partial primitives on main: free-first gateway (#287), dated-alias resolution (#290), GPU lease. The #303 loopback relay is Hermes network isolation under `--unshare-all`, **not** a model endpoint — do not cite it as one. |
+| [OpenCode](https://opencode.ai/) | **EVALUATING (owner-reported).** Candidate local agent/model surface to assess against the canonical endpoint and gateway policy before any adoption. | UNVERIFIED. No live local integration, terms, or resource measurement is recorded on main; free chat models via native clients only is owner-reported. Revisit only with pinned version, license/terms review, and a bounded gateway-mediated trial. |
+| Jev / SystemOne | **CANDIDATE (owner-reported), superseding the older REQUIRES-MORE-INFORMATION row above for evaluation priority only.** SystemOne access is the reported route to Jev models. | UNVERIFIED. Provider identity, pricing, retention/training, region, and commercial-use terms are still not verified from authoritative docs; third-party compatibility does not establish terms. NOT PRESENT; NOT ADMITTED. The prior row's evidence bar stands in full. |
+| RouteLLM | **DEFERRED-EVALUATE.** Preference-model routing could inform `adaptive` tier selection later. | NOT PRESENT. Draft tier router (#306) uses deterministic rules only; no learned router. Revisit after #306-class routing is live-verified and a preference-data source is rights-cleared. |
+| LLMLingua | **DEFERRED-EVALUATE.** Lossless/lossy prompt compression candidate for P-level budgets. | NOT PRESENT. Draft prompt compiler (#307) does exact-dedup/order only, no semantic compression. Revisit only with measured fidelity on typed-evidence prompts. |
+| DSPy | **DEFERRED-EVALUATE.** Programmatic prompt/chain optimization candidate for council roles. | NOT PRESENT. Council runs pinned PydanticAI prompts (#293 verified). Revisit only behind the gateway with per-role qualification and frozen prompts. |
+| Promptfoo | **DEFERRED-EVALUATE.** Eval-harness candidate for prompt/model regression suites. | NOT PRESENT. Existing gateway/qual harnesses (#291) cover current needs. Revisit if suite breadth outgrows them; outputs remain non-authoritative evidence. |
+| Lifecycle manager | **ADOPTED-DESIGN.** Single owner for lazy load/unload, one-GPU-family lease, quota/breaker state, and fail-closed shutdown across local and remote routes. | PLANNED, not implemented as a service. Primitives on main: `GpuModelLease`, per-model breakers, file-backed daily budget. |
+| L0-L6 tier routing + Gemini adapter + quota buckets | **ADOPTED-DESIGN vocabulary; implementation DRAFT.** | BRANCH ONLY (#306, draft): fake-transport tests, no network calls; quota numbers are owner-reported CONFIG, unverified live; Google keys verified absent (#305, merged). |
+| PromptCompiler + exact-response cache | **ADOPTED-DESIGN; implementation DRAFT, opt-in.** | BRANCH ONLY (#307, draft, default off). Restricted classes never cached; not enabled on any profile. |
+| GPU-first local benchmarks | **MEASURED, no promotion.** | DRAFT evidence (#308, draft): single synthetic SPY window; Kronos-base fits VRAM but must not replace small, Chronos-2 full challenger-only, TTM-R3 rejected as measured, BGE-small CUDA win. Roster unchanged. |
+
+Cross-references: #285-#308 (see roadmap hybrid-architecture evidence note).
+
 ## Review sources
 
 Project identities and mutable license/terms claims were checked against

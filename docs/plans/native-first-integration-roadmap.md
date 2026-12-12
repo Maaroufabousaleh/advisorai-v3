@@ -580,3 +580,25 @@ verified; owner-reported allowances remain UNVERIFIED claims.
 Free-tier Google terms make any future direct free route
 `CONTRIBUTOR_PUBLIC` / `PUBLIC`-only. Full packet:
 `docs/plans/gemini-gemma-verification-2026-12-11.md`.
+
+**Hybrid-architecture evidence note (2026-12-11, docs only — no status change):**
+I2 remains **PASS (INTEGRATION)** exactly as recorded above (attempt-4
+council #293: 4/4 live specialists via the free-first gateway, typed LONG,
+US$0 billed); attempts 1–3 failures are preserved in the I2 evidence note
+and are not retro-edited. The reconciliation in
+`AGENTS.md` / `docs/runbooks/model-gateway-policy.md` (2026-12-11 addenda)
+adds no I2 claim: L0–L6 tiers, routing modes (fixed/session/role/adaptive),
+prompt levels P0–P4 (P0 default for external agents), the logical-alias
+principle, and the lifecycle-manager principle are **adopted-design /
+planned**, with tier routing (#306), prompt compile/cache (#307), and the
+GPU-first benchmark (#308) present only as draft PRs — branch-only,
+fake-transport or single-synthetic-window evidence, no network/live
+qualification, and no promotion. Verified-on-main inputs to that design:
+free-first routing + dated-alias handling (#287/#290, merged), free-model
+qualification matrix (#291, merged; muse L1, super-vl proven fallback),
+local BGE embeddings (#286, merged), Gemini/Gemma key-absence verification
+(#305, merged; owner-reported quotas UNVERIFIED), Hermes loopback relay
+(#303, merged; isolation only, not a model endpoint). OpenCode and the
+canonical local endpoint are evaluating/planned respectively
+(owner-reported). Cross-references: #285–#308. No phase status flips
+beyond this evidence.
