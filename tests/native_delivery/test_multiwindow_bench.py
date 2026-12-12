@@ -45,7 +45,7 @@ def windows(frozen_snapshot: Path) -> list[dict]:
 def test_three_disjoint_dev_windows(windows: list[dict]) -> None:
     assert [w["name"] for w in windows] == ["W1", "W2", "W3"]
     segments = [tuple(w["segment"]) for w in windows]
-    for (a0, a1), (b0, b1) in zip(segments, segments[1:]):
+    for (_a0, a1), (b0, _b1) in zip(segments, segments[1:], strict=False):
         assert b0 > a1  # fully disjoint context+realized segments
     for w in windows:
         assert len(w["context"]) == bench.CONTEXT_BARS == 512

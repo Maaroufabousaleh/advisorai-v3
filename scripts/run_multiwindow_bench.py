@@ -295,7 +295,8 @@ def _kronos_builder(cfg: Config, win: dict[str, Any], kronos_src: Path):
     if snap is None or tok is None:
         raise RuntimeError(f"cached Kronos weights missing for {cfg.repo}@{cfg.revision} / tokenizer")
     device = "cuda" if cfg.device == "cuda" else "cpu"
-    random.seed(SEEDS[0]); torch.manual_seed(SEEDS[0])
+    random.seed(SEEDS[0])
+    torch.manual_seed(SEEDS[0])
     tokenizer = tokenizer_cls.from_pretrained(str(tok))
     model = kronos_cls.from_pretrained(str(snap))
     predictor = predictor_cls(model, tokenizer, device=device, max_context=CONTEXT_BARS)
@@ -365,7 +366,6 @@ def _ttm_builder(cfg: Config, win: dict[str, Any]):
     import io
 
     import torch
-
     from tsfm_public.models.tinytimemixer import (
         TinyTimeMixerForDecomposedPrediction,
         TinyTimeMixerForPrediction,
