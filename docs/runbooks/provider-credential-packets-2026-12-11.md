@@ -162,6 +162,7 @@ Label: **OPTIONAL, and two-step. Do not store the key first** (§2.1
 step 1 is a code/registry decision; step 2 happens only after it
 merges). No OpenCode adapter exists in `src/` today (grep-verified);
 this unlocks a qualification slice, not a live route.
+> **Addendum:** the registry PR registers `OPENCODE_API_KEY` in the isolated `CredentialScope.OPENCODE_CONSOLE` scope — after it merges, the owner MAY store the key in `secrets.env` (strict parse then passes).
 
 ### 2.1 Exact steps
 

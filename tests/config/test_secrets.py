@@ -175,6 +175,30 @@ def test_credential_aliases_require_an_allowed_target_and_detect_conflicts():
         )
 
 
+def test_opencode_console_scope_is_exactly_one_name_and_fail_closed_elsewhere():
+    synthetic = "synthetic-opencode-key-do-not-print"
+    assert "OPENCODE_API_KEY" in KNOWN_ENV_NAMES
+    assert CREDENTIAL_SCOPES[CredentialScope.OPENCODE_CONSOLE] == frozenset({"OPENCODE_API_KEY"})
+    assert sum("OPENCODE_API_KEY" in names for names in CREDENTIAL_SCOPES.values()) == 1
+    # Strict parse accepts the name (synthetic value only).
+    assert parse_env_text(f"OPENCODE_API_KEY={synthetic}\n", strict=True) == {
+        "OPENCODE_API_KEY": synthetic
+    }
+    resolver = CredentialResolver.from_mapping(
+        {"OPENCODE_API_KEY": synthetic, "OPENAI_API_KEY": "worker-secret"}
+    )
+    assert resolver.get(CredentialScope.OPENCODE_CONSOLE, "OPENCODE_API_KEY") == synthetic
+    assert resolver.resolve(CredentialScope.OPENCODE_CONSOLE) == {"OPENCODE_API_KEY": synthetic}
+    assert resolver.available_names(CredentialScope.OPENCODE_CONSOLE) == ("OPENCODE_API_KEY",)
+    for scope in CredentialScope:
+        if scope is CredentialScope.OPENCODE_CONSOLE:
+            continue
+        assert "OPENCODE_API_KEY" not in resolver.available_names(scope)
+        assert "OPENCODE_API_KEY" not in resolver.resolve(scope)
+        with pytest.raises(CredentialScopeError, match="not allowlisted"):
+            resolver.get(scope, "OPENCODE_API_KEY")
+
+
 def test_provider_scopes_isolate_single_keys_and_exclude_fred():
     values = {
         "BLS_API_KEY": "bls-secret",
