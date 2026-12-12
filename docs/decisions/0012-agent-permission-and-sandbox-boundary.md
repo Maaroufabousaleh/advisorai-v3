@@ -47,6 +47,10 @@ hashed, schema-validated, and independently reviewed before local registration.
 
 ## Consequences
 
+**Compatibility note · proposed adapter only.** Apply this decision before [workspace acquisition](../reference/open-sandbox-mcp.md). Translate SandboxMission and SandboxPolicy into a scoped grant. Preserve image and rootfs digests, resolved input scope, output directory, resource limits, provenance and network denials. Reject unknown mappings. Stage immutable copies by digest across hosts. Never send arbitrary client host paths.
+
+RESTRICTED_RESEARCH permits read-only snapshots. UNTRUSTED_RESEARCH needs a qualified boundary with no credentials. UNTRUSTED_NATIVE requires verified VM isolation such as qualified Kata. A gVisor profile cannot satisfy it. Keep trusted core and operator authority outside agent sessions. Require observed backend evidence before dispatch and reject a mismatched runtime even if the requested profile name matches.
+
 Phase 8 owns Hermes capability sandbox evidence. A draft backend PR or local
 Docker measurement does not establish Kata runtime qualification or Phase 8
 admission. The permission contract survives backend replacement.
