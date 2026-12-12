@@ -27,6 +27,7 @@ proposal. Nothing here writes orders, canonical stores, or promotions.
 
 from __future__ import annotations
 
+import ast
 import hashlib
 import json
 import math
@@ -61,6 +62,51 @@ class CandidateTimeout(BaseException):
 
 class SandboxUnavailable(RuntimeError):
     """Required sandbox (bwrap no-net) unavailable: fail closed, typed."""
+
+
+class GeneratorInfrastructureFailure(RuntimeError):
+    """Host infrastructure failed BEFORE the generator launched (relay UDS, proxy).
+
+    Typed campaign-stop: infrastructure failures are not trials — no trial
+    record is written and no call/trial budget is consumed.
+    """
+
+    def __init__(self, message: str, *, kind: str = "infrastructure") -> None:
+        super().__init__(message)
+        self.kind = kind
+
+
+class ArtifactMissingError(RuntimeError):
+    """Generator finished without producing the contracted artifact.
+
+    Structured taxonomy for generator-side learning: ``missing`` names the
+    absent contract element(s) instead of an opaque exit-0.
+    """
+
+    def __init__(
+        self,
+        *,
+        missing: tuple[str, ...],
+        exit_code: int | None = None,
+        completed: Any = None,
+    ) -> None:
+        self.missing = tuple(missing)
+        self.exit_code = exit_code
+        self.completed = completed
+        super().__init__(
+            f"artifact_missing:missing={','.join(self.missing)};"
+            f"exit={exit_code};completed={completed}"
+        )
+
+
+class CandidateContractError(ValueError):
+    """Candidate violates the static artifact contract (pre-dispatch)."""
+
+    def __init__(self, *, missing: tuple[str, ...]) -> None:
+        self.missing = tuple(missing)
+        super().__init__(
+            f"candidate_contract_violated:missing={','.join(self.missing)}"
+        )
 
 
 # ---------------------------------------------------------------------------
@@ -432,7 +478,11 @@ def run_hermes_candidate_via_proxy(
         deadline=time.monotonic() + deadline_seconds,
     )
     if record.get("status") != "completed" or not record.get("candidate_source"):
-        raise RuntimeError(f"hermes_failed:{record.get('failure')}")
+        usage = record.get("usage") if isinstance(record.get("usage"), dict) else {}
+        raise ArtifactMissingError(
+            missing=("candidate_source",),
+            completed=usage.get("completed", record.get("completed")),
+        )
     calls = record.get("upstream_calls_observed") or 1
     return CandidateProposal(
         hypothesis_summary="hermes_autoresearch_candidate",
@@ -480,6 +530,159 @@ _SAFE_BUILTINS = {
     "sum": sum, "zip": zip,
 }
 
+
+# ---------------------------------------------------------------------------
+# Candidate artifact contract: validated example + forbidden patterns.
+# Mirrors the demonstrator AST allowlist exactly (scripts/
+# run_paper_code_demonstrator.py: validate_candidate_source). The policy
+# is NOT weakened to admit numpy/pandas/dunders — generation is fixed to
+# comply. Campaign-1 evidence: 2/9 trials died on idx.__index__() dunder
+# rejection and 3/9 on opaque artifact-missing; the prompt now shows a
+# validated example and the contract check below names what is missing.
+# ---------------------------------------------------------------------------
+EXAMPLE_CANDIDATE_CODE = """\
+# family: <one family from the task list>
+# hypothesis: 12-to-1 month momentum, most recent month skipped (incumbent shape)
+import math
+
+
+def _close(series, calendar, idx):
+    if idx < 0 or idx >= len(calendar):
+        return None
+    v = series.get(calendar[idx])
+    return v if v is not None and math.isfinite(v) and v > 0 else None
+
+
+def score(series, calendar, idx):
+    recent = _close(series, calendar, idx - 21)
+    old = _close(series, calendar, idx - 252)
+    if recent is None or old is None:
+        return None
+    return recent / old - 1.0
+"""
+
+# Mirror of the demonstrator's _BANNED_NAMES (kept in sync deliberately;
+# validate_candidate_code remains the authoritative check).
+_BANNED_CANDIDATE_NAMES = frozenset(
+    {
+        "open", "eval", "exec", "__import__", "input", "compile", "globals",
+        "locals", "vars", "getattr", "setattr", "delattr", "breakpoint", "help",
+    }
+)
+
+FORBIDDEN_CANDIDATE_PATTERNS: tuple[str, ...] = (
+    "dunder attribute access of any kind: x.__index__(), x.__call__(), "
+    "x.__float__(), x.__class__ — pass plain ints/floats instead",
+    "imports other than `import math` (no numpy, no pandas, no os/sys, "
+    "no from-imports)",
+    "banned names: open, eval, exec, __import__, input, compile, globals, "
+    "locals, vars, getattr, setattr, delattr, breakpoint, help",
+    "global/nonlocal statements, yield / yield from, await",
+    "I/O, network, randomness, time, subprocess — pure function only",
+)
+
+ALLOWED_CANDIDATE_BUILTINS: tuple[str, ...] = (
+    "abs", "bool", "enumerate", "float", "int", "len", "max", "min",
+    "range", "sum", "zip",
+)
+
+
+def validate_candidate_contract(code: str) -> tuple[str, ...]:
+    """Static (AST-only, never executes) artifact-contract check.
+
+    Returns the missing/violated contract elements, e.g. ``score_symbol``,
+    ``score_signature:expected_3_args``, ``dunder_attribute:__index__``,
+    ``import:numpy``, ``banned_name:open``. Empty tuple means the shape
+    matches the contract; ``validate_candidate_code`` (the demonstrator
+    allowlist) stays authoritative and the sandbox stays authoritative
+    for execution.
+    """
+    try:
+        tree = ast.parse(code)
+    except SyntaxError:
+        return ("syntax",)
+    missing: list[str] = []
+    score_fn: ast.FunctionDef | None = None
+    for node in tree.body:
+        if isinstance(node, ast.FunctionDef) and node.name == "score":
+            score_fn = node
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                if alias.name != "math":
+                    missing.append(f"import:{alias.name}")
+        elif isinstance(node, ast.ImportFrom):
+            missing.append("importfrom")
+        elif isinstance(node, (ast.Global, ast.Nonlocal, ast.Yield, ast.YieldFrom, ast.Await)):
+            missing.append(f"node:{type(node).__name__}")
+        elif isinstance(node, ast.Name) and node.id in _BANNED_CANDIDATE_NAMES:
+            missing.append(f"banned_name:{node.id}")
+        elif isinstance(node, ast.Attribute) and node.attr.startswith("__"):
+            missing.append(f"dunder_attribute:{node.attr}")
+    if score_fn is None:
+        missing.append("score_symbol")
+    else:
+        n_args = len(score_fn.args.posonlyargs) + len(score_fn.args.args)
+        if n_args != 3 or score_fn.args.vararg is not None or score_fn.args.kwarg is not None:
+            missing.append("score_signature:expected_3_args")
+    return tuple(dict.fromkeys(missing))
+
+
+def require_valid_candidate(code: str) -> str:
+    """Raise ``CandidateContractError`` naming every violated element."""
+    missing = validate_candidate_contract(code)
+    if missing:
+        raise CandidateContractError(missing=missing)
+    return code
+
+
+def candidate_contract_text() -> str:
+    """Prompt block: validated example + forbidden/allowed surface."""
+    lines = [
+        "## Candidate contract (exact — the AST validator rejects anything else)",
+        "Implement ONE top-level `def score(series, calendar, idx) -> float | None`:",
+        "series maps ISO date strings to closes, calendar is the ordered ISO date",
+        "list, idx is the signal-date index. Return a finite float, or None on",
+        "insufficient/invalid data (missing, non-finite, or <= 0 closes).",
+        "",
+        "### Validated minimal example (incumbent mom12_1 shape — copy this structure)",
+        "```python",
+        EXAMPLE_CANDIDATE_CODE.rstrip("\n"),
+        "```",
+        "",
+        "### Forbidden patterns (rejected by the AST allowlist; policy is not negotiable)",
+        *[f"- {p}" for p in FORBIDDEN_CANDIDATE_PATTERNS],
+        "",
+        "### Allowed",
+        "- `import math` only (numpy/pandas/other imports are forbidden, above)",
+        "- pure arithmetic and comparisons over series/calendar/idx",
+        f"- builtins: {', '.join(ALLOWED_CANDIDATE_BUILTINS)} (plus standard exception types)",
+        "- helper functions are fine; module-level code must not run experiments or I/O",
+    ]
+    return "\n".join(lines)
+
+
+def wait_for_uds_socket(
+    proc: Any,
+    uds_path: Path,
+    *,
+    timeout_seconds: float = 15.0,
+    poll_interval_seconds: float = 0.1,
+) -> bool:
+    """Bounded wait for a relay process to publish its UDS socket.
+
+    True only while the socket exists AND the process is still alive;
+    False on process exit or timeout. Caller retries with a fresh process.
+    """
+    deadline = time.monotonic() + timeout_seconds
+    while True:
+        if uds_path.is_socket() and proc.poll() is None:
+            return True
+        if proc.poll() is not None:
+            return False
+        if time.monotonic() >= deadline:
+            return False
+        time.sleep(poll_interval_seconds)
 
 def validate_candidate_code(code: str) -> str:
     """AST-validate with the demonstrator's allowlist (pure ``math`` only)."""
@@ -830,10 +1033,10 @@ def build_prompt(
         "",
         "## Task",
         f"Propose ONE factor candidate from families {list(spec.hypothesis_families)}.",
-        "Implement score(series, calendar, idx) -> float | None; import math only;",
-        "pure function, no I/O/network/randomness; return None on insufficient data.",
         f"Keep bar: trial-adjusted IC >= {spec.ic_min} (tightens per trial), "
         f">= incumbent + {spec.min_delta}, fold wins >= {spec.min_fold_wins}.",
+        candidate_contract_text(),
+        "",
         "A keep is not a promotion. Output candidate code only.",
     ]
     return "\n".join(lines)
@@ -951,9 +1154,18 @@ def run_campaign(
                 break
             except KeyboardInterrupt:
                 raise
+            except GeneratorInfrastructureFailure:
+                # Host infra failed before the generator launched: typed
+                # campaign-stop, NOT a trial — no record, no budget burned.
+                stop_reason = "infrastructure_failed"
+                break
             except BaseException as exc:  # generator-side failure: logged trial, campaign survives
                 total_calls += expected_calls
                 fail_code = "# generator failed\n"
+                if isinstance(exc, (ArtifactMissingError, CandidateContractError)):
+                    reason = str(exc)
+                else:
+                    reason = f"generator_failed:{type(exc).__name__}:{exc}"
                 record = TrialRecord(
                     trial_id=str(
                         _trial_uid(
@@ -972,7 +1184,7 @@ def run_campaign(
                     metrics=None,
                     adjusted_ic_min=spec.adjusted_ic_min(trial_index),
                     incumbent_mean_ic=incumbent.get("mean_ic"),
-                    reasons=(f"generator_failed:{type(exc).__name__}:{exc}",),
+                    reasons=(reason,),
                     calls_used=expected_calls,
                     wall_seconds=time.monotonic() - trial_started,
                     promoted=False,
@@ -990,32 +1202,42 @@ def run_campaign(
             adjusted = spec.adjusted_ic_min(trial_index)
             incumbent_ic = incumbent.get("mean_ic")
             sandbox_failed = False
-            try:
-                scores = evaluate_candidate_code(
-                    proposal.code,
-                    bars,
-                    spec,
-                    sandbox_mode=effective_mode,
-                    hermes_venv=hermes_venv,
-                    hermes_clone=hermes_clone,
-                    work=sandbox_work,
+            contract_missing = validate_candidate_contract(proposal.code)
+            if contract_missing:
+                # Pre-dispatch static contract check: structured crash
+                # reason naming the violated elements. Execution still
+                # belongs solely to the sandbox; this never runs code.
+                verdict, reasons = "crash", (
+                    "candidate_contract_violated:missing="
+                    + ",".join(contract_missing),
                 )
-                metrics = evaluate_scores(scores, bars, spec)
-                verdict, reasons, adjusted = decide_verdict(
-                    metrics,
-                    float(incumbent_ic) if incumbent_ic is not None else None,
-                    spec,
-                    trial_index,
-                )
-                if verdict == "keep":
-                    incumbent = dict(metrics)  # incumbent replacement; not promotion
-            except CandidateTimeout as exc:
-                verdict, reasons = "timeout", (str(exc),)
-            except SandboxUnavailable as exc:
-                verdict, reasons = "crash", (f"SandboxUnavailable:{exc}",)
-                sandbox_failed = True
-            except Exception as exc:  # crash is a first-class logged trial
-                verdict, reasons = "crash", (f"{type(exc).__name__}: {exc}",)
+            else:
+                try:
+                    scores = evaluate_candidate_code(
+                        proposal.code,
+                        bars,
+                        spec,
+                        sandbox_mode=effective_mode,
+                        hermes_venv=hermes_venv,
+                        hermes_clone=hermes_clone,
+                        work=sandbox_work,
+                    )
+                    metrics = evaluate_scores(scores, bars, spec)
+                    verdict, reasons, adjusted = decide_verdict(
+                        metrics,
+                        float(incumbent_ic) if incumbent_ic is not None else None,
+                        spec,
+                        trial_index,
+                    )
+                    if verdict == "keep":
+                        incumbent = dict(metrics)  # incumbent replacement; not promotion
+                except CandidateTimeout as exc:
+                    verdict, reasons = "timeout", (str(exc),)
+                except SandboxUnavailable as exc:
+                    verdict, reasons = "crash", (f"SandboxUnavailable:{exc}",)
+                    sandbox_failed = True
+                except Exception as exc:  # crash is a first-class logged trial
+                    verdict, reasons = "crash", (f"{type(exc).__name__}: {exc}",)
             record = TrialRecord(
                 trial_id=str(
                     _trial_uid(spec, trial_index, code_sha, "trial")
@@ -1127,10 +1349,16 @@ def build_prefect_flow():
 
 
 __all__ = [
+    "ALLOWED_CANDIDATE_BUILTINS",
+    "ArtifactMissingError",
     "BarsData",
     "CampaignResult",
     "CampaignSpec",
+    "CandidateContractError",
     "CandidateProposal",
+    "EXAMPLE_CANDIDATE_CODE",
+    "FORBIDDEN_CANDIDATE_PATTERNS",
+    "GeneratorInfrastructureFailure",
     "SandboxUnavailable",
     "CandidateTimeout",
     "FakeHypothesisGenerator",
@@ -1143,11 +1371,15 @@ __all__ = [
     "load_bars_json",
     "write_bars_json",
     "build_prompt",
+    "candidate_contract_text",
     "decide_verdict",
     "evaluate_candidate_code",
     "evaluate_incumbent",
     "evaluate_scores",
+    "require_valid_candidate",
     "run_campaign",
     "run_hermes_candidate_via_proxy",
     "validate_candidate_code",
+    "validate_candidate_contract",
+    "wait_for_uds_socket",
 ]

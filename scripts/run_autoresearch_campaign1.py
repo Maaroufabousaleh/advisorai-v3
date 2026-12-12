@@ -36,6 +36,7 @@ import secrets as _secrets
 import subprocess
 import sys
 import time
+from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -43,14 +44,20 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
 from advisorai.research.autoresearch import (  # noqa: E402
+    ArtifactMissingError,
     BarsData,
     CampaignSpec,
+    CandidateContractError,
     CandidateProposal,
     GeneratorContext,
     GeneratorExhausted,
+    GeneratorInfrastructureFailure,
+    candidate_contract_text,
     evaluate_incumbent,
     run_campaign,
     validate_candidate_code,
+    validate_candidate_contract,
+    wait_for_uds_socket,
 )
 from advisorai.research.registry import ResearchRegistry  # noqa: E402
 
@@ -60,6 +67,8 @@ PER_GENERATION_CALL_CAP = 5
 CAMPAIGN_CALL_CAP = 40
 PER_GENERATION_WALL_SECONDS = 300.0
 UPSTREAM_MODEL = "openrouter/meta/muse-ember-1.1:free"
+RELAY_START_ATTEMPTS = 3
+RELAY_START_ATTEMPT_SECONDS = 15.0
 
 _INTERFACE_APPENDIX = """
 
@@ -77,7 +86,7 @@ None on insufficient or invalid data (missing, non-finite, or <= 0
 closes). The first two lines of candidate.py must be comments:
 # family: <exactly one of the families listed above>
 # hypothesis: <one-line hypothesis summary>
-"""
+""" + "\n" + candidate_contract_text() + "\n"
 
 _FAMILY_RE = re.compile(r"^#\s*family:\s*(.+?)\s*$", re.MULTILINE)
 _HYPOTHESIS_RE = re.compile(r"^#\s*hypothesis:\s*(.+?)\s*$", re.MULTILINE)
@@ -92,6 +101,38 @@ def _load_smoke():
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     return mod
+
+
+def _start_relay_with_retry(
+    *,
+    spawn: Callable[[], subprocess.Popen[str]],
+    uds_path: Path,
+    attempts: int = RELAY_START_ATTEMPTS,
+    per_attempt_seconds: float = RELAY_START_ATTEMPT_SECONDS,
+) -> subprocess.Popen[str]:
+    """Bounded relay startup: fresh process per attempt, stale socket cleared.
+
+    Raises ``GeneratorInfrastructureFailure`` (typed campaign-stop; consumes
+    no trial) after ``attempts`` bounded waits — never an opaque crash trial.
+    """
+    for _attempt in range(attempts):
+        try:
+            uds_path.unlink(missing_ok=True)
+        except OSError:
+            pass  # stale-path cleanup is best-effort; bind failure retries anyway
+        proc = spawn()
+        if wait_for_uds_socket(proc, uds_path, timeout_seconds=per_attempt_seconds):
+            return proc
+        if proc.poll() is None:
+            proc.terminate()
+            try:
+                proc.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                proc.wait(timeout=5)
+    raise GeneratorInfrastructureFailure(
+        "loopback_relay_host_failed:uds_not_ready", kind="relay_uds_not_ready"
+    )
 
 
 class IsolatedHermesGenerator:
@@ -209,7 +250,9 @@ class IsolatedHermesGenerator:
                         last_error = type(exc).__name__
                     time.sleep(1.0)
                 if not models_ok:
-                    raise RuntimeError(f"proxy_not_ready:{last_error}")
+                    raise GeneratorInfrastructureFailure(
+                        f"proxy_not_ready:{last_error}", kind="proxy_not_ready"
+                    )
                 detail["upstream_model"] = UPSTREAM_MODEL
                 detail["proxy_alias"] = smoke.PROXY_ALIAS
 
@@ -219,34 +262,38 @@ class IsolatedHermesGenerator:
                 relay_source = ROOT / "src" / "advisorai" / "capabilities" / "loopback_relay.py"
                 relay_wrapper = ROOT / "scripts" / "loopback_relay.py"
                 if not relay_wrapper.is_file() or not relay_source.is_file():
-                    raise RuntimeError("loopback_relay_missing:scripts_or_package_source")
+                    raise GeneratorInfrastructureFailure(
+                        "loopback_relay_missing:scripts_or_package_source",
+                        kind="relay_missing",
+                    )
                 (sandbox_dir / "loopback_relay.py").write_text(
                     relay_source.read_text(encoding="utf-8"), encoding="utf-8"
                 )
                 proxy_uds_path = trial_work / "proxy.sock"
-                with (trial_work / "relay.log").open("w", encoding="utf-8") as relay_log:
-                    relay_proc = subprocess.Popen(
-                        [
-                            sys.executable,
-                            str(relay_wrapper),
-                            "--uds",
-                            str(proxy_uds_path),
-                            "--tcp-host",
-                            "127.0.0.1",
-                            "--tcp-port",
-                            str(port),
-                        ],
-                        stdout=relay_log,
-                        stderr=subprocess.STDOUT,
-                        text=True,
-                    )
-                relay_deadline = time.monotonic() + 15
-                while time.monotonic() < relay_deadline:
-                    if relay_proc.poll() is not None or proxy_uds_path.is_socket():
-                        break
-                    time.sleep(0.1)
-                if relay_proc.poll() is not None or not proxy_uds_path.is_socket():
-                    raise RuntimeError("loopback_relay_host_failed:uds_not_ready")
+
+                def _spawn_relay() -> subprocess.Popen[str]:
+                    with (trial_work / "relay.log").open(
+                        "a", encoding="utf-8"
+                    ) as relay_log:
+                        return subprocess.Popen(
+                            [
+                                sys.executable,
+                                str(relay_wrapper),
+                                "--uds",
+                                str(proxy_uds_path),
+                                "--tcp-host",
+                                "127.0.0.1",
+                                "--tcp-port",
+                                str(port),
+                            ],
+                            stdout=relay_log,
+                            stderr=subprocess.STDOUT,
+                            text=True,
+                        )
+
+                relay_proc = _start_relay_with_retry(
+                    spawn=_spawn_relay, uds_path=proxy_uds_path
+                )
                 detail["uds_relay"] = {"via_unix_socket": True, "socket_name": "proxy.sock"}
 
                 child_env = {
@@ -363,9 +410,16 @@ class IsolatedHermesGenerator:
                 raise RuntimeError("upstream_call_cap_breached")
             artifact = sandbox_dir / "candidate.py"
             if not artifact.is_file():
-                raise RuntimeError(f"hermes_artifact_missing:exit={proc.returncode}")
+                raise ArtifactMissingError(
+                    missing=("candidate_file",),
+                    exit_code=proc.returncode,
+                    completed=usage.get("completed"),
+                )
             code = artifact.read_text(encoding="utf-8")
             detail["artifact_sha256"] = hashlib.sha256(code.encode()).hexdigest()
+            contract_missing = validate_candidate_contract(code)
+            if contract_missing:
+                raise CandidateContractError(missing=contract_missing)
             validate_candidate_code(code)  # AST only; execution stays in loop bwrap
             detail["status"] = "completed"
         except BaseException:
