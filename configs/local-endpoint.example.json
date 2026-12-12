@@ -1,0 +1,22 @@
+{
+  "agents": [
+    {
+      "name": "replace-me-via-scripts-make_local_token.py",
+      "token_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+      "allowed_aliases": [
+        "advisor-auto",
+        "advisor-fast",
+        "advisor-standard",
+        "advisor-reasoning",
+        "advisor-reviewer",
+        "advisor-decision",
+        "advisor-embeddings"
+      ],
+      "allowed_tiers_max": "L4",
+      "privacy_max": "public",
+      "daily_budget": null,
+      "expires_at": null,
+      "disabled": true
+    }
+  ]
+}
