@@ -1,12 +1,12 @@
 {
-  "added_count": 437,
+  "added_count": 0,
   "entry_count": 437,
   "flips": [],
-  "generated_at": "2026-12-12T00:35:43.482377+00:00",
+  "generated_at": "2026-12-12T01:47:47.550799+00:00",
   "provider": "openrouter",
   "removed_count": 0,
   "schema": "advisorai.model-lifecycle.catalogue-summary.v1",
-  "snapshot_at": "2026-12-12T00:35:43.482377+00:00",
+  "snapshot_at": "2026-12-12T01:47:47.550799+00:00",
   "status": "ok",
   "verified_free": [
     "google/gemma-4-26b-a4b-it:free",
