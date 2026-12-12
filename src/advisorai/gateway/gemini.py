@@ -428,6 +428,13 @@ class GeminiGatewayAdapter(TypedGatewayAdapter):
                 "gemini adapter v1 does not support tool invocation modes",
                 failure_metadata={"error_type": "unsupported_invocation_mode"},
             )
+        # Tool history cannot be represented by flattening roles to text:
+        # fail closed instead of silently dropping call/result pairing.
+        if any(m.tool_calls or m.tool_call_id for m in request.messages):
+            raise GeminiTransportError(
+                "gemini adapter v1 does not support tool-call history messages",
+                failure_metadata={"error_type": "unsupported_tool_history"},
+            )
         contents: list[dict[str, object]] = []
         system_parts: list[dict[str, object]] = []
         for message in request.messages:

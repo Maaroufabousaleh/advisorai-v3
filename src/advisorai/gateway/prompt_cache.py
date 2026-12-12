@@ -401,7 +401,7 @@ class PromptCompiler:
         if request.invocation_mode is GatewayInvocationMode.TEXT:
             return compiled.sha256
         others = [
-            message.model_dump(mode="json")
+            message.to_provider_dict()
             for message in request.messages
             if message.role.strip().lower() not in {"system", "developer"}
         ]
@@ -416,7 +416,7 @@ class PromptCompiler:
 def raw_prompt_sha(request: GatewayRequest) -> str:
     """Digest of the prompt exactly as dispatched when compilation is off."""
     payload = {
-        "messages": [message.model_dump(mode="json") for message in request.messages],
+        "messages": [message.to_provider_dict() for message in request.messages],
         "invocation_mode": request.invocation_mode.value,
     }
     return sha256(_canonical_json(payload).encode("utf-8")).hexdigest()

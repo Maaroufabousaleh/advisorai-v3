@@ -1255,10 +1255,18 @@ class PolicyGateway:
         """Route one request after redaction, classification, and tool checks."""
 
         values = _normalise_sensitive_values(sensitive_values)
-        raw_has_secret = any(
-            contains_secret_material(message.content, sensitive_values=values)
-            for message in request.messages
-        )
+
+        def _has_secret(msgs: object, *, vals: Sequence[str] = ()) -> bool:
+            return any(
+                contains_secret_material(text, sensitive_values=vals)
+                for message in msgs  # type: ignore[union-attr]
+                for text in (
+                    message.content,
+                    *(call.arguments for call in message.tool_calls),
+                )
+            )
+
+        raw_has_secret = _has_secret(request.messages, vals=values)
         if raw_has_secret and not values:
             decision = self.decide(request, payload=payload)
             raise GatewayPolicyError(
@@ -1278,7 +1286,7 @@ class PolicyGateway:
         )
         # If a credential-looking value remains after the caller's explicit
         # redaction pass, fail closed rather than guessing that it is harmless.
-        if any(contains_secret_material(message.content) for message in candidate.messages):
+        if _has_secret(candidate.messages):
             decision = self.decide(candidate, payload=payload, redacted=redacted)
             raise GatewayPolicyError(f"gateway request blocked: {decision.reason}")
 

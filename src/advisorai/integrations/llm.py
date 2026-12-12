@@ -66,6 +66,7 @@ _REMOTE_SAFE_GENERATION_BUDGET = GenerationBudget(
 
 class OpenAICompatibleGatewayAdapter(TypedGatewayAdapter):
     """A single admitted direct route; no fallback or trading authority is implicit."""
+
     # TierRouter attestation: this adapter can bill (paid prices are
     # configured per route); it never attests zero-price by itself.
     paid_capability = True
@@ -275,9 +276,12 @@ class OpenAICompatibleGatewayAdapter(TypedGatewayAdapter):
         budget: GenerationBudget,
     ) -> dict[str, Any]:
         self._validate_invocation_capabilities(request)
+        # Provider-shaped messages: tool history (assistant tool_calls and
+        # tool_call_id pairing) is preserved verbatim; absent fields omitted.
+        provider_messages = [item.to_provider_dict() for item in request.messages]
         payload: dict[str, Any] = {
             "model": request.route.model,
-            "messages": [item.model_dump(mode="json") for item in request.messages],
+            "messages": provider_messages,
             "temperature": 0,
             "stream": False,
             "max_tokens": budget.max_output_tokens,
@@ -347,7 +351,7 @@ class OpenAICompatibleGatewayAdapter(TypedGatewayAdapter):
         payload.update(
             {
                 "model": request.route.model,
-                "messages": [item.model_dump(mode="json") for item in request.messages],
+                "messages": provider_messages,
                 "temperature": 0,
                 "stream": False,
                 "max_tokens": budget.max_output_tokens,
@@ -619,9 +623,16 @@ class OpenAICompatibleGatewayAdapter(TypedGatewayAdapter):
                             **provider_observation,
                         },
                     )
-                calls.append(
-                    {"name": function["name"], "arguments": function.get("arguments", "{}")}
-                )
+                call: dict[str, object] = {
+                    "name": function["name"],
+                    "arguments": function.get("arguments", "{}"),
+                }
+                # Preserve the provider-issued id so the next turn's tool
+                # result can pair to this call (never fabricate one here).
+                raw_id = item.get("id")
+                if isinstance(raw_id, str) and raw_id.strip():
+                    call["id"] = raw_id.strip()
+                calls.append(call)
         if calls:
             self._validate_returned_tool_calls(request, calls)
         content = message.get("content")

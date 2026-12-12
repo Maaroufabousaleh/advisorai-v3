@@ -76,3 +76,77 @@ def test_gateway_response_rejects_malformed_or_unauthorized_tool_calls():
         GatewayResponse(**base, tool_calls=({"name": "orders.create", "arguments": {}},))
     with pytest.raises(ValueError, match="arguments"):
         GatewayResponse(**base, tool_calls=({"name": "read_orderbook", "arguments": []},))
+
+
+def test_gateway_message_tool_history_shape_and_provider_dict() -> None:
+    from advisorai.ports import GatewayToolCall
+
+    plain = GatewayMessage(role="user", content="hi")
+    assert plain.to_provider_dict() == {"role": "user", "content": "hi"}
+
+    assistant = GatewayMessage(
+        role="assistant",
+        content="",
+        tool_calls=(GatewayToolCall(id="call_1", name="typed_tool", arguments={"q": "x"}),),
+    )
+    assert assistant.to_provider_dict() == {
+        "role": "assistant",
+        "content": "",
+        "tool_calls": [
+            {
+                "id": "call_1",
+                "type": "function",
+                "function": {"name": "typed_tool", "arguments": '{"q": "x"}'},
+            }
+        ],
+    }
+    # Bare legacy tool-label text stays constructible at message level;
+    # pairing is enforced by GatewayRequest when tool history is present.
+    assert GatewayMessage(role="tool", content="result").tool_call_id is None
+    with pytest.raises(ValueError, match="content cannot be blank"):
+        GatewayMessage(role="user", content="")
+    with pytest.raises(ValueError, match="only assistant"):
+        GatewayMessage(
+            role="user",
+            content="x",
+            tool_calls=(GatewayToolCall(id="c", name="typed_tool"),),
+        )
+
+
+def test_gateway_request_rejects_unpaired_tool_history() -> None:
+    from advisorai.ports import GatewayToolCall
+
+    route = GatewayRoute(provider="test", model="test-model", gateway="direct")
+    tool = GatewayTool(name="typed_tool", input_schema_version="v1", output_schema_version="v1")
+    base = {
+        "route": route,
+        "tools": (tool,),
+        "invocation_mode": GatewayInvocationMode.TOOL_OPTIONAL,
+        "prompt_version": "prompt-v1",
+    }
+    assistant = GatewayMessage(
+        role="assistant",
+        content="",
+        tool_calls=(GatewayToolCall(id="call_1", name="typed_tool"),),
+    )
+    orphan = GatewayMessage(role="tool", content="r", tool_call_id="call_other")
+    with pytest.raises(ValueError, match="does not answer"):
+        GatewayRequest(messages=(GatewayMessage(role="user", content="hi"), orphan), **base)
+    with pytest.raises(ValueError, match="require tool results"):
+        GatewayRequest(
+            messages=(
+                GatewayMessage(role="user", content="hi"),
+                assistant,
+                GatewayMessage(role="user", content="again"),
+            ),
+            **base,
+        )
+    paired = GatewayRequest(
+        messages=(
+            GatewayMessage(role="user", content="hi"),
+            assistant,
+            GatewayMessage(role="tool", content="r", tool_call_id="call_1"),
+        ),
+        **base,
+    )
+    assert paired.messages[2].tool_call_id == "call_1"

@@ -7,6 +7,7 @@ leaking provider-specific objects into the contracts or trading boundary.
 
 from __future__ import annotations
 
+import json as _json
 from collections.abc import Mapping, Sequence
 from copy import deepcopy
 from datetime import UTC, datetime
@@ -212,11 +213,104 @@ def validate_gateway_output(
     return dict(normalized)
 
 
+class GatewayToolCall(BaseModel):
+    """One assistant tool call carried in a multi-turn history.
+
+    ``id`` is the provider-issued call identifier verbatim: tool-result
+    messages pair to it, and it must never be fabricated locally.
+    ``arguments`` is the JSON-object string exactly as issued (a mapping
+    is serialized canonically at construction).
+    """
+
+    model_config = ConfigDict(extra="forbid", frozen=True, str_strip_whitespace=True)
+
+    id: str = Field(min_length=1)
+    name: str = Field(min_length=1)
+    arguments: str = "{}"
+
+    @field_validator("id", "name")
+    @classmethod
+    def require_nonblank(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("gateway tool call id and name cannot be blank")
+        return value.strip()
+
+    @field_validator("arguments", mode="before")
+    @classmethod
+    def normalize_arguments(cls, value: object) -> str:
+        if isinstance(value, Mapping):
+            value = _json.dumps(dict(value), sort_keys=True)
+        if not isinstance(value, str):
+            raise ValueError("gateway tool call arguments must be a JSON object string")
+        try:
+            decoded = _json.loads(value) if value.strip() else {}
+        except _json.JSONDecodeError:
+            raise ValueError("gateway tool call arguments must be valid JSON") from None
+        if not isinstance(decoded, dict):
+            raise ValueError("gateway tool call arguments must be a JSON object")
+        return value if value.strip() else "{}"
+
+
 class GatewayMessage(BaseModel):
+    """One chat message. Tool-call history survives verbatim: an assistant
+    message may carry ``tool_calls`` and a ``tool`` message names the call
+    it answers via ``tool_call_id`` (see ``#327``: stripping either field
+    produced an orphan tool result that providers reject with HTTP 400).
+    """
+
     model_config = ConfigDict(extra="forbid", frozen=True, str_strip_whitespace=True)
 
     role: str = Field(min_length=1)
-    content: str = Field(min_length=1)
+    content: str = ""
+    tool_calls: tuple[GatewayToolCall, ...] = ()
+    tool_call_id: str | None = None
+    name: str | None = None
+
+    @field_validator("tool_call_id", "name")
+    @classmethod
+    def require_nonblank_optional(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        if not value.strip():
+            raise ValueError("gateway message tool_call_id and name cannot be blank")
+        return value.strip()
+
+    @model_validator(mode="after")
+    def check_tool_shape(self) -> GatewayMessage:
+        role = self.role.strip().lower()
+        if self.tool_calls:
+            if role != "assistant":
+                raise ValueError("only assistant messages may carry tool_calls")
+            ids = [call.id for call in self.tool_calls]
+            if len(ids) != len(set(ids)):
+                raise ValueError("assistant tool_call ids must be unique within a message")
+        if self.tool_call_id is not None and role != "tool":
+            raise ValueError("only tool messages may carry tool_call_id")
+        # A bare role="tool" message without tool_call_id stays
+        # constructible for legacy plain-text labels; GatewayRequest
+        # enforces pairing whenever tool history is present.
+        if not self.content.strip() and not self.tool_calls and role != "tool":
+            raise ValueError("gateway message content cannot be blank")
+        return self
+
+    def to_provider_dict(self) -> dict[str, Any]:
+        """OpenAI-compatible wire shape; absent tool fields are omitted,
+        never emitted as null/empty placeholders."""
+        payload: dict[str, Any] = {"role": self.role, "content": self.content}
+        if self.tool_calls:
+            payload["tool_calls"] = [
+                {
+                    "id": call.id,
+                    "type": "function",
+                    "function": {"name": call.name, "arguments": call.arguments},
+                }
+                for call in self.tool_calls
+            ]
+        if self.tool_call_id is not None:
+            payload["tool_call_id"] = self.tool_call_id
+        if self.name is not None:
+            payload["name"] = self.name
+        return payload
 
 
 class GatewayTool(BaseModel):
@@ -411,6 +505,7 @@ class GatewayRequest(BaseModel):
         if not value.strip():
             raise ValueError("gateway privacy class cannot be blank")
         return value.strip().lower()
+
     @field_validator("min_tier")
     @classmethod
     def normalize_min_tier(cls, value: str | None) -> str | None:
@@ -420,6 +515,7 @@ class GatewayRequest(BaseModel):
         if normalized not in {"L0", "L1", "L2", "L3", "L4", "L5", "L6"}:
             raise ValueError("gateway min_tier must be one of L0-L6")
         return normalized
+
     @field_validator("task_kind", "redaction_policy_version")
     @classmethod
     def normalize_policy_tokens(cls, value: str) -> str:
@@ -491,6 +587,26 @@ class GatewayRequest(BaseModel):
     def require_typed_request(self) -> GatewayRequest:
         if not self.messages:
             raise ValueError("gateway requests require at least one message")
+        # Multi-turn tool history must pair exactly: every tool result
+        # answers a call from the immediately preceding assistant block,
+        # and that block must be fully answered before any other message.
+        # A trailing unanswered assistant block is allowed (prefill);
+        # anything else is rejected here instead of as a provider HTTP 400.
+        if any(m.tool_calls or m.tool_call_id for m in self.messages):
+            pending: set[str] = set()
+            for message in self.messages:
+                role = message.role.strip().lower()
+                if role == "tool":
+                    if not message.tool_call_id or message.tool_call_id not in pending:
+                        raise ValueError(
+                            "tool result does not answer any preceding assistant tool_call"
+                        )
+                    pending.discard(message.tool_call_id)
+                    continue
+                if pending:
+                    raise ValueError("assistant tool_calls require tool results before continuing")
+                if message.tool_calls:
+                    pending = {call.id for call in message.tool_calls}
         if not self.prompt_version.strip():
             raise ValueError("gateway requests require a prompt version")
         if self.tool_version is not None and not self.tool_version.strip():
