@@ -19,16 +19,24 @@ attempts total, >=20s spacing between upstream dispatches (enforced in the
 delegate wrapper), $0 asserted from recorded costs. Gate:
 ``ADVISORAI_RUN_LOCAL_ENDPOINT_E2E=1``. The endpoint is stopped on exit.
 
-Streaming deviation (recorded): endpoint v1 rejects ``stream=true`` with a
-typed 400, and Hermes' designed stream-unsupported fallback does not engage
-within ``api_max_retries: 0`` (observed live; zero upstream spent). A
-harness-only loopback shim therefore sits between the relay socket and the
-endpoint: it rewrites ``stream=true`` to ``stream=false``, forwards the
-caller's Authorization unchanged, and synthesizes SSE chunks from the
-completed JSON response. The shipped endpoint/delegate are untouched, and
-``display.streaming: false`` is set in the sandbox config. Rejected stream
-attempts never reach the delegate or spend token budget (the facade checks
-stream before dispatch).
+Streaming deviation (recorded, #322 mode): endpoint v1 at that time rejected
+``stream=true`` with a typed 400, and Hermes' designed stream-unsupported
+fallback did not engage within ``api_max_retries: 0`` (observed live; zero
+upstream spent). A harness-only loopback shim therefore sat between the
+relay socket and the endpoint: it rewrote ``stream=true`` to
+``stream=false``, forwarded the caller's Authorization unchanged, and
+synthesized SSE chunks from the completed JSON response. The shipped
+endpoint/delegate were untouched, and ``display.streaming: false`` was set
+in the sandbox config. Rejected stream attempts never reached the delegate
+or spent token budget (the facade checked stream before dispatch).
+
+Streaming retest mode (``--direct-streaming``, #326): the endpoint now
+serves ``stream=true`` itself as buffered SSE (one non-streaming dispatch,
+pre-rendered chunks; time-to-first-token equals full generation time). With
+the flag set no shim is inserted: the sandbox relay publishes the real
+endpoint port (127.0.0.1:4000) directly, so Hermes' ``stream=true`` is
+accepted and consumed by the shipped facade. ``--max-upstream-attempts``
+and ``--hermes-wall-seconds`` bound the retest budget/wall explicitly.
 """
 
 from __future__ import annotations
@@ -469,7 +477,8 @@ def hermes_config(base_url: str) -> str:
 
 
 def run_hermes_leg(smoke, *, hermes_token: str, hermes_venv: Path, hermes_clone: Path,
-                   work: Path, pacing: _PacingState, log: list) -> dict[str, object]:
+                   work: Path, pacing: _PacingState, log: list,
+                   direct_streaming: bool = False, wall_seconds: int = WALL_SECONDS) -> dict[str, object]:
     result: dict[str, object] = {"status": "not_run"}
     sandbox_dir = work / "sandbox"
     (sandbox_dir / "hermes-home").mkdir(parents=True)
@@ -478,9 +487,23 @@ def run_hermes_leg(smoke, *, hermes_token: str, hermes_venv: Path, hermes_clone:
     shim_server = None
     shim_stats: dict[str, int] = {"stream_translated": 0}
     try:
-        shim_server, shim_port = start_stream_shim(shim_stats)
-        result["stream_shim"] = {"port": shim_port, "stats": shim_stats,
-                                 "note": "harness-only SSE translation; endpoint untouched"}
+        if direct_streaming:
+            relay_target_port = ENDPOINT_PORT
+            result["streaming"] = {
+                "mode": "direct_endpoint_buffered_sse",
+                "shim_used": False,
+                "relay_target": f"{ENDPOINT_HOST}:{ENDPOINT_PORT}",
+                "hermes_wall_seconds_cap": wall_seconds,
+                "note": "stream=true accepted by shipped endpoint (#326); "
+                        "buffered: first byte after delegate completes",
+            }
+        else:
+            shim_server, shim_port = start_stream_shim(shim_stats)
+            relay_target_port = shim_port
+            result["stream_shim"] = {"port": shim_port, "stats": shim_stats,
+                                     "note": "harness-only SSE translation; endpoint untouched"}
+            result["streaming"] = {"mode": "harness_shim_sse", "shim_used": True,
+                                   "relay_target": f"{ENDPOINT_HOST}:{shim_port}"}
         inner_port = _free_port()
         inner_base = f"http://127.0.0.1:{inner_port}/v1"
         (sandbox_dir / "hermes-home" / "config.yaml").write_text(hermes_config(inner_base), encoding="utf-8")
@@ -492,7 +515,7 @@ def run_hermes_leg(smoke, *, hermes_token: str, hermes_venv: Path, hermes_clone:
         with (work / "relay.log").open("w", encoding="utf-8") as log_fh:
             relay_proc = subprocess.Popen(
                 [sys.executable, str(REPO_ROOT / "scripts" / "loopback_relay.py"),
-                 "--uds", str(uds_path), "--tcp-host", ENDPOINT_HOST, "--tcp-port", str(shim_port)],
+                 "--uds", str(uds_path), "--tcp-host", ENDPOINT_HOST, "--tcp-port", str(relay_target_port)],
                 stdout=log_fh, stderr=subprocess.STDOUT, text=True)
         deadline = time.monotonic() + 15
         while time.monotonic() < deadline and not uds_path.is_socket():
@@ -545,7 +568,7 @@ def run_hermes_leg(smoke, *, hermes_token: str, hermes_venv: Path, hermes_clone:
         result["bwrap_net_unshared"] = "--share-net" not in cmd
         pacing.label = "hermes"
         started = time.monotonic()
-        completed = subprocess.run(cmd, capture_output=True, text=True, timeout=WALL_SECONDS)
+        completed = subprocess.run(cmd, capture_output=True, text=True, timeout=wall_seconds)
         result["elapsed_seconds"] = round(time.monotonic() - started, 3)
         result["exit_code"] = completed.returncode
         result["stdout_tail"] = completed.stdout[-300:]
@@ -607,6 +630,14 @@ def main() -> int:
                         help="pinned primary free model for the delegate chain "
                         "(default muse; super-vl may be pinned when recording a "
                         "primary-model tool-validation failure)")
+    parser.add_argument("--max-upstream-attempts", type=int, default=MAX_UPSTREAM_ATTEMPTS,
+                        help="hard cap on upstream attempts for this invocation "
+                        "(combined with --prior-upstream-attempts; default 8)")
+    parser.add_argument("--direct-streaming", action="store_true",
+                        help="#326 retest: relay to the real endpoint port; "
+                        "Hermes stream=true is served by the shipped buffered SSE")
+    parser.add_argument("--hermes-wall-seconds", type=int, default=WALL_SECONDS,
+                        help="wall cap for the Hermes subprocess (default 900)")
     args = parser.parse_args()
     if os.environ.get("ADVISORAI_RUN_LOCAL_ENDPOINT_E2E") != "1":
         print("refused: set ADVISORAI_RUN_LOCAL_ENDPOINT_E2E=1 to run the live endpoint E2E")
@@ -617,11 +648,18 @@ def main() -> int:
             return 2
 
     smoke = _load_smoke_module()
+    _max_total = args.max_upstream_attempts
+    if args.prior_upstream_attempts > _max_total:
+        print("refused: prior attempts exceed max-upstream-attempts")
+        return 2
     evidence: dict[str, object] = {
         "schema": SCHEMA, "started_at": datetime.now(UTC).isoformat(), "status": "not_run",
-        "bounds": {"max_upstream_attempts_total": MAX_UPSTREAM_ATTEMPTS,
+        "bounds": {"max_upstream_attempts_total": _max_total,
                    "prior_upstream_attempts": args.prior_upstream_attempts,
                    "spacing_seconds": SPACING_SECONDS,
+                   "direct_streaming": args.direct_streaming,
+                   "hermes_wall_seconds": args.hermes_wall_seconds,
+                   "primary_model": args.primary_model,
                    "endpoint": f"{ENDPOINT_HOST}:{ENDPOINT_PORT}", "alias": ALIAS},
     }
     secret_values: list[str] = []
@@ -629,7 +667,7 @@ def main() -> int:
     work = Path(f"/tmp/local-endpoint-e2e-{os.getpid()}")
     work.mkdir(parents=True, exist_ok=True)
     delegate_log: list[dict[str, object]] = []
-    pacing = _PacingState(cap=MAX_UPSTREAM_ATTEMPTS - args.prior_upstream_attempts)
+    pacing = _PacingState(cap=_max_total - args.prior_upstream_attempts)
     try:
         real_key, key_source = smoke._resolve_openrouter_key(args.secrets_path)
         secret_values.append(real_key)
@@ -692,7 +730,9 @@ def main() -> int:
         # --- Hermes through endpoint (isolated netns relay) ---
         hermes = run_hermes_leg(smoke, hermes_token=plaintexts["e2e-hermes"],
                                 hermes_venv=args.hermes_venv, hermes_clone=args.hermes_clone,
-                                work=work / "hermes", pacing=pacing, log=delegate_log)
+                                work=work / "hermes", pacing=pacing, log=delegate_log,
+                                direct_streaming=args.direct_streaming,
+                                wall_seconds=args.hermes_wall_seconds)
         evidence["hermes"] = hermes
 
         if args.phases == "hermes-only":
@@ -782,6 +822,12 @@ def main() -> int:
             entry.pop("user_contents", None)
         evidence["delegate_log"] = delegate_log
         evidence["upstream_attempts_total"] = pacing.upstream_attempts
+        # Dispatch-counted: entries appended at dispatch (even if a hung
+        # upstream never returns an outcome) count toward the budget.
+        evidence["dispatch_counted_delegate_calls"] = sum(
+            1 for e in delegate_log if "dispatch_started_at" in e)
+        evidence["dispatch_counted_upstream_attempts_hint"] = sum(
+            int(e.get("upstream_attempts") or 0) for e in delegate_log)
         billed = sum(e.get("billed_cost_usd") or 0 for e in delegate_log if not e.get("cache_hit"))
         estimated = sum(e.get("estimated_cost_usd") or 0 for e in delegate_log if not e.get("cache_hit"))
         evidence["cost_usd"] = {"billed_sum": billed, "estimated_sum": estimated}

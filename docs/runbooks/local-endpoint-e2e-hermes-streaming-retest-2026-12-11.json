@@ -1,0 +1,292 @@
+{
+  "auth": {
+    "all_paid_false": true,
+    "budget_approved": false,
+    "correct_token_status": 200,
+    "paid_alias_probe": {
+      "code": "model_not_found",
+      "status": 404
+    },
+    "visible_aliases": [
+      "advisor-fast"
+    ],
+    "wrong_token_code": "unauthorized",
+    "wrong_token_status": 401
+  },
+  "baseline_303": {
+    "estimated_cost_usd": 0.0,
+    "hermes_elapsed_seconds": 10.671,
+    "model_calls": 2,
+    "source": "docs/runbooks/external-hermes-real-smoke-2026-12-11.json (recorded, not re-run)",
+    "status": "completed",
+    "usage_model": "hermes-smoke-free"
+  },
+  "bounds": {
+    "alias": "advisor-fast",
+    "direct_streaming": true,
+    "endpoint": "127.0.0.1:4000",
+    "hermes_wall_seconds": 240,
+    "max_upstream_attempts_total": 4,
+    "primary_model": "meta/muse-ember-1.1:free",
+    "prior_upstream_attempts": 0,
+    "spacing_seconds": 20.0
+  },
+  "cost_usd": {
+    "billed_sum": 0,
+    "estimated_sum": 0
+  },
+  "credential_source_name": "OPENROUTER_API_KEY",
+  "curl_phases": "skipped: proved in the prior run (see bounds.prior_upstream_attempts)",
+  "delegate_log": [
+    {
+      "actual_gateway": "openrouter",
+      "actual_model": "meta/muse-ember-1.1-20261208:free",
+      "actual_provider": "Google",
+      "at": "2026-12-12T02:21:50.355266+00:00",
+      "billed_cost_usd": 0.0,
+      "cache_hit": false,
+      "dispatch_started_at": "2026-12-12T02:21:50.356009+00:00",
+      "elapsed_seconds": 4.283,
+      "estimated_cost_usd": 0.0,
+      "finish_reason": "tool_calls",
+      "input_tokens": 2778,
+      "invocation_mode": "tool_optional",
+      "messages": [
+        {
+          "chars": 5167,
+          "content_sha256": "c37356a878bd20c8e6e0f6522764b04aea2a99fd972a8c93a5d2e7028b2a1b4b",
+          "role": "system"
+        },
+        {
+          "chars": 869,
+          "content_sha256": "354a9cc414412eff2d6fc6d1f2551357d640a322e90bea4b58eeb6f69c8fa88e",
+          "role": "user"
+        }
+      ],
+      "messages_sha256": "e60ec9fbe29c9e14bdfa6361e2757012091c33bbdd7bf5c0291c0b300590b3fd",
+      "output_tokens": 882,
+      "phase": "hermes",
+      "requested_route_model": "meta/muse-ember-1.1:free",
+      "routing_metadata": {
+        "cache_hit": null,
+        "fallback_reason": null
+      },
+      "tool_calls": [
+        "write_file"
+      ],
+      "tools": [
+        "patch",
+        "read_file",
+        "search_files",
+        "write_file"
+      ],
+      "upstream_attempts": 1
+    },
+    {
+      "at": "2026-12-12T02:21:54.826489+00:00",
+      "attempt_metadata": [
+        {
+          "attempt": 1,
+          "attempted_endpoints": [
+            {
+              "model": "meta/muse-ember-1.1-20261208:free",
+              "provider": "Meta",
+              "selected": false
+            },
+            {
+              "model": "meta/muse-ember-1.1-20261208:free",
+              "provider": "Google",
+              "selected": false
+            }
+          ],
+          "error_type": "http_400",
+          "http_status": 400,
+          "is_byok": false,
+          "provider_code": 400,
+          "provider_name": "Meta",
+          "requested_model": "meta/muse-ember-1.1:free",
+          "requested_provider_selector": "openrouter",
+          "resolved_model": "meta/muse-ember-1.1-20261208:free",
+          "status_code": 400
+        },
+        {
+          "attempt_index": 0,
+          "error_type": "http_400",
+          "fallback_reason": "http_400",
+          "gateway": "openrouter",
+          "http_status": 400,
+          "model": "meta/muse-ember-1.1:free",
+          "provider": "openrouter",
+          "provider_code": 400,
+          "provider_name": "Meta"
+        }
+      ],
+      "attempt_records": [
+        {
+          "error_class": "GatewayTransportError",
+          "latency_ms": 204,
+          "model": "meta/muse-ember-1.1:free",
+          "succeeded": false
+        }
+      ],
+      "cache_hit": false,
+      "dispatch_started_at": "2026-12-12T02:22:14.638770+00:00",
+      "elapsed_seconds": 0.207,
+      "error": "FreeRouteError: provider failure",
+      "failure_metadata": {
+        "attempt_index": 0,
+        "error_type": "http_400",
+        "fallback_reason": "http_400",
+        "gateway": "openrouter",
+        "http_status": 400,
+        "model": "meta/muse-ember-1.1:free",
+        "provider": "openrouter",
+        "provider_code": 400,
+        "provider_name": "Meta"
+      },
+      "failure_reason": "http_400",
+      "invocation_mode": "tool_optional",
+      "messages": [
+        {
+          "chars": 5167,
+          "content_sha256": "c37356a878bd20c8e6e0f6522764b04aea2a99fd972a8c93a5d2e7028b2a1b4b",
+          "role": "system"
+        },
+        {
+          "chars": 869,
+          "content_sha256": "354a9cc414412eff2d6fc6d1f2551357d640a322e90bea4b58eeb6f69c8fa88e",
+          "role": "user"
+        },
+        {
+          "chars": 78,
+          "content_sha256": "cdb6c57f5a45218cd6ea39de8d69dac05de13f7c220e92c9fb8d3bc0d9a02de5",
+          "role": "assistant"
+        },
+        {
+          "chars": 196,
+          "content_sha256": "3e87b341c83a29856eb5af59b4074e9a88728a69256475246deb3368c33e907f",
+          "role": "tool"
+        }
+      ],
+      "messages_sha256": "f9683c49b8629b66dd0c1ebeb80161c3e122bf19cd7736edf9303c0e7f361b7f",
+      "phase": "hermes",
+      "requested_route_model": "meta/muse-ember-1.1:free",
+      "tools": [
+        "patch",
+        "read_file",
+        "search_files",
+        "write_file"
+      ],
+      "upstream_attempts": 1
+    }
+  ],
+  "dispatch_counted_delegate_calls": 2,
+  "dispatch_counted_upstream_attempts_hint": 2,
+  "endpoint_started": true,
+  "endpoint_stopped": true,
+  "finished_at": "2026-12-12T02:22:15.047556+00:00",
+  "hermes": {
+    "artifact_sha256": "6c8f154358ce96d6d5d8261b495c2988f458e9cb2145b0fc389e532c4f35c276",
+    "bwrap_net_unshared": true,
+    "child_env_names": [
+      "HERMES_HOME",
+      "HERMES_MAX_ITERATIONS",
+      "HOME",
+      "LC_CTYPE",
+      "OPENAI_API_KEY",
+      "OPENAI_BASE_URL",
+      "PATH",
+      "PWD",
+      "TMPDIR"
+    ],
+    "delegate_calls": 2,
+    "elapsed_seconds": 27.604,
+    "exit_code": 0,
+    "fs_write_probe": {
+      "/sandbox-escape-marker": "wrote",
+      "/tmp/hermes-smoke-venv/escape-marker": "OSError"
+    },
+    "hermes_config_model": "advisor-fast",
+    "hermes_env_timeouts": {
+      "HERMES_API_TIMEOUT": "900",
+      "HERMES_STREAM_READ_TIMEOUT": "900",
+      "HERMES_STREAM_STALE_TIMEOUT": "900"
+    },
+    "hypothesis": {
+      "baseline": "unconditional next-day up rate on the same fixture",
+      "claim": "Days following a >1% up close more often close up the next day in labeled synthetic daily bars.",
+      "economic_rationale": "Short-horizon momentum persistence: days following a >1% up close more often close up the next day.",
+      "failure_modes": [
+        "Synthetic fixture symbols A/B are not market data, so the result may not generalize beyond the fixture.",
+        "The claimed persistence is short-horizon/next-day only as stated in the packet and may not hold at other horizons.",
+        "The comparison depends on the >1% up-close condition and the unconditional next-day up-rate baseline on the same fixture."
+      ],
+      "horizon": "next day (short-horizon)",
+      "preregistered_plan": "On the labeled synthetic fixture symbols A/B, compare the next-day up rate following a >1% up close against the unconditional next-day up rate on the same fixture, using data with cutoff 2026-12-01T00:00:00Z.",
+      "schema": "hypothesis-card-like/v1",
+      "source_id": "synthetic-public-packet-001",
+      "universe": "labeled synthetic fixture symbols A/B (not market data)"
+    },
+    "isolation_probe": {
+      "dns_openrouter_ai": "gaierror",
+      "https_openrouter": "URLError",
+      "tcp_external": "OSError",
+      "tcp_inner_relay": "connected"
+    },
+    "prompt_sha256": "d2a9dde77e310b704475047d13b6f3243551840df1852663071457c8f0e15cf2",
+    "prompt_verbatim_in_user_message": true,
+    "status": "completed",
+    "stderr_tail": "",
+    "stdout_tail": "API call failed after 1 retries: HTTP 502: configured gateway delegate failed to complete the request\n",
+    "streaming": {
+      "hermes_wall_seconds_cap": 240,
+      "mode": "direct_endpoint_buffered_sse",
+      "note": "stream=true accepted by shipped endpoint (#326); buffered: first byte after delegate completes",
+      "relay_target": "127.0.0.1:4000",
+      "shim_used": false
+    },
+    "usage": {
+      "api_calls": 2,
+      "completed": false,
+      "cost_status": null,
+      "estimated_cost_usd": null,
+      "failed": true,
+      "input_tokens": null,
+      "model": null,
+      "output_tokens": null,
+      "total_tokens": null
+    },
+    "validator": "passed"
+  },
+  "schema": "advisorai.local-endpoint-e2e/v1",
+  "secret_values_absent_from_evidence": true,
+  "started_at": "2026-12-12T02:21:44.854324+00:00",
+  "status": "completed",
+  "tokens": {
+    "file": ".advisorai-coord/local-endpoint-e2e.tokens.json (gitignored, hashes only)",
+    "scopes": [
+      {
+        "aliases": [
+          "advisor-fast"
+        ],
+        "daily_budget": 10,
+        "name": "e2e-hermes"
+      },
+      {
+        "aliases": [
+          "advisor-fast"
+        ],
+        "daily_budget": null,
+        "name": "e2e-curl"
+      },
+      {
+        "aliases": [
+          "advisor-fast"
+        ],
+        "daily_budget": 3,
+        "name": "e2e-quota"
+      }
+    ]
+  },
+  "upstream_attempts_total": 2
+}

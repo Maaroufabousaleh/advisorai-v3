@@ -140,3 +140,66 @@ ADVISORAI_RUN_LOCAL_ENDPOINT_E2E=1 uv run --extra dashboard \
 - FreeFirst rotation on `invalid_tool_arguments` (different model may
   format valid arguments) is a product decision in the gateway layer.
 - Adapter-forced `temperature: 0` vs caller sampling for tool legs.
+
+## Addendum — streaming retest after #326 (2026-12-11)
+
+Base: `origin/main` at `ce38732` (includes #326 buffered-SSE endpoint
+streaming and #323), branch `omp/hermes-retest`. Evidence:
+`local-endpoint-e2e-hermes-streaming-retest-2026-12-11.json` (one Hermes
+invocation, hermes-only phase). The historical verdict above stands for
+the #322 run; this addendum records the bounded retest only.
+
+### Harness change for the retest
+
+`scripts/run_local_endpoint_e2e.py` gained `--direct-streaming` (sandbox
+relay publishes the real endpoint `127.0.0.1:4000`; no SSE shim — the
+shipped #326 facade serves `stream=true` itself as buffered SSE),
+`--max-upstream-attempts` (hard cap), and `--hermes-wall-seconds`.
+Default behaviour is unchanged. No endpoint/delegate code changed.
+
+### Result: **PASS** (validator) — 2 of 4 budgeted dispatches, $0
+
+| Item | Result | Evidence |
+|---|---|---|
+| stream=true accepted, SSE consumed | **PASS** | Same Hermes config as #322 run 1, where `stream=true` drew a typed 400 with zero delegate dispatches. Now: `streaming.shim_used=false`, `relay_target=127.0.0.1:4000`, `delegate_calls=2` — requests reached the delegate and Hermes executed the returned tool call. Buffered semantics (#326): first byte arrives only after the delegate completes, so no TTFT claim is made |
+| Task + validator | **PASS** | `hermes.validator=passed`, artifact SHA-256 `6c8f1543…`, `prompt_verbatim_in_user_message=true`, Hermes exit 0, elapsed 27.604 s |
+| Actual provider/model per call | Call 1: `actual_provider=Google`, `actual_model=meta/muse-ember-1.1-20261208:free`, `actual_gateway=openrouter`, `finish_reason=tool_calls`, `tool_calls=[write_file]`, 4.283 s, costs 0.0. Call 2: no actual model (provider error, below) | Delegate log in evidence JSON |
+| Tool-argument validity (vs #322) | **PASS on call 1** | Muse emitted a schema-valid `write_file` call this time; the #322 `invalid_tool_arguments` failure did not recur |
+| Budget gate | **PASS** | Gate refusal verified pre-run (exit 2 without `ADVISORAI_RUN_LOCAL_ENDPOINT_E2E=1`, no evidence file written). Cap 4, dispatch-counted 2 (`dispatch_counted_delegate_calls=2`, `upstream_attempts_total=2`), dispatch spacing 24.3 s (≥20 s enforced in-wrapper from prior completion), billed/estimated sums 0.0. No re-runs; remaining budget deliberately unspent |
+| Auth / paid fail-closed | **PASS** (reproduced same run) | Wrong token 401 `unauthorized`, correct 200, `all_paid_false=true`, `budget_approved=false`, `advisor-paid` probe 404 `model_not_found` |
+| Isolation | **PASS** (reproduced same run) | DNS `gaierror`, external TCP `OSError`, HTTPS `URLError`, inner-relay TCP `connected`, `--share-net` absent |
+| Endpoint stopped | **PASS** | `endpoint_stopped=true`; port 4000 verified free after the run |
+| Secrets in evidence | **PASS** | `secret_values_absent_from_evidence=true` (check covers minted tokens and the resolved OpenRouter key, name-only source `OPENROUTER_API_KEY`) |
+
+### Honest caveat: second-turn provider failure
+
+Call 2 (Hermes' confirmation turn after the tool result) failed
+provider-side: delegate log `error_type=http_400`, `provider_name=Meta`,
+`gateway=openrouter`, attempt `GatewayTransportError` at 204 ms, surfaced
+by Hermes as `API call failed … HTTP 502: configured gateway delegate
+failed to complete the request` (usage: `api_calls=2, failed=true`).
+The artifact from call 1 was already written and validates, so the task
+verdict is PASS, but the clean two-call completion of the #303 baseline
+did not reproduce. Attribution: **provider/model-side** (upstream HTTP
+400 on the follow-up payload), not endpoint streaming — call 1 traversed
+the full `stream=true` → buffered-SSE → tool-execution path, and per
+#326 any pre-first-chunk failure is returned as typed JSON (here the
+502), never as SSE. [INFERENCE] The upstream rejected the second-turn
+request shape; evidence records only sanitized status/provider fields,
+no raw payload, so the exact rejection reason is not observable here.
+No further attempts were made to chase this within the retest budget.
+
+### Reproduce (bounded, gated)
+
+```bash
+ADVISORAI_RUN_LOCAL_ENDPOINT_E2E=1 uv run --extra dashboard \
+  python scripts/run_local_endpoint_e2e.py --phases hermes-only \
+  --direct-streaming --max-upstream-attempts 4 --hermes-wall-seconds 240 \
+  --primary-model meta/muse-ember-1.1:free \
+  --evidence-out docs/runbooks/local-endpoint-e2e-hermes-streaming-retest-2026-12-11.json
+```
+
+Note: the offline streaming suite (`tests/api/test_local_endpoint.py`)
+could not be collected in this worktree's venv pre-run (missing `httpx2`
+package for starlette's TestClient); the live run above used the real
+uvicorn server. That is an environment gap, not an endpoint result.
