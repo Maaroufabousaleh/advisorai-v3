@@ -21,6 +21,11 @@ class TypedGatewayAdapter:
     # Test/recovery adapters are local by default.  Concrete remote adapters
     # must opt in so PolicyGateway can require a RouteProfile admission.
     is_remote: bool = False
+    # Price attestation protocol (read by TierRouter): adapters default to
+    # unverified / not-paid-capable.  Concrete adapters that verify zero
+    # pricing or can bill must explicitly override these class attributes.
+    zero_price_verified = False
+    paid_capability = False
 
     def complete(self, request: GatewayRequest) -> GatewayResponse:
         if request.route != self.route:

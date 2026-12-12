@@ -200,6 +200,21 @@ and no test-set optimization. Qlib is an external comparison environment with
 bounded RD-Agent automation under the same adapter. Finalists must replay
 through the canonical AdvisorAI/Nautilus path.
 
+karpathy/autoresearch (evaluated 2026-12-11, commit `228791f…`; see
+[autoresearch-evaluation-2026-12-11.md](autoresearch-evaluation-2026-12-11.md))
+contributes a *method* for the Experiment Conductor role — frozen harness,
+single editable candidate surface, fixed per-trial budget, keep/discard trial
+log including crashes — adopted here only in adapted form: candidate surface
+is the restricted factor DSL, harness is the frozen preregistered evaluation
+(dev folds; consumed windows excluded before reads, purged/embargoed), keep
+requires a trial-count-adjusted threshold with min-improvement delta, trials
+are immutable registry records (not upstream's untracked `results.tsv` or
+`git reset`-as-discard), and "keep" confers no promotion authority. Upstream
+`NEVER STOP` operation, host execution with permissions disabled, and the LM
+training workload/codebase are rejected; upstream code is not vendored (README
+claims MIT but no LICENSE file exists at the inspected commit). No capability
+admission follows from this note.
+
 QuantaAlpha is deferred because its autonomous factor-mining role overlaps the
 Alpha Team; an isolated comparison requires exact revision, license, remote
 model/provider, data-rights, and leakage review. DEAP is deferred unless a
