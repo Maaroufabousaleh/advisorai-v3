@@ -15,6 +15,8 @@ import pytest
 
 from advisorai.research.autoresearch import (
     EXAMPLE_CANDIDATE_CODE,
+    EXAMPLE_V2_CANDIDATE_CODE,
+    FEATURE_CONTRACT_VERSION,
     ArtifactMissingError,
     BarsData,
     CampaignSpec,
@@ -24,7 +26,10 @@ from advisorai.research.autoresearch import (
     FakeHypothesisGenerator,
     GeneratorInfrastructureFailure,
     SandboxUnavailable,
+    build_feature_frame,
     build_prompt,
+    candidate_contract_text_v2,
+    cross_sectional_pct_ranks,
     decide_verdict,
     evaluate_candidate_code,
     load_bars_json,
@@ -748,3 +753,191 @@ def test_campaign2_failure_taxonomy_mapping():
         detail=None,
     ) == "model"
     assert cf(verdict="crash", metrics=None, reasons=("something_else",), detail=None) == "unclassified"
+
+# ---------------------------------------------------------------------------
+# v2 feature contract: causal FeatureFrame, PIT invariance, volume, compat
+# ---------------------------------------------------------------------------
+def _tiny_bars(n_days: int = 40, extra_future: bool = False) -> BarsData:
+    calendar = [f"2020-01-{d:02d}" if d <= 31 else f"2020-02-{d - 31:02d}" for d in range(1, n_days + 1)]
+    if extra_future:
+        calendar += ["2020-03-01", "2020-03-02", "2020-03-03"]
+    syms = ["AAA", "BBB", "CCC"]
+    opens, highs, lows, closes, volumes = {}, {}, {}, {}, {}
+    for j, sym in enumerate(syms):
+        o, h, lo, c, v = {}, {}, {}, {}, {}
+        price = 10.0 * (j + 1)
+        for t, d in enumerate(calendar):
+            price *= 1.01 if t < n_days else 5.0  # wild future if appended
+            o[d] = price
+            h[d] = price * 1.01
+            lo[d] = price * 0.99
+            c[d] = price
+            v[d] = 100.0 * (j + 1) + t
+        opens[sym], highs[sym], lows[sym], closes[sym], volumes[sym] = o, h, lo, c, v
+    return BarsData(calendar=tuple(calendar), opens=opens, closes=closes, highs=highs, lows=lows, volumes=volumes)
+
+
+def _prefix(rows, n):
+    return tuple(row[:n] for row in rows.values())
+
+
+def test_v2_shift_invariance_appended_future_does_not_change_past():
+    base = _tiny_bars()
+    extended = _tiny_bars(extra_future=True)
+    f_base = build_feature_frame(base)
+    f_ext = build_feature_frame(extended)
+    n = len(base.calendar)
+    for name in ("open", "high", "low", "close", "volume", "dollar_volume", "log_return", "realized_vol_20", "liquidity_20"):
+        assert _prefix(f_ext.by_field(name), n) == _prefix(f_base.by_field(name), n), name
+    for feat, rows in f_base.ranks.items():
+        assert _prefix(f_ext.ranks[feat], n) == _prefix(rows, n), feat
+
+
+def test_v2_truncation_at_idx_identical_to_full_prefix():
+    bars = _tiny_bars()
+    full = build_feature_frame(bars)
+    for cut in (0, 5, 20, len(bars.calendar) - 1):
+        cut_frame = build_feature_frame(bars, cutoff_idx=cut)
+        assert cut_frame.calendar == full.calendar[: cut + 1]
+        assert cut_frame.asof == cut_frame.calendar
+        assert cut_frame.decision_idx == cut
+        cut_frame.assert_pit()
+        for name in ("close", "volume", "dollar_volume", "log_return", "realized_vol_20", "liquidity_20"):
+            assert _prefix(cut_frame.by_field(name), cut + 1) == _prefix(full.by_field(name), cut + 1), name
+        for feat, rows in full.ranks.items():
+            assert _prefix(cut_frame.ranks[feat], cut + 1) == _prefix(rows, cut + 1), feat
+
+
+def test_v2_pit_assert_rejects_rows_after_decision_idx():
+    full = build_feature_frame(_tiny_bars())
+    with pytest.raises(AssertionError, match="PIT violation"):
+        full.assert_pit(5)
+
+
+def test_v2_rank_correctness_tiny_fixture_with_ties():
+    by_sym = {
+        "AAA": (10.0, 20.0),
+        "BBB": (20.0, 20.0),
+        "CCC": (30.0, 30.0),
+    }
+    ranks = cross_sectional_pct_ranks(by_sym)
+    assert ranks["AAA"] == (0.0, 0.25)
+    assert ranks["BBB"] == (0.5, 0.25)
+    assert ranks["CCC"] == (1.0, 1.0)
+    assert cross_sectional_pct_ranks({"AAA": (None, 5.0)})["AAA"] == (None, 0.5)
+
+
+def test_v2_feature_values_and_min_periods():
+    frame = build_feature_frame(_tiny_bars())
+    assert frame.version == FEATURE_CONTRACT_VERSION == 2
+    assert frame.dollar_volume["AAA"][0] == pytest.approx(frame.closes["AAA"][0] * frame.volumes["AAA"][0])
+    assert frame.log_return["AAA"][0] is None
+    assert frame.log_return["AAA"][1] == pytest.approx(0.009950331853168082)  # log(1.01)
+    assert frame.realized_vol_20["AAA"][19] is None
+    assert frame.realized_vol_20["AAA"][20] is not None
+    assert frame.liquidity_20["AAA"][18] is None
+    assert frame.liquidity_20["AAA"][19] is not None
+    assert set(frame.ranks) == {"open", "high", "low", "close", "volume", "dollar_volume", "log_return", "realized_vol_20", "liquidity_20"}
+    for rows in frame.ranks.values():
+        for row in rows.values():
+            assert all(v is None or 0.0 <= v <= 1.0 for v in row)
+
+
+def test_v2_spec_validation_and_prompt_selection():
+    with pytest.raises(ValueError, match="feature_contract_version"):
+        CampaignSpec(feature_contract_version=3)
+    assert CampaignSpec().feature_contract_version == 1
+    v2_prompt = build_prompt(_spec(feature_contract_version=2), {"mean_ic": 0.01}, ())
+    assert "score(frame, symbol, idx)" in v2_prompt
+    assert "realized_vol_20" in v2_prompt
+    v1_prompt = build_prompt(_spec(), {"mean_ic": 0.01}, ())
+    assert "score(series, calendar, idx)" in v1_prompt
+    assert validate_candidate_contract(EXAMPLE_V2_CANDIDATE_CODE) == ()
+    assert validate_candidate_code(EXAMPLE_V2_CANDIDATE_CODE) == EXAMPLE_V2_CANDIDATE_CODE
+    assert "score(frame, symbol, idx)" in candidate_contract_text_v2()
+
+
+def test_v2_no_new_candidate_imports_widened():
+    numpy_code = "import numpy\n\ndef score(frame, symbol, idx):\n    return None\n"
+    assert "import:numpy" in validate_candidate_contract(numpy_code)
+    with pytest.raises(ValueError, match="candidate_import_forbidden"):
+        validate_candidate_code(numpy_code)
+    pandas_code = "import pandas\n\ndef score(frame, symbol, idx):\n    return None\n"
+    with pytest.raises(ValueError, match="candidate_import_forbidden"):
+        validate_candidate_code(pandas_code)
+
+
+def test_v2_bwrap_fail_closed_no_legacy_fallback(bars):
+    with pytest.raises(SandboxUnavailable, match="v2 FeatureFrame bwrap"):
+        evaluate_candidate_code(
+            EXAMPLE_V2_CANDIDATE_CODE, bars, _spec(feature_contract_version=2), sandbox_mode="bwrap"
+        )
+
+
+def test_v2_example_candidate_evaluates_and_matches_legacy_momentum(bars):
+    legacy = evaluate_candidate_code(GOOD_CODE, bars, _spec())
+    v2 = evaluate_candidate_code(EXAMPLE_V2_CANDIDATE_CODE, bars, _spec(feature_contract_version=2))
+    assert any(v is not None for row in v2.values() for v in row.values())
+    checked = 0
+    for sym, row in legacy.items():
+        for sig, val in row.items():
+            if val is not None:
+                assert v2[sym][sig] == pytest.approx(val)
+                checked += 1
+    assert checked > 0
+
+
+def test_legacy_campaign1_example_still_evaluates_under_default_v1(bars):
+    scores = evaluate_candidate_code(EXAMPLE_CANDIDATE_CODE, bars, _spec())
+    assert scores
+    assert any(v is not None for row in scores.values() for v in row.values())
+
+
+def test_v2_run_campaign_end_to_end(bars):
+    gen = FakeHypothesisGenerator(
+        [CandidateProposal("v2 21d momentum", EXAMPLE_V2_CANDIDATE_CODE, family="momentum")]
+    )
+    result = run_campaign(
+        _spec(feature_contract_version=2),
+        gen,
+        bars,
+        incumbent_metrics={"mean_ic": 0.0, "pooled_net_pct": 0.0, "fold_wins_vs_ew": 0, "n_folds": 7},
+    )
+    rec = result.records[0]
+    assert rec.verdict in ("keep", "discard"), rec.reasons
+    assert rec.metrics is not None and rec.metrics["mean_ic"] is not None
+
+
+def test_volume_load_parity_vs_provider_day_bin(tmp_path):
+    import struct as _struct
+
+    provider = tmp_path / "qlib_provider"
+    (provider / "calendars").mkdir(parents=True)
+    (provider / "instruments").mkdir(parents=True)
+    calendar = ["2020-01-01", "2020-01-02", "2020-01-03", "2020-01-04"]
+    (provider / "calendars" / "day.txt").write_text("\n".join(calendar) + "\n")
+    (provider / "instruments" / "all.txt").write_text("AAA\t2020-01-01\t2020-01-04\nBBB\t2020-01-01\t2020-01-04\n")
+    expected = {}
+    for sym, base_vol in (("aaa", 1000.0), ("bbb", 2000.0)):
+        feat_dir = provider / "features" / sym
+        feat_dir.mkdir(parents=True)
+        series = {
+            "open": [10.0, 11.0, 12.0, 13.0],
+            "high": [10.5, 11.5, 12.5, 13.5],
+            "low": [9.5, 10.5, 11.5, 12.5],
+            "close": [10.2, 11.2, 12.2, 13.2],
+            "volume": [base_vol + i * 100.0 for i in range(4)],
+        }
+        if sym == "aaa":
+            expected = series
+        for field, vals in series.items():
+            raw = _struct.pack("<f", 0) + _struct.pack(f"<{len(vals)}f", *vals)
+            (feat_dir / f"{field}.day.bin").write_bytes(raw)
+    bars = BarsData.from_provider(tmp_path, window_end="2020-01-04")
+    assert bars.volumes["AAA"] == {d: pytest.approx(v) for d, v in zip(calendar, expected["volume"], strict=True)}
+    assert bars.highs["AAA"] == {d: pytest.approx(v) for d, v in zip(calendar, expected["high"], strict=True)}
+    assert bars.lows["BBB"]["2020-01-03"] == pytest.approx(11.5)
+    assert bars.closes["AAA"]["2020-01-02"] == pytest.approx(11.2)
+    frame = build_feature_frame(bars)
+    assert frame.volumes["AAA"][2] == pytest.approx(expected["volume"][2])
+    assert frame.dollar_volume["AAA"][2] == pytest.approx(expected["volume"][2] * expected["close"][2])

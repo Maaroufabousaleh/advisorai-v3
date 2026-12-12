@@ -37,7 +37,7 @@ import queue as queue_module
 import resource
 import signal
 import time
-from dataclasses import asdict, dataclass, replace
+from dataclasses import asdict, dataclass, field, replace
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Protocol
@@ -46,6 +46,16 @@ from uuid import NAMESPACE_URL, uuid5
 ROOT = Path(__file__).resolve().parents[3]
 _HERMES_ENV = "ADVISORAI_AUTORESEARCH_HERMES"
 _NS = "autoresearch-v1"
+
+# Feature-contract versions. v1 = legacy ``score(series, calendar, idx)``
+# over closes (unchanged default). v2 = typed ``FeatureFrame`` opt-in via
+# ``CampaignSpec.feature_contract_version``; see ``build_feature_frame``.
+FEATURE_CONTRACT_VERSION = 2
+LEGACY_FEATURE_CONTRACT_VERSION = 1
+REALIZED_VOL_WINDOW = 20
+REALIZED_VOL_MIN_PERIODS = 20
+LIQUIDITY_WINDOW = 20
+LIQUIDITY_MIN_PERIODS = 20
 
 
 class GeneratorExhausted(RuntimeError):
@@ -135,6 +145,8 @@ class CampaignSpec:
     top_k: int = 20
     trial_timeout_seconds: float = 60.0
     incumbent_name: str = "mom12_1"
+    # v1 (legacy score(series, calendar, idx), default) or v2 (FeatureFrame).
+    feature_contract_version: int = LEGACY_FEATURE_CONTRACT_VERSION
 
     def __post_init__(self) -> None:
         if self.trial_budget < 1:
@@ -161,6 +173,11 @@ class CampaignSpec:
             raise ValueError("min_fold_wins must be >= 0")
         if not self.campaign_id.strip():
             raise ValueError("campaign_id must be non-empty")
+        if self.feature_contract_version not in (
+            LEGACY_FEATURE_CONTRACT_VERSION,
+            FEATURE_CONTRACT_VERSION,
+        ):
+            raise ValueError("feature_contract_version must be 1 or 2")
 
     def adjusted_ic_min(self, trials_attempted: int) -> float:
         """Trial-adjusted IC floor after ``trials_attempted`` prior trials."""
@@ -177,6 +194,11 @@ class BarsData:
     calendar: tuple[str, ...]
     opens: dict[str, dict[str, float]]
     closes: dict[str, dict[str, float]]
+    # Optional v2 fields; empty by default so legacy v1 construction and
+    # the closes-only scoring path are untouched.
+    highs: dict[str, dict[str, float]] = field(default_factory=dict)
+    lows: dict[str, dict[str, float]] = field(default_factory=dict)
+    volumes: dict[str, dict[str, float]] = field(default_factory=dict)
 
     @property
     def max_date(self) -> str | None:
@@ -198,7 +220,12 @@ class BarsData:
             }
 
         out = BarsData(
-            calendar=calendar, opens=cut(self.opens), closes=cut(self.closes)
+            calendar=calendar,
+            opens=cut(self.opens),
+            closes=cut(self.closes),
+            highs=cut(self.highs),
+            lows=cut(self.lows),
+            volumes=cut(self.volumes),
         )
         if out.max_date is not None and out.max_date > window_end:  # pragma: no cover
             raise AssertionError("dev truncation failed")
@@ -206,22 +233,283 @@ class BarsData:
 
     @classmethod
     def from_provider(cls, provider_root: Path, *, window_end: str) -> BarsData:
-        """Load qlib-provider bars truncated to dev *before* series reads."""
+        """Load provider bars truncated to dev *before* series reads.
+
+        Open/close are required (legacy path). High/low/volume are read
+        from their ``*.day.bin`` files when present; a missing optional
+        field file yields an empty mapping (its features are ``None``),
+        never a silent substitution. Calendar truncation is a prefix cut,
+        so provider start-index offsets stay aligned.
+        """
         sb = _load_baselines()
         exp = sb.exp
         provider = Path(provider_root) / "qlib_provider"
         full_calendar = exp.read_calendar(provider)
         calendar = tuple(d for d in full_calendar if d <= window_end)
         instruments = exp.read_instruments(provider)
-        opens = {
-            s: exp.read_provider_series(provider, s, "open", list(calendar))
-            for s in instruments
+
+        def load(field_name: str, *, required: bool) -> dict[str, dict[str, float]]:
+            out: dict[str, dict[str, float]] = {}
+            for s in instruments:
+                if not required and not (
+                    provider / "features" / s.lower() / f"{field_name}.day.bin"
+                ).exists():
+                    continue
+                out[s] = exp.read_provider_series(
+                    provider, s, field_name, list(calendar)
+                )
+            return out
+
+        return cls(
+            calendar=calendar,
+            opens=load("open", required=True),
+            closes=load("close", required=True),
+            highs=load("high", required=False),
+            lows=load("low", required=False),
+            volumes=load("volume", required=False),
+        )
+
+# ---------------------------------------------------------------------------
+# v2 feature contract: causal (PIT) FeatureFrame
+#
+# Pure functions over calendar-aligned tuples (``float | None`` per date,
+# ``None`` = missing/non-finite). Every derived series at row ``t`` uses
+# only rows ``<= t`` (trailing windows, same-date cross-section): appending
+# future bars therefore cannot change any past feature value, and features
+# built from data cut at ``t`` are identical to the prefix of features
+# built from full data. Both properties are unit-tested below.
+# ``dollar_volume = close * volume`` is a documented approximation (close
+# is not vwap / typical price). Ranks are average-rank percentiles in
+# ``[0, 1]`` (ties share the average rank; a lone value ranks 0.5).
+# ---------------------------------------------------------------------------
+_FEATURE_FIELDS: tuple[str, ...] = (
+    "open", "high", "low", "close", "volume", "dollar_volume",
+    "log_return", "realized_vol_20", "liquidity_20",
+)
+
+
+def _finite_or_none(value: float | None) -> float | None:
+    return float(value) if value is not None and math.isfinite(float(value)) else None
+
+
+def compute_log_returns(
+    closes: tuple[float | None, ...],
+) -> tuple[float | None, ...]:
+    """``log(c[t]/c[t-1])``; ``None`` unless both closes are finite and > 0."""
+    out: list[float | None] = []
+    prev: float | None = None
+    for cur in closes:
+        if cur is not None and prev is not None and cur > 0 and prev > 0:
+            out.append(math.log(cur / prev))
+        else:
+            out.append(None)
+        prev = cur
+    return tuple(out)
+
+
+def compute_dollar_volume(
+    closes: tuple[float | None, ...], volumes: tuple[float | None, ...]
+) -> tuple[float | None, ...]:
+    """``close * volume`` (documented approximation); ``None`` if either missing."""
+    return tuple(
+        c * v if c is not None and v is not None else None
+        for c, v in zip(closes, volumes, strict=True)
+    )
+
+
+def rolling_mean_causal(
+    values: tuple[float | None, ...], *, window: int, min_periods: int
+) -> tuple[float | None, ...]:
+    """Trailing mean over ``values[t-window+1..t]`` (non-``None`` entries)."""
+    out: list[float | None] = []
+    for t in range(len(values)):
+        seg = [v for v in values[max(0, t - window + 1) : t + 1] if v is not None]
+        out.append(math.fsum(seg) / len(seg) if len(seg) >= min_periods else None)
+    return tuple(out)
+
+
+def rolling_std_causal(
+    values: tuple[float | None, ...], *, window: int, min_periods: int
+) -> tuple[float | None, ...]:
+    """Trailing sample std (ddof=1) over ``values[t-window+1..t]``."""
+    out: list[float | None] = []
+    for t in range(len(values)):
+        seg = [v for v in values[max(0, t - window + 1) : t + 1] if v is not None]
+        if len(seg) < max(min_periods, 2):
+            out.append(None)
+            continue
+        mean = math.fsum(seg) / len(seg)
+        var = math.fsum((v - mean) ** 2 for v in seg) / (len(seg) - 1)
+        out.append(math.sqrt(var))
+    return tuple(out)
+
+
+def cross_sectional_pct_ranks(
+    by_sym: dict[str, tuple[float | None, ...]],
+) -> dict[str, tuple[float | None, ...]]:
+    """Per-date average-rank percentile of each symbol's value in ``[0, 1]``."""
+    symbols = sorted(by_sym)
+    if not symbols:
+        return {}
+    n_rows = len(next(iter(by_sym.values())))
+    ranks: dict[str, list[float | None]] = {s: [None] * n_rows for s in symbols}
+    for t in range(n_rows):
+        present = [
+            (by_sym[s][t], s) for s in symbols if by_sym[s][t] is not None
+        ]
+        if not present:
+            continue
+        if len(present) == 1:
+            ranks[present[0][1]][t] = 0.5
+            continue
+        present.sort(key=lambda item: (item[0], item[1]))
+        i = 0
+        while i < len(present):
+            j = i
+            while j + 1 < len(present) and present[j + 1][0] == present[i][0]:
+                j += 1
+            avg_rank = (i + j) / 2.0 + 1.0  # 1-based average rank over ties
+            pct = (avg_rank - 1.0) / (len(present) - 1)
+            for k in range(i, j + 1):
+                ranks[present[k][1]][t] = pct
+            i = j + 1
+    return {s: tuple(row) for s, row in ranks.items()}
+
+
+@dataclass(frozen=True)
+class FeatureFrame:
+    """Versioned v2 feature frame: immutable per-symbol tuples, PIT-cutoff-safe.
+
+    ``calendar``/``asof`` are identical tuples: the availability timestamp
+    of row ``t`` is ``calendar[t]``. ``assert_pit`` raises if any row lies
+    after the decision index. Candidates never receive this host object;
+    the sandbox passes ``to_candidate_payload()`` (plain dict of tuples).
+    """
+
+    version: int
+    calendar: tuple[str, ...]
+    asof: tuple[str, ...]
+    symbols: tuple[str, ...]
+    decision_idx: int | None
+    opens: dict[str, tuple[float | None, ...]]
+    highs: dict[str, tuple[float | None, ...]]
+    lows: dict[str, tuple[float | None, ...]]
+    closes: dict[str, tuple[float | None, ...]]
+    volumes: dict[str, tuple[float | None, ...]]
+    dollar_volume: dict[str, tuple[float | None, ...]]
+    log_return: dict[str, tuple[float | None, ...]]
+    realized_vol_20: dict[str, tuple[float | None, ...]]
+    liquidity_20: dict[str, tuple[float | None, ...]]
+    ranks: dict[str, dict[str, tuple[float | None, ...]]]
+
+    def assert_pit(self, decision_idx: int | None = None) -> None:
+        """Raise ``AssertionError`` if any row is after ``decision_idx``."""
+        idx = self.decision_idx if decision_idx is None else decision_idx
+        if idx is None:
+            return
+        if not 0 <= idx < len(self.calendar):
+            raise AssertionError(f"decision_idx out of range: {idx}")
+        if len(self.asof) != len(self.calendar) or any(
+            d > self.calendar[idx] for d in self.asof
+        ):
+            raise AssertionError(f"PIT violation: frame rows after idx {idx}")
+
+    def by_field(self, name: str) -> dict[str, tuple[float | None, ...]]:
+        mapping = {
+            "open": self.opens, "high": self.highs, "low": self.lows,
+            "close": self.closes, "volume": self.volumes,
+            "dollar_volume": self.dollar_volume, "log_return": self.log_return,
+            "realized_vol_20": self.realized_vol_20,
+            "liquidity_20": self.liquidity_20,
         }
-        closes = {
-            s: exp.read_provider_series(provider, s, "close", list(calendar))
-            for s in instruments
+        return mapping[name]
+
+    def to_candidate_payload(self) -> dict[str, Any]:
+        """Plain-dict-of-tuples mirror for sandboxed candidates (no pandas)."""
+        payload: dict[str, Any] = {
+            "version": self.version,
+            "calendar": self.calendar,
+            "asof": self.asof,
+            "symbols": self.symbols,
+            "decision_idx": self.decision_idx,
         }
-        return cls(calendar=calendar, opens=opens, closes=closes)
+        for name in _FEATURE_FIELDS:
+            payload[name] = dict(self.by_field(name))
+        payload["ranks"] = {f: dict(rows) for f, rows in self.ranks.items()}
+        return payload
+
+
+def _align(
+    series_by_sym: dict[str, dict[str, float]], calendar: tuple[str, ...], sym: str
+) -> tuple[float | None, ...]:
+    row = series_by_sym.get(sym, {})
+    return tuple(_finite_or_none(row.get(d)) for d in calendar)
+
+
+def build_feature_frame(
+    bars: BarsData,
+    *,
+    cutoff_idx: int | None = None,
+    window_end: str | None = None,
+) -> FeatureFrame:
+    """Build a causal v2 frame from ``bars`` (pure; no I/O, no lookahead).
+
+    ``window_end`` truncates the calendar first (2023+ guard); ``cutoff_idx``
+    then cuts to rows ``<= cutoff_idx`` of that calendar. With neither, the
+    frame spans all of ``bars``. Features at any row depend only on rows
+    ``<=`` that row, so cut-at-``t`` frames are prefixes of full frames.
+    """
+    dev = bars.truncated(window_end) if window_end is not None else bars
+    if cutoff_idx is not None and not 0 <= cutoff_idx < len(dev.calendar):
+        raise ValueError(f"cutoff_idx out of range: {cutoff_idx}")
+    calendar = dev.calendar if cutoff_idx is None else dev.calendar[: cutoff_idx + 1]
+    symbols = tuple(sorted(
+        set(dev.opens) | set(dev.closes) | set(dev.highs) | set(dev.lows) | set(dev.volumes)
+    ))
+    fields = {
+        "open": {s: _align(dev.opens, calendar, s) for s in symbols},
+        "high": {s: _align(dev.highs, calendar, s) for s in symbols},
+        "low": {s: _align(dev.lows, calendar, s) for s in symbols},
+        "close": {s: _align(dev.closes, calendar, s) for s in symbols},
+        "volume": {s: _align(dev.volumes, calendar, s) for s in symbols},
+    }
+    dollar_volume = {
+        s: compute_dollar_volume(fields["close"][s], fields["volume"][s]) for s in symbols
+    }
+    log_return = {s: compute_log_returns(fields["close"][s]) for s in symbols}
+    realized_vol_20 = {
+        s: rolling_std_causal(
+            log_return[s], window=REALIZED_VOL_WINDOW, min_periods=REALIZED_VOL_MIN_PERIODS
+        )
+        for s in symbols
+    }
+    liquidity_20 = {
+        s: rolling_mean_causal(
+            dollar_volume[s], window=LIQUIDITY_WINDOW, min_periods=LIQUIDITY_MIN_PERIODS
+        )
+        for s in symbols
+    }
+    series_by_name: dict[str, dict[str, tuple[float | None, ...]]] = {
+        **fields,
+        "dollar_volume": dollar_volume,
+        "log_return": log_return,
+        "realized_vol_20": realized_vol_20,
+        "liquidity_20": liquidity_20,
+    }
+    ranks = {name: cross_sectional_pct_ranks(rows) for name, rows in series_by_name.items()}
+    frame = FeatureFrame(
+        version=FEATURE_CONTRACT_VERSION,
+        calendar=calendar,
+        asof=calendar,
+        symbols=symbols,
+        decision_idx=cutoff_idx,
+        opens=fields["open"], highs=fields["high"], lows=fields["low"],
+        closes=fields["close"], volumes=fields["volume"],
+        dollar_volume=dollar_volume, log_return=log_return,
+        realized_vol_20=realized_vol_20, liquidity_20=liquidity_20, ranks=ranks,
+    )
+    frame.assert_pit()
+    return frame
 
 
 # ---------------------------------------------------------------------------
@@ -561,6 +849,28 @@ def score(series, calendar, idx):
     return recent / old - 1.0
 """
 
+# v2 validated example: ``score(frame, symbol, idx)`` over a PIT-sliced
+# FeatureFrame payload (plain dict of tuples; ``frame["asof"][idx]`` is the
+# decision date and no row beyond ``idx`` exists in the payload).
+EXAMPLE_V2_CANDIDATE_CODE = """\
+# family: <one family from the task list>
+# hypothesis: 21-day momentum from v2 close series, skipped if unavailable
+import math
+
+
+def score(frame, symbol, idx):
+    closes = frame["close"].get(symbol)
+    if closes is None or idx < 21 or idx >= len(closes):
+        return None
+    cur = closes[idx]
+    old = closes[idx - 21]
+    if cur is None or old is None or cur <= 0 or old <= 0:
+        return None
+    if not math.isfinite(cur) or not math.isfinite(old):
+        return None
+    return cur / old - 1.0
+"""
+
 # Mirror of the demonstrator's _BANNED_NAMES (kept in sync deliberately;
 # validate_candidate_code remains the authoritative check).
 _BANNED_CANDIDATE_NAMES = frozenset(
@@ -661,6 +971,39 @@ def candidate_contract_text() -> str:
     ]
     return "\n".join(lines)
 
+def candidate_contract_text_v2() -> str:
+    """v2 prompt block: FeatureFrame payload fields + validated example.
+
+    Same AST policy as v1 (``import math`` only, no dunders/banned names);
+    no import surface is widened for v2.
+    """
+    lines = [
+        "## Candidate contract v2 (exact — the AST validator rejects anything else)",
+        "Implement ONE top-level `def score(frame, symbol, idx) -> float | None`:",
+        "frame is an immutable plain-dict FeatureFrame payload (version 2),",
+        "PIT-sliced so no row beyond idx exists; frame['asof'][idx] is the",
+        "decision date. Per-symbol tuples align with frame['calendar']:",
+        "open/high/low/close/volume, dollar_volume (close*volume approx),",
+        "log_return, realized_vol_20, liquidity_20, and",
+        "ranks[feature][symbol] = per-date cross-sectional pct rank in [0, 1].",
+        "Return a finite float, or None on insufficient/invalid data.",
+        "",
+        "### Validated minimal example (copy this structure)",
+        "```python",
+        EXAMPLE_V2_CANDIDATE_CODE.rstrip("\n"),
+        "```",
+        "",
+        "### Forbidden patterns (rejected by the AST allowlist; policy is not negotiable)",
+        *[f"- {p}" for p in FORBIDDEN_CANDIDATE_PATTERNS],
+        "",
+        "### Allowed",
+        "- `import math` only (numpy/pandas/other imports are forbidden, above)",
+        "- pure arithmetic and comparisons over frame/symbol/idx",
+        f"- builtins: {', '.join(ALLOWED_CANDIDATE_BUILTINS)} (plus standard exception types)",
+        "- helper functions are fine; module-level code must not run experiments or I/O",
+    ]
+    return "\n".join(lines)
+
 
 def wait_for_uds_socket(
     proc: Any,
@@ -746,20 +1089,95 @@ def _candidate_child_main(
     except BaseException as exc:  # child-side crash (incl. SystemExit) reported, not raised
         result_queue.put(("crash", f"{type(exc).__name__}: {exc}"))
 
-
-def _evaluate_via_subprocess(
+def _candidate_child_main_v2(
     code: str,
-    closes: dict[str, dict[str, float]],
-    calendar: list[str],
+    full_payload: dict[str, Any],
     signals: list[str],
     timeout_seconds: float,
+    result_queue: Any,
+) -> None:
+    """v2 spawn-child: per-signal PIT-sliced immutable frame payload.
+
+    Features are computed once (causally) in the parent; here each signal
+    gets a payload sliced to ``idx`` so no future row exists for the
+    candidate to read, wrapped in ``MappingProxyType`` over tuples.
+    """
+    from types import MappingProxyType
+
+    try:
+        cpu_limit = max(1, int(timeout_seconds) + 1)
+        resource.setrlimit(resource.RLIMIT_CPU, (cpu_limit, cpu_limit))
+        resource.setrlimit(resource.RLIMIT_AS, (1 << 29, 1 << 29))
+    except (ValueError, OSError):
+        pass
+
+    def _handler(signum, frame):  # noqa: ARG001
+        raise CandidateTimeout("candidate_timeout")
+
+    try:
+        signal.signal(signal.SIGALRM, _handler)
+        signal.setitimer(signal.ITIMER_REAL, timeout_seconds)
+        namespace: dict[str, Any] = {"__builtins__": dict(_SAFE_BUILTINS)}
+        exec(compile(code, "<candidate>", "exec"), namespace)  # noqa: S102 - AST-validated upstream
+        score = namespace.get("score")
+        if not callable(score):
+            raise ValueError("candidate_score_missing")
+        cal_idx = {d: i for i, d in enumerate(full_payload["calendar"])}
+        out: dict[str, dict[str, float | None]] = {
+            s: {} for s in full_payload["symbols"]
+        }
+        for sig in signals:
+            idx = cal_idx[sig]
+            payload: dict[str, Any] = {
+                "version": full_payload["version"],
+                "calendar": full_payload["calendar"][: idx + 1],
+                "asof": full_payload["asof"][: idx + 1],
+                "symbols": full_payload["symbols"],
+                "decision_idx": idx,
+            }
+            for name in _FEATURE_FIELDS:
+                payload[name] = MappingProxyType(
+                    {s: row[: idx + 1] for s, row in full_payload[name].items()}
+                )
+            payload["ranks"] = MappingProxyType(
+                {
+                    f: MappingProxyType(
+                        {s: row[: idx + 1] for s, row in rows.items()}
+                    )
+                    for f, rows in full_payload["ranks"].items()
+                }
+            )
+            assert payload["asof"][-1] == sig  # PIT: no row after decision idx
+            frame = MappingProxyType(payload)
+            for sym in full_payload["symbols"]:
+                try:
+                    v = score(frame, sym, idx)
+                except CandidateTimeout:
+                    raise
+                except Exception:
+                    out[sym][sig] = None
+                    continue
+                if v is None or isinstance(v, bool):
+                    out[sym][sig] = None
+                elif isinstance(v, (int, float)) and math.isfinite(float(v)):
+                    out[sym][sig] = float(v)
+                else:
+                    out[sym][sig] = None
+        result_queue.put(("ok", out))
+    except CandidateTimeout:
+        result_queue.put(("timeout", "candidate_timeout"))
+    except BaseException as exc:
+        result_queue.put(("crash", f"{type(exc).__name__}: {exc}"))
+
+
+def _spawn_candidate(
+    target: Any, prefix_args: tuple[Any, ...], timeout_seconds: float
 ) -> dict[str, dict[str, float | None]]:
+    """Spawn a candidate child (queue appended last), hard-kill on timeout."""
     ctx = multiprocessing.get_context("spawn")
     result_queue = ctx.Queue()
     proc = ctx.Process(
-        target=_candidate_child_main,
-        args=(code, closes, calendar, signals, timeout_seconds, result_queue),
-        daemon=True,
+        target=target, args=(*prefix_args, result_queue), daemon=True
     )
     proc.start()
     status, payload = "timeout", "candidate_timeout"
@@ -781,6 +1199,33 @@ def _evaluate_via_subprocess(
     if status != "ok":
         raise RuntimeError(f"candidate_child_crash:{payload}")
     return payload  # type: ignore[return-value]
+
+
+def _evaluate_via_subprocess(
+    code: str,
+    closes: dict[str, dict[str, float]],
+    calendar: list[str],
+    signals: list[str],
+    timeout_seconds: float,
+) -> dict[str, dict[str, float | None]]:
+    return _spawn_candidate(
+        _candidate_child_main,
+        (code, closes, calendar, signals, timeout_seconds),
+        timeout_seconds,
+    )
+
+
+def _evaluate_v2_via_subprocess(
+    code: str,
+    full_payload: dict[str, Any],
+    signals: list[str],
+    timeout_seconds: float,
+) -> dict[str, dict[str, float | None]]:
+    return _spawn_candidate(
+        _candidate_child_main_v2,
+        (code, full_payload, signals, timeout_seconds),
+        timeout_seconds,
+    )
 
 
 def evaluate_candidate_code(
@@ -813,6 +1258,23 @@ def evaluate_candidate_code(
     sb = _load_baselines()
     signals = sb.signal_dates_iso(calendar, list(spec.dev_years))
     validate_candidate_code(code)
+
+    if spec.feature_contract_version == FEATURE_CONTRACT_VERSION:
+        # v2: same AST policy, no widened imports. The demonstrator bwrap
+        # runner speaks only the legacy closes contract, so fail closed
+        # rather than silently feeding a v2 candidate legacy arguments.
+        if sandbox_mode == "bwrap":
+            raise SandboxUnavailable(
+                "sandbox_unavailable:v2 FeatureFrame bwrap runner not wired; "
+                "refusing legacy-closes fallback for v2 candidates"
+            )
+        frame = build_feature_frame(dev)
+        return _evaluate_v2_via_subprocess(
+            code,
+            frame.to_candidate_payload(),
+            signals,
+            spec.trial_timeout_seconds,
+        )
 
     if sandbox_mode == "bwrap":
         if hermes_venv is None or hermes_clone is None or work is None:
@@ -1035,7 +1497,9 @@ def build_prompt(
         f"Propose ONE factor candidate from families {list(spec.hypothesis_families)}.",
         f"Keep bar: trial-adjusted IC >= {spec.ic_min} (tightens per trial), "
         f">= incumbent + {spec.min_delta}, fold wins >= {spec.min_fold_wins}.",
-        candidate_contract_text(),
+        candidate_contract_text_v2()
+        if spec.feature_contract_version == FEATURE_CONTRACT_VERSION
+        else candidate_contract_text(),
         "",
         "A keep is not a promotion. Output candidate code only.",
     ]
@@ -1300,6 +1764,9 @@ def write_bars_json(bars: BarsData, path: Path) -> None:
                 "calendar": list(bars.calendar),
                 "opens": bars.opens,
                 "closes": bars.closes,
+                "highs": bars.highs,
+                "lows": bars.lows,
+                "volumes": bars.volumes,
             }
         ),
         encoding="utf-8",
@@ -1313,6 +1780,9 @@ def load_bars_json(path: Path, *, window_end: str | None = None) -> BarsData:
         calendar=tuple(data["calendar"]),
         opens={s: dict(row) for s, row in data["opens"].items()},
         closes={s: dict(row) for s, row in data["closes"].items()},
+        highs={s: dict(row) for s, row in data.get("highs", {}).items()},
+        lows={s: dict(row) for s, row in data.get("lows", {}).items()},
+        volumes={s: dict(row) for s, row in data.get("volumes", {}).items()},
     )
     return out.truncated(window_end) if window_end is not None else out
 
@@ -1357,6 +1827,21 @@ __all__ = [
     "CandidateContractError",
     "CandidateProposal",
     "EXAMPLE_CANDIDATE_CODE",
+    "EXAMPLE_V2_CANDIDATE_CODE",
+    "FEATURE_CONTRACT_VERSION",
+    "FeatureFrame",
+    "LEGACY_FEATURE_CONTRACT_VERSION",
+    "LIQUIDITY_MIN_PERIODS",
+    "LIQUIDITY_WINDOW",
+    "REALIZED_VOL_MIN_PERIODS",
+    "REALIZED_VOL_WINDOW",
+    "build_feature_frame",
+    "candidate_contract_text_v2",
+    "compute_dollar_volume",
+    "compute_log_returns",
+    "cross_sectional_pct_ranks",
+    "rolling_mean_causal",
+    "rolling_std_causal",
     "FORBIDDEN_CANDIDATE_PATTERNS",
     "GeneratorInfrastructureFailure",
     "SandboxUnavailable",
