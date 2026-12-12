@@ -22,13 +22,14 @@ from __future__ import annotations
 import argparse
 import json
 import os
-import statistics
 import time
 import urllib.request
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 from uuid import NAMESPACE_URL, UUID, uuid5
+
+from run_decision_benchmark import build_remote_adapter, load_direct_settings
 
 from advisorai.agents.pydantic_council import frozen_packet
 from advisorai.contracts import Snapshot
@@ -39,7 +40,6 @@ from advisorai.decision import (
     LayaSidecarAdapter,
     ReferenceDecisionAdapter,
 )
-from run_decision_benchmark import build_remote_adapter, load_direct_settings
 
 SCHEMA = "advisorai.laya.benchmark.v1"
 NOW = datetime(2026, 12, 11, 12, 0, tzinfo=UTC)
