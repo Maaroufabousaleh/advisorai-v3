@@ -1,0 +1,232 @@
+{
+  "aborted_arms_after_429": [],
+  "bounds": {
+    "max_calls": 12,
+    "min_spacing_seconds": 20.0,
+    "planned_attempts": 3,
+    "retries_per_call": 0,
+    "stop_arm_on_429": true,
+    "stop_on_priced": true,
+    "timeout_seconds_per_call": 90.0
+  },
+  "calls": [
+    {
+      "arm": "B_compiled_text_profile",
+      "billed_cost_usd": 0.0,
+      "error_class": "GatewayFailure",
+      "kind": "paired",
+      "latency_ms": 1646,
+      "model_label": "super-vl",
+      "policy_failure_tokens": [
+        "all",
+        "admitted",
+        "gateway",
+        "routes",
+        "failed",
+        "prompt",
+        "ab",
+        "text"
+      ],
+      "provider_attempt": true,
+      "requested_model": "nvidia/nemotron-3.5-super-vl:free",
+      "score": {
+        "passed": false
+      },
+      "status": "error",
+      "task": "E1"
+    },
+    {
+      "arm": "B_compiled_text_profile",
+      "billed_cost_usd": 0.0,
+      "error_class": "GatewayFailure",
+      "kind": "paired",
+      "latency_ms": 1748,
+      "model_label": "super-vl",
+      "policy_failure_tokens": [
+        "all",
+        "admitted",
+        "gateway",
+        "routes",
+        "failed",
+        "prompt",
+        "ab",
+        "text"
+      ],
+      "provider_attempt": true,
+      "requested_model": "nvidia/nemotron-3.5-super-vl:free",
+      "score": {
+        "passed": false
+      },
+      "status": "error",
+      "task": "R1"
+    }
+  ],
+  "credential_refs": [
+    "ADVISORAI_LLM_API_KEY"
+  ],
+  "model_calls_attempted": 2,
+  "plan": [
+    {
+      "arm": "B_compiled_text_profile",
+      "model_label": "super-vl",
+      "task": "E1"
+    },
+    {
+      "arm": "B_compiled_text_profile",
+      "model_label": "super-vl",
+      "task": "R1"
+    },
+    {
+      "arm": "B_compiled_text_profile",
+      "kind": "cache_repeat",
+      "model_label": "super-vl",
+      "task": "E1"
+    }
+  ],
+  "preflight": {
+    "account_free_daily_after": {
+      "limit": 1000,
+      "remaining": 938,
+      "used": 62
+    },
+    "account_free_daily_before": {
+      "limit": 1000,
+      "remaining": 940,
+      "used": 60
+    },
+    "models": {
+      "muse": {
+        "context_length": 1048576,
+        "found": true,
+        "model_id": "meta/muse-ember-1.1:free",
+        "pricing_completion": "0",
+        "pricing_prompt": "0",
+        "zero_priced": true
+      },
+      "super-vl": {
+        "context_length": 1000000,
+        "found": true,
+        "model_id": "nvidia/nemotron-3.5-super-vl:free",
+        "pricing_completion": "0",
+        "pricing_prompt": "0",
+        "zero_priced": true
+      }
+    }
+  },
+  "previews": {
+    "C1": {
+      "blocks_deduplicated": 7,
+      "blocks_dropped": 0,
+      "blocks_kept": 10,
+      "compiled_applied_to_payload": true,
+      "compiled_chars": 1197,
+      "compiled_estimate_tokens_char_div_4": 300,
+      "raw_chars": 1781,
+      "raw_estimate_tokens_char_div_4": 446,
+      "task": "C1"
+    },
+    "E1": {
+      "blocks_deduplicated": 5,
+      "blocks_dropped": 0,
+      "blocks_kept": 5,
+      "compiled_applied_to_payload": true,
+      "compiled_chars": 556,
+      "compiled_estimate_tokens_char_div_4": 139,
+      "raw_chars": 980,
+      "raw_estimate_tokens_char_div_4": 245,
+      "task": "E1"
+    },
+    "R1": {
+      "blocks_deduplicated": 4,
+      "blocks_dropped": 0,
+      "blocks_kept": 5,
+      "compiled_applied_to_payload": true,
+      "compiled_chars": 821,
+      "compiled_estimate_tokens_char_div_4": 206,
+      "raw_chars": 1659,
+      "raw_estimate_tokens_char_div_4": 415,
+      "task": "R1"
+    }
+  },
+  "priced_abort": false,
+  "prompt_version": "prompt-ab-v1",
+  "provider_calls": 2,
+  "recorded_at": "2026-12-12T03:14:41.152718+00:00",
+  "schema": "advisorai.prompt-ab-live.v1",
+  "skipped": [
+    {
+      "arm": "B_compiled_text_profile",
+      "kind": "cache_repeat",
+      "model_label": "super-vl",
+      "reason": "cache_repeat_skipped_no_prior_compiled_success",
+      "task": "E1"
+    }
+  ],
+  "status": "completed",
+  "summary": {
+    "cache_repeat": null,
+    "comparisons": [
+      {
+        "a_passed": false,
+        "a_status": null,
+        "b_passed": false,
+        "b_status": "error",
+        "input_tokens": {
+          "a": null,
+          "b": null,
+          "delta_b_minus_a": null,
+          "delta_pct": null,
+          "field": "input_tokens"
+        },
+        "latency_ms": {
+          "a": null,
+          "b": 1748,
+          "delta_b_minus_a": null,
+          "delta_pct": null,
+          "field": "latency_ms"
+        },
+        "model_label": "super-vl",
+        "output_tokens": {
+          "a": null,
+          "b": null,
+          "delta_b_minus_a": null,
+          "delta_pct": null,
+          "field": "output_tokens"
+        },
+        "task": "R1"
+      },
+      {
+        "a_passed": false,
+        "a_status": null,
+        "b_passed": false,
+        "b_status": "error",
+        "input_tokens": {
+          "a": null,
+          "b": null,
+          "delta_b_minus_a": null,
+          "delta_pct": null,
+          "field": "input_tokens"
+        },
+        "latency_ms": {
+          "a": null,
+          "b": 1646,
+          "delta_b_minus_a": null,
+          "delta_pct": null,
+          "field": "latency_ms"
+        },
+        "model_label": "super-vl",
+        "output_tokens": {
+          "a": null,
+          "b": null,
+          "delta_b_minus_a": null,
+          "delta_pct": null,
+          "field": "output_tokens"
+        },
+        "task": "E1"
+      }
+    ]
+  },
+  "synthetic_only": true,
+  "total_billed_cost_usd": 0.0,
+  "trading_authority": false
+}
