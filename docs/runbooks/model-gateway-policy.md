@@ -158,3 +158,15 @@ Muse Spark or any other contributor is admitted by the same policy: unless its
 current written terms are verified for the intended data class, it is
 `PUBLIC`-only and cannot receive internal, confidential, portfolio, risk,
 strategy, broker, or execution material.
+
+Google direct free route (2026-12-11): a free-tier Gemini/Gemma route
+through the Gemini API is `CONTRIBUTOR_PUBLIC` and `PUBLIC`-only. Under
+the Gemini API Additional Terms of Service
+(<https://ai.google.dev/gemini-api/terms>), Unpaid Services content —
+prompts and generated responses — may be used to improve Google
+products and may be read by human reviewers; the terms say not to submit
+sensitive, confidential, or personal information to Unpaid Services.
+Confidential, internal, portfolio, risk, strategy, broker, or execution
+material must never be sent to a free Google route. See
+`docs/plans/gemini-gemma-verification-2026-12-11.md` (key-presence
+booleans, verified-vs-claimed quotas, and the owner config packet).
