@@ -170,3 +170,71 @@ Confidential, internal, portfolio, risk, strategy, broker, or execution
 material must never be sent to a free Google route. See
 `docs/plans/gemini-gemma-verification-2026-12-11.md` (key-presence
 booleans, verified-vs-claimed quotas, and the owner config packet).
+
+## Hybrid tiers, aliases, quotas, and lifecycle (2026-12-11 addendum)
+
+This dated addendum supersedes conflicting earlier routing assignments;
+the policy above is preserved. Labels: **verified/implemented** = on
+`main`; **qualified** = bounded benchmark only; **owner-reported** =
+unverified claim; **planned/adopted-design** = decided, not built;
+**draft** = branch-only.
+
+### Logical tiers L0-L6 (`TierLevel` capability classes; implemented on `main`, #306 merged)
+
+Implemented on `main` via merged #306 (TierRouter, Gemini adapter, quota
+scheduler) with fake-transport tests only — **no live network
+qualification**; quota numbers are owner-reported CONFIG (see below).
+Disambiguation: "L1 base model" in older free-first wording is
+fallback-chain position (primary/base route), not the TierLevel L1 class;
+muse is a TierLevel **L2** delegate occupying the primary/base-route
+chain position.
+
+| Tier | Meaning | State |
+|---|---|---|
+| L0 | Local deterministic callable registry; fail-closed if none, never an LLM | Implemented on `main` (#306); fake-transport tests only |
+| L1 | Short-context free model (Gemma-class; request-size estimate gates admission) | Implemented on `main` (#306); free models themselves qualified per #291; no live qualification of routing |
+| L2 | Free frontier/chat by quota (Gemma-31B/muse choice) | Implemented on `main` (#306); fake-transport tests only |
+| L3 | Free delegate chain (e.g. Flash free route) | Implemented on `main` (#306); Google keys verified absent (#305) |
+| L4 | Free chain with risk floor (reviewer-class tasks) | Implemented on `main` (#306); fake-transport tests only |
+| L5/L6 | Paid only with explicit paid delegate **and** budget approval; no paid catalogue built by default | Implemented on `main` (#306), fail-closed default; fake-transport tests only |
+
+Privacy gate (implemented on `main`, #306): restricted/unclassified/confidential requests
+are never dispatched to public delegates. Routing modes are `fixed`,
+`session`, `role`, and `adaptive` (tier selection); only hand-run
+`fixed`/`session` practice is verified today (free-first route, #287/#290).
+
+### Logical aliases (implemented in part, verified #287/#290/#291)
+
+Callers request a logical alias/tier, never a concrete provider snapshot.
+The gateway resolves the dated snapshot, verifies zero price, records
+`actual_model`, and rotates only across the reviewed zero-price list.
+Alias resolution never relaxes the fail-closed rules above.
+
+### Quota scheduling (partly implemented; numbers owner-reported)
+
+Implemented on `main`: concurrency-1 free route, file-backed daily
+budget, per-model circuit breakers, Retry-After/backoff (#287/#290).
+Merged #306 adds on `main` RPM/TPM token buckets + shared file-backed
+RPD and a Gemini adapter (fake-transport tests only, no network calls,
+no live qualification). Its quota
+numbers (e.g. Gemma/Flash/OpenRouter daily figures) are **CONFIG values
+from owner reports — unverified live**; Gemini keys are verified absent
+in the `LITELLM` scope (#305), so no live Google quota is verified.
+Provider failures never escalate into paid tiers.
+
+### Prompt levels and cache (adopted-design; draft #307)
+
+P0 minimal (default for external agents) < P1 standard < P2 detailed <
+P3 full evidence < P4 maximum/debug. Prompt compilation and exact-response
+caching in #307 are opt-in, default off, draft-only, and never rewrite
+semantics; restricted classes are never cached. Not enabled on any profile.
+
+### Lifecycle manager (adopted-design, planned)
+
+One lifecycle manager will own lazy load, single-GPU-family lease,
+unload, quota/breaker state, and fail-closed shutdown for local and
+remote routes. Primitives on `main`: `GpuModelLease`, breakers, daily
+budget. The manager service and the planned canonical local endpoint are
+**not implemented**; the #303 loopback relay is Hermes isolation only.
+GPU-first figures are draft benchmark evidence (#308, single synthetic
+window, no promotion). OpenCode is evaluating/owner-reported only.
