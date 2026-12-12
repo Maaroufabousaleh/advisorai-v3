@@ -31,6 +31,7 @@ import hashlib
 import hmac
 import ipaddress
 import json
+import logging
 import re
 import secrets
 import threading
@@ -42,7 +43,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
 from advisorai.decision import DecisionModelInput, DecisionModelPort
 from advisorai.gateway.core import GatewayAttempt, GatewayRecorder
@@ -56,6 +57,7 @@ from advisorai.ports import (
     GatewayResponse,
     GatewayRoute,
     GatewayTool,
+    GatewayToolCall,
     GenerationBudget,
     ModelGatewayPort,
 )
@@ -100,6 +102,10 @@ _PROMPT_VERSION = "local-endpoint-v1"
 _TOOL_SCHEMA_VERSION = "local-endpoint-tools-v1"
 _MAX_EMBEDDING_INPUTS = 2048
 _MAX_EMBEDDING_CHARS = 32_000
+_logger = logging.getLogger(__name__)
+_REASONING_MESSAGE_KEYS = frozenset(
+    {"reasoning", "reasoning_content", "reasoning_details", "thinking"}
+)
 
 _PRIVACY_RANK: dict[str, int] = {"public": 0, "restricted": 1}
 _RESTRICTED_PRIVACY_VALUES = {"restricted", "confidential", "private", "internal_sanitized"}
@@ -153,8 +159,7 @@ def validate_loopback_host(host: str) -> str:
     if address is not None and address.is_loopback:
         return normalized
     raise NonLoopbackBindError(
-        f"local endpoint refuses non-loopback bind host {host!r}; "
-        "use 127.0.0.1, ::1, or localhost"
+        f"local endpoint refuses non-loopback bind host {host!r}; use 127.0.0.1, ::1, or localhost"
     )
 
 
@@ -463,7 +468,12 @@ class _ChatMessageIn(BaseModel):
     model_config = ConfigDict(extra="allow")
 
     role: str = Field(min_length=1)
-    content: str | list[Mapping[str, object]]
+    # Optional: assistant tool-call messages legitimately carry null/absent
+    # content; the converter requires text unless tool_calls are present.
+    content: str | list[Mapping[str, object]] | None = None
+    tool_calls: list[Mapping[str, object]] | None = None
+    tool_call_id: str | None = None
+    name: str | None = None
 
 
 class _ChatCompletionIn(BaseModel):
@@ -702,10 +712,16 @@ def _error_body(error: LocalEndpointError) -> dict[str, object]:
     }
 
 
-def _message_text(message: _ChatMessageIn) -> str:
+def _message_text(message: _ChatMessageIn, *, allow_blank: bool = False) -> str:
+    if message.content is None:
+        if allow_blank:
+            return ""
+        raise LocalEndpointError(
+            400, code="empty_message_content", message="message content cannot be blank"
+        )
     if isinstance(message.content, str):
         text = message.content.strip()
-        if not text:
+        if not text and not allow_blank:
             raise LocalEndpointError(
                 400, code="empty_message_content", message="message content cannot be blank"
             )
@@ -727,10 +743,121 @@ def _message_text(message: _ChatMessageIn) -> str:
                 message=f"unsupported message content part type {part_type!r}",
             )
     if not parts:
+        if allow_blank:
+            return ""
         raise LocalEndpointError(
             400, code="empty_message_content", message="message content cannot be blank"
         )
     return "\n".join(parts)
+
+
+def _convert_tool_calls(
+    raw_calls: Sequence[Mapping[str, object]] | None,
+) -> tuple[GatewayToolCall, ...]:
+    if not raw_calls:
+        return ()
+    calls: list[GatewayToolCall] = []
+    for raw in raw_calls:
+        function = raw.get("function")
+        spec: Mapping[str, object] = function if isinstance(function, Mapping) else raw
+        call_id = raw.get("id")
+        name = spec.get("name")
+        if not isinstance(call_id, str) or not call_id.strip():
+            raise LocalEndpointError(
+                400,
+                code="invalid_tool_call",
+                message="assistant tool_calls require a non-blank id",
+            )
+        if not isinstance(name, str) or not name.strip():
+            raise LocalEndpointError(
+                400,
+                code="invalid_tool_call",
+                message="assistant tool_calls require a function name",
+            )
+        arguments = spec.get("arguments", "{}")
+        if not isinstance(arguments, (str, Mapping)):
+            raise LocalEndpointError(
+                400,
+                code="invalid_tool_call",
+                message="assistant tool_call arguments must be a JSON string or object",
+            )
+        try:
+            calls.append(GatewayToolCall(id=call_id, name=name, arguments=arguments))  # type: ignore[arg-type]
+        except ValidationError:
+            raise LocalEndpointError(
+                400,
+                code="invalid_tool_call",
+                message="assistant tool_call arguments must be a JSON object",
+            ) from None
+    return tuple(calls)
+
+
+def _convert_messages(
+    raw_messages: Sequence[_ChatMessageIn],
+) -> tuple[GatewayMessage, ...]:
+    """Preserve multi-turn tool history verbatim (ids, order, names).
+
+    Reasoning fields are unsupported on this surface: they are dropped
+    explicitly and logged, never forwarded or fabricated. Pairing is
+    validated here so a malformed history fails as a typed 400 before
+    any dispatch instead of surfacing as an opaque provider 400/502.
+    """
+    messages: list[GatewayMessage] = []
+    for message in raw_messages:
+        extra = dict(message.model_extra or {})
+        dropped = sorted(_REASONING_MESSAGE_KEYS & extra.keys())
+        if dropped:
+            _logger.warning(
+                "dropping unsupported reasoning field(s) %s from role=%s message",
+                ",".join(dropped),
+                message.role.strip().lower(),
+            )
+        tool_calls = _convert_tool_calls(message.tool_calls)
+        role = message.role.strip()
+        allow_blank = bool(tool_calls) or role.lower() == "tool"
+        if role.strip().lower() == "tool" and not (
+            message.tool_call_id and message.tool_call_id.strip()
+        ):
+            raise LocalEndpointError(
+                400,
+                code="invalid_message",
+                message="tool messages require tool_call_id",
+            )
+        content = _message_text(message, allow_blank=allow_blank)
+        try:
+            messages.append(
+                GatewayMessage(
+                    role=role,
+                    content=content,
+                    tool_calls=tool_calls,
+                    tool_call_id=message.tool_call_id,
+                    name=message.name,
+                )
+            )
+        except ValidationError as exc:
+            raise LocalEndpointError(
+                400, code="invalid_message", message=f"invalid message: {exc.errors()[0]['msg']}"
+            ) from None
+    pending: set[str] = set()
+    for message in messages:
+        if message.role.strip().lower() == "tool":
+            if message.tool_call_id not in pending:
+                raise LocalEndpointError(
+                    400,
+                    code="orphan_tool_result",
+                    message="tool result does not answer any preceding assistant tool_call",
+                )
+            pending.discard(message.tool_call_id or "")
+            continue
+        if pending:
+            raise LocalEndpointError(
+                400,
+                code="unanswered_tool_call",
+                message="assistant tool_calls require tool results before continuing",
+            )
+        if message.tool_calls:
+            pending = {call.id for call in message.tool_calls}
+    return tuple(messages)
 
 
 def _convert_tools(raw_tools: Sequence[Mapping[str, object]] | None) -> tuple[GatewayTool, ...]:
@@ -945,8 +1072,7 @@ def create_local_endpoint_app(
                 400,
                 code="stream_not_supported",
                 message=(
-                    f"alias {profile.alias!r} does not admit streaming; "
-                    "retry with stream=false"
+                    f"alias {profile.alias!r} does not admit streaming; retry with stream=false"
                 ),
             )
 
@@ -971,10 +1097,7 @@ def create_local_endpoint_app(
                 message="tool_choice requires at least one tool definition",
             )
 
-        messages = tuple(
-            GatewayMessage(role=message.role.strip(), content=_message_text(message))
-            for message in payload.messages
-        )
+        messages = _convert_messages(payload.messages)
         provider_options: dict[str, object] = {}
         if payload.response_format is not None:
             provider_options["response_format"] = dict(payload.response_format)
@@ -984,9 +1107,7 @@ def create_local_endpoint_app(
         budget = (
             state.generation_budget.model_copy(
                 update={
-                    "max_output_tokens": min(
-                        max_output, state.generation_budget.max_output_tokens
-                    )
+                    "max_output_tokens": min(max_output, state.generation_budget.max_output_tokens)
                 }
             )
             if max_output is not None
@@ -1162,7 +1283,9 @@ def _chat_response(
     if response.tool_calls:
         message["tool_calls"] = [
             {
-                "id": str(call.get("id") or f"call_{request.request_id.hex[:16]}"),
+                # Preserve the provider id verbatim; synthesize only when
+                # absent, uniquely per call so parallel calls pair distinctly.
+                "id": str(call.get("id") or f"call_{request.request_id.hex[:16]}_{index}"),
                 "type": "function",
                 "function": {
                     "name": str(call.get("name", "")),
@@ -1173,7 +1296,7 @@ def _chat_response(
                     ),
                 },
             }
-            for call in response.tool_calls
+            for index, call in enumerate(response.tool_calls)
         ]
     return {
         "id": f"chatcmpl-local-{request.request_id.hex}",
@@ -1226,9 +1349,7 @@ def _chat_completion_sse_events(
     """
 
     choices = completion.get("choices")
-    first: Mapping[str, object] = (
-        choices[0] if isinstance(choices, Sequence) and choices else {}
-    )
+    first: Mapping[str, object] = choices[0] if isinstance(choices, Sequence) and choices else {}
     message = first.get("message")
     message_map: Mapping[str, object] = message if isinstance(message, Mapping) else {}
     base: dict[str, object] = {
@@ -1238,9 +1359,7 @@ def _chat_completion_sse_events(
         "model": completion.get("model"),
     }
 
-    def chunk(
-        delta: Mapping[str, object], finish_reason: str | None = None
-    ) -> dict[str, object]:
+    def chunk(delta: Mapping[str, object], finish_reason: str | None = None) -> dict[str, object]:
         return {
             **base,
             "choices": [{"index": 0, "delta": dict(delta), "finish_reason": finish_reason}],
@@ -1257,9 +1376,7 @@ def _chat_completion_sse_events(
             if not isinstance(call, Mapping):
                 continue
             function = call.get("function")
-            function_map: Mapping[str, object] = (
-                function if isinstance(function, Mapping) else {}
-            )
+            function_map: Mapping[str, object] = function if isinstance(function, Mapping) else {}
             rendered.append(
                 {
                     "index": index,
@@ -1424,8 +1541,5 @@ def run_local_endpoint(
     try:
         import uvicorn
     except ImportError as exc:  # pragma: no cover - environment dependent
-        raise SystemExit(
-            "Install the dashboard extra first: uv sync --extra dashboard"
-        ) from exc
+        raise SystemExit("Install the dashboard extra first: uv sync --extra dashboard") from exc
     uvicorn.run(app, host=resolved_host, port=resolved_port, reload=False, proxy_headers=False)
-

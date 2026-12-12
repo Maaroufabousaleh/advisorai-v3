@@ -35,6 +35,7 @@ from advisorai.ports import (
     GatewayRequest,
     GatewayRoute,
     GatewayTool,
+    GatewayToolCall,
 )
 
 
@@ -333,6 +334,124 @@ def test_direct_gateway_accepts_tool_calls_with_null_content():
         "properties": {"instrument": {"type": "string"}},
         "required": ["instrument"],
         "additionalProperties": False,
+    }
+
+
+def test_direct_gateway_preserves_tool_call_id_across_turns():
+    """#327: provider id survives response parsing, and turn-2 history is
+    dispatched with assistant tool_calls + tool_call_id pairing intact."""
+    tool = GatewayTool(
+        name="read_orderbook",
+        input_schema_version="v1",
+        output_schema_version="v1",
+        input_schema={
+            "type": "object",
+            "properties": {"instrument": {"type": "string"}},
+            "required": ["instrument"],
+            "additionalProperties": False,
+        },
+    )
+    route = GatewayRoute(
+        provider="example",
+        model="model-v1",
+        gateway="direct",
+        endpoint_variant="example-endpoint",
+        schema_mode="text",
+    )
+    turn1_body = json.dumps(
+        {
+            "provider": "example",
+            "model": "model-v1",
+            "provider_variant": "example-endpoint",
+            "choices": [
+                {
+                    "message": {
+                        "content": None,
+                        "tool_calls": [
+                            {
+                                "id": "call_provider_9",
+                                "type": "function",
+                                "function": {
+                                    "name": "read_orderbook",
+                                    "arguments": '{"instrument":"BTC"}',
+                                },
+                            }
+                        ],
+                    }
+                }
+            ],
+        }
+    ).encode()
+    turn2_body = json.dumps(
+        {
+            "provider": "example",
+            "model": "model-v1",
+            "provider_variant": "example-endpoint",
+            "choices": [{"message": {"content": '{"verdict":"inspected"}'}}],
+        }
+    ).encode()
+    client, calls = client_for([(200, turn1_body, ()), (200, turn2_body, ())])
+    adapter = OpenAICompatibleGatewayAdapter(route, client, api_key="secret-key")
+    turn1 = GatewayRequest(
+        route=route,
+        messages=(GatewayMessage(role="user", content="inspect"),),
+        tools=(tool,),
+        invocation_mode=GatewayInvocationMode.TOOL_OPTIONAL,
+        prompt_version="p1",
+    )
+    response1 = adapter.complete(turn1)
+    assert response1.tool_calls[0]["id"] == "call_provider_9"
+    sent1 = json.loads(calls[0][3])
+    assert sent1["messages"] == [{"role": "user", "content": "inspect"}]
+
+    turn2 = GatewayRequest(
+        route=route,
+        messages=(
+            GatewayMessage(role="user", content="inspect"),
+            GatewayMessage(
+                role="assistant",
+                content="",
+                tool_calls=(
+                    GatewayToolCall(
+                        id="call_provider_9",
+                        name="read_orderbook",
+                        arguments='{"instrument":"BTC"}',
+                    ),
+                ),
+            ),
+            GatewayMessage(
+                role="tool",
+                content="btc book",
+                tool_call_id="call_provider_9",
+                name="read_orderbook",
+            ),
+        ),
+        tools=(tool,),
+        invocation_mode=GatewayInvocationMode.TOOL_OPTIONAL,
+        prompt_version="p1",
+    )
+    response2 = adapter.complete(turn2)
+    assert response2.content == '{"verdict":"inspected"}'
+    sent2 = json.loads(calls[1][3])
+    assert sent2["messages"][1] == {
+        "role": "assistant",
+        "content": "",
+        "tool_calls": [
+            {
+                "id": "call_provider_9",
+                "type": "function",
+                "function": {
+                    "name": "read_orderbook",
+                    "arguments": '{"instrument":"BTC"}',
+                },
+            }
+        ],
+    }
+    assert sent2["messages"][2] == {
+        "role": "tool",
+        "content": "btc book",
+        "tool_call_id": "call_provider_9",
+        "name": "read_orderbook",
     }
 
 

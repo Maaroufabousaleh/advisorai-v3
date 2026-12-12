@@ -668,6 +668,129 @@ def test_tools_only_pass_when_profile_allows() -> None:
     assert standard.requests == []
 
 
+_SEARCH_TOOLS = [
+    {
+        "type": "function",
+        "function": {
+            "name": "search_evidence",
+            "description": "search",
+            "parameters": {
+                "type": "object",
+                "properties": {"q": {"type": "string"}},
+                "required": ["q"],
+            },
+        },
+    }
+]
+
+
+def test_two_turn_tool_history_preserved_through_endpoint(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """#327 regression: turn-2 assistant tool_calls + tool result must reach
+    the delegate (and upstream) with ids/order intact, not stripped."""
+    client, fast, *_ = _client_and_fakes()
+    turn1 = client.post(
+        "/v1/chat/completions",
+        json=_chat(ADVISOR_FAST, tools=_SEARCH_TOOLS),
+        headers=_auth("owner-secret"),
+    )
+    assert turn1.status_code == 200
+    call = turn1.json()["choices"][0]["message"]["tool_calls"][0]
+    call_id = call["id"]
+    assert call_id
+
+    messages = [
+        {"role": "system", "content": "be helpful"},
+        {"role": "user", "content": "search for x"},
+        # Canonical tool-call assistant turn: empty content + tool_calls,
+        # plus a reasoning field that must be dropped (logged), never echoed.
+        {
+            "role": "assistant",
+            "content": "",
+            "reasoning_content": "private chain of thought",
+            "tool_calls": [call],
+        },
+        {
+            "role": "tool",
+            "tool_call_id": call_id,
+            "name": "search_evidence",
+            "content": "found result x",
+        },
+    ]
+    with caplog.at_level("WARNING"):
+        turn2 = client.post(
+            "/v1/chat/completions",
+            json=_chat(ADVISOR_FAST, tools=_SEARCH_TOOLS, messages=messages),
+            headers=_auth("owner-secret"),
+        )
+    assert turn2.status_code == 200, turn2.text
+    assert "dropping unsupported reasoning" in caplog.text
+
+    history = fast.requests[-1].messages
+    assert [m.role for m in history] == ["system", "user", "assistant", "tool"]
+    assistant, tool = history[2], history[3]
+    assert len(assistant.tool_calls) == 1
+    assert assistant.tool_calls[0].id == call_id
+    assert assistant.tool_calls[0].name == "search_evidence"
+    assert json.loads(assistant.tool_calls[0].arguments) == {"q": "x"}
+    assert tool.tool_call_id == call_id
+    assert tool.name == "search_evidence"
+    assert tool.content == "found result x"
+    provider = [m.to_provider_dict() for m in history]
+    assert provider[2]["tool_calls"][0]["id"] == call_id
+    assert provider[3]["tool_call_id"] == call_id
+    assert "private chain of thought" not in json.dumps(provider)
+    assert "reasoning_content" not in json.dumps(provider)
+    assert provider[0] == {"role": "system", "content": "be helpful"}
+
+
+def test_malformed_tool_history_rejected_typed_before_dispatch() -> None:
+    client, fast, *_ = _client_and_fakes()
+    cases = [
+        (
+            [
+                {"role": "user", "content": "hi"},
+                {"role": "tool", "tool_call_id": "call_ghost", "content": "orphan"},
+            ],
+            "orphan_tool_result",
+        ),
+        (
+            [
+                {"role": "user", "content": "hi"},
+                {
+                    "role": "assistant",
+                    "content": "",
+                    "tool_calls": [
+                        {
+                            "id": "call_1",
+                            "type": "function",
+                            "function": {"name": "search_evidence", "arguments": "{}"},
+                        }
+                    ],
+                },
+                {"role": "user", "content": "continue?"},
+            ],
+            "unanswered_tool_call",
+        ),
+        (
+            [
+                {"role": "user", "content": "hi"},
+                {"role": "tool", "content": "no id at all"},
+            ],
+            "invalid_message",
+        ),
+    ]
+    for messages, code in cases:
+        response = client.post(
+            "/v1/chat/completions",
+            json=_chat(ADVISOR_FAST, tools=_SEARCH_TOOLS, messages=messages),
+            headers=_auth("owner-secret"),
+        )
+        assert response.status_code == 400, (code, response.text)
+        assert response.json()["error"]["code"] == code
+    assert fast.requests == []
+
 def test_unknown_alias_and_unconfigured_delegate_fail_closed() -> None:
     client, *_ = _client_and_fakes()
     missing = client.post(

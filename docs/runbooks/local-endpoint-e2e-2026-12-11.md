@@ -203,3 +203,79 @@ Note: the offline streaming suite (`tests/api/test_local_endpoint.py`)
 could not be collected in this worktree's venv pre-run (missing `httpx2`
 package for starlette's TestClient); the live run above used the real
 uvicorn server. That is an environment gap, not an endpoint result.
+
+## Addendum — multi-turn root cause (#327 call 2) and fix (2026-12-11)
+
+The #327 retest attributed call 2's `http_400` (Meta via openrouter) to
+the provider. Offline replay of the delegate request builder shows the
+rejection was **our translation defect**, not provider-side:
+Hermes' turn-2 history (`system, user, assistant(tool_calls), tool`)
+reached the upstream with both pairing fields stripped — the assistant
+message had no `tool_calls` and the tool message had no `tool_call_id`
+(evidence JSON records the delegate-side roles/chars: assistant 78 ch,
+tool 196 ch). An orphan tool result is exactly the shape strict
+providers reject with HTTP 400, which surfaced here as the typed 502.
+
+Loss points, in order:
+
+1. `GatewayMessage` (`ports.py`) carried only `role`+`content`
+   (`extra="forbid"`, `content` min-length 1): `tool_calls` /
+   `tool_call_id` / `name` had nowhere to live, and a canonical
+   assistant tool-call message (`content` null/absent/"") was rejected
+   or forced through as bare text.
+2. The local endpoint converted each inbound message with
+   `_message_text()` only, discarding `model_extra` (`tool_calls`,
+   `tool_call_id`, `name`, reasoning fields) silently.
+3. `OpenAICompatibleGatewayAdapter._build_payload` dispatched
+   `model_dump()` messages verbatim, so the stripped shape went
+   upstream; `_parse_success` also dropped the provider-issued tool
+   call `id`, and `_chat_response` synthesized ids from the request
+   id alone (identical for parallel calls).
+
+Not causal: `FreeFirstGatewayAdapter`/`TierRouter`/`PolicyGateway`
+pass message objects through unchanged; the Gemini adapter rejects
+tool modes outright (now also tool history, fail-closed, instead of
+flattening roles). The #322 contributor-route tool rejection is
+intentional policy on a different path — #327 dispatched upstream,
+so policy never saw it. Reasoning fields are unsupported on this
+surface: the endpoint now drops them explicitly with a warning log
+and never forwards or fabricates them.
+
+Fix: `GatewayToolCall` + `tool_calls`/`tool_call_id`/`name` on
+`GatewayMessage` with shape validation (tool_calls assistant-only,
+unique ids, blank content only with tool_calls or tool role);
+`GatewayRequest` pairing validation whenever tool history is present
+(every tool result answers the preceding assistant block, fully
+answered before continuing; trailing prefill allowed; legacy bare
+tool-label text without tool fields is unaffected); endpoint
+converter preserving ids/order, requiring `tool_call_id` on tool
+messages, and returning typed 400s (`orphan_tool_result` /
+`unanswered_tool_call` / `invalid_message` / `invalid_tool_call`)
+before dispatch; `to_provider_dict()` wire shaping shared by the
+OpenAI adapter and prompt-cache hashing (plain messages unchanged);
+provider call `id` preserved in response parsing
+and synthesized-uniquely-per-call only when absent.
+
+Offline proof: endpoint 2-turn test (turn-1 id echoed into turn 2 with
+empty assistant content, reasoning dropped+logged, pairing asserted
+at delegate and provider-dict level), malformed-history typed-400
+tests with zero dispatches, adapter round-trip test (response `id`
+preserved; turn-2 payload asserted byte-shape), and ports
+shape/pairing tests. Sanitized failing/passing payload shapes are in
+the test fixtures (`call_provider_9`, `call_abc123` shapes).
+
+Live proof (bounded: 3 upstream calls total, all $0, ≥20 s spacing via
+the harness pacing): two Hermes attempts through the fixed endpoint
+both died on call 1 with the known muse `invalid_tool_arguments`
+flake (#322 runs 2–3; artifact missing, 1 dispatch each, endpoint
+stopped cleanly) — turn 2 was never reached via Hermes. The remaining
+budget was spent on one direct-provider replay of the exact fixed
+turn-2 wire shape (`assistant.content=""` + `tool_calls[{id}]`, then
+`tool{tool_call_id, name, content}`, `write_file` tool definition,
+`meta/muse-ember-1.1:free`): **HTTP 200 from Meta via OpenRouter**,
+`finish_reason=stop`, cost `0`. The pre-fix shape (assistant without
+`tool_calls`, tool without `tool_call_id`) is the orphan-result shape
+reproduced offline above; Meta's 400 on that shape in #327 is thereby
+explained without further spend. Clean Hermes 2-turn completion
+remains gated on muse call-1 tool-argument validity, a separate
+known flake, not on message translation.
