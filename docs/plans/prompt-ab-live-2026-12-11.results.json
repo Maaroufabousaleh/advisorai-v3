@@ -1,0 +1,500 @@
+{
+  "aborted_arms_after_429": [
+    "muse:A_original_direct"
+  ],
+  "bounds": {
+    "max_calls": 12,
+    "min_spacing_seconds": 20.0,
+    "planned_attempts": 11,
+    "retries_per_call": 0,
+    "stop_arm_on_429": true,
+    "stop_on_priced": true,
+    "timeout_seconds_per_call": 90.0
+  },
+  "calls": [
+    {
+      "arm": "A_original_direct",
+      "error_class": "GatewayTransportError",
+      "error_code": "blank_content",
+      "finish_reason": "length",
+      "kind": "paired",
+      "latency_ms": 2765,
+      "model_label": "muse",
+      "provider_attempt": true,
+      "requested_model": "meta/muse-ember-1.1:free",
+      "score": {
+        "passed": false
+      },
+      "status": "error",
+      "task": "C1"
+    },
+    {
+      "arm": "B_compiled_text_profile",
+      "error_class": "GatewayFailure",
+      "kind": "paired",
+      "latency_ms": 12,
+      "model_label": "muse",
+      "provider_attempt": true,
+      "requested_model": "meta/muse-ember-1.1:free",
+      "score": {
+        "passed": false
+      },
+      "status": "error",
+      "task": "C1"
+    },
+    {
+      "arm": "A_original_direct",
+      "error_class": "GatewayTransportError",
+      "error_code": "http_429",
+      "kind": "paired",
+      "latency_ms": 369,
+      "model_label": "muse",
+      "provider_attempt": true,
+      "requested_model": "meta/muse-ember-1.1:free",
+      "score": {
+        "passed": false
+      },
+      "status": "error_429",
+      "status_code": 429,
+      "task": "R1"
+    },
+    {
+      "arm": "B_compiled_text_profile",
+      "error_class": "GatewayFailure",
+      "kind": "paired",
+      "latency_ms": 294,
+      "model_label": "muse",
+      "provider_attempt": true,
+      "requested_model": "meta/muse-ember-1.1:free",
+      "score": {
+        "passed": false
+      },
+      "status": "error",
+      "task": "R1"
+    },
+    {
+      "arm": "B_compiled_text_profile",
+      "error_class": "GatewayFailure",
+      "kind": "paired",
+      "latency_ms": 25,
+      "model_label": "muse",
+      "provider_attempt": true,
+      "requested_model": "meta/muse-ember-1.1:free",
+      "score": {
+        "passed": false
+      },
+      "status": "error",
+      "task": "E1"
+    },
+    {
+      "actual_provider": "Nvidia",
+      "arm": "A_original_direct",
+      "billed_cost_usd": 0.0,
+      "cache_hit": false,
+      "compiled_blocks_deduplicated": null,
+      "compiled_prompt_chars": null,
+      "estimated_cost_usd": 0.0,
+      "finish_reason": "stop",
+      "gateway_latency_ms": 2152,
+      "input_price_per_million": null,
+      "input_tokens": 321,
+      "kind": "paired",
+      "latency_ms": 8868,
+      "model_label": "super-vl",
+      "original_input_tokens_on_cache_hit": null,
+      "output_price_per_million": null,
+      "output_tokens": 228,
+      "prompt_token_estimate_char_div_4": null,
+      "provider_attempt": true,
+      "provider_input_tokens_metadata": null,
+      "reply_excerpt": "{\"eps\": 2.40, \"revenue_growth\": 0.18, \"stance\": \"positive\"}",
+      "request_price_usd": null,
+      "requested_model": "nvidia/nemotron-3.5-super-vl:free",
+      "resolved_model": "nvidia/nemotron-3.5-super-vl-20261015:free",
+      "score": {
+        "checks": {
+          "eps_2_40": true,
+          "exact_keys": true,
+          "growth_0_18": true,
+          "only_json": true,
+          "stance_positive": true,
+          "valid_json_object": true
+        },
+        "passed": true,
+        "stance_expected": "positive",
+        "stance_observed": "positive"
+      },
+      "status": "passed",
+      "task": "E1"
+    },
+    {
+      "arm": "B_compiled_text_profile",
+      "error_class": "GatewayFailure",
+      "kind": "paired",
+      "latency_ms": 50,
+      "model_label": "super-vl",
+      "provider_attempt": true,
+      "requested_model": "nvidia/nemotron-3.5-super-vl:free",
+      "score": {
+        "passed": false
+      },
+      "status": "error",
+      "task": "E1"
+    },
+    {
+      "actual_provider": "Nvidia",
+      "arm": "A_original_direct",
+      "billed_cost_usd": 0.0,
+      "cache_hit": false,
+      "compiled_blocks_deduplicated": null,
+      "compiled_prompt_chars": null,
+      "estimated_cost_usd": 0.0,
+      "finish_reason": "stop",
+      "gateway_latency_ms": 1948,
+      "input_price_per_million": null,
+      "input_tokens": 466,
+      "kind": "paired",
+      "latency_ms": 1956,
+      "model_label": "super-vl",
+      "original_input_tokens_on_cache_hit": null,
+      "output_price_per_million": null,
+      "output_tokens": 314,
+      "prompt_token_estimate_char_div_4": null,
+      "provider_attempt": true,
+      "provider_input_tokens_metadata": null,
+      "reply_excerpt": "A 2025 pilot study followed 14,000 adults for six months. Participants who walked 8,000 steps daily showed a 2.5% improvement in resting blood pressure compared with the control group. The authors cautioned that the sample was small and self-reported.",
+      "request_price_usd": null,
+      "requested_model": "nvidia/nemotron-3.5-super-vl:free",
+      "resolved_model": "nvidia/nemotron-3.5-super-vl-20261015:free",
+      "score": {
+        "checks": {
+          "has_14000": true,
+          "has_2_5pct": true,
+          "has_8000": true,
+          "has_caution_or_small": true,
+          "nonblank": true,
+          "sentence_count_le_3": true
+        },
+        "passed": true,
+        "stance_expected": null
+      },
+      "status": "passed",
+      "task": "R1"
+    },
+    {
+      "arm": "B_compiled_text_profile",
+      "error_class": "GatewayFailure",
+      "kind": "paired",
+      "latency_ms": 13,
+      "model_label": "super-vl",
+      "provider_attempt": true,
+      "requested_model": "nvidia/nemotron-3.5-super-vl:free",
+      "score": {
+        "passed": false
+      },
+      "status": "error",
+      "task": "R1"
+    }
+  ],
+  "credential_refs": [
+    "ADVISORAI_LLM_API_KEY"
+  ],
+  "model_calls_attempted": 9,
+  "plan": [
+    {
+      "arm": "A_original_direct",
+      "model_label": "muse",
+      "task": "C1"
+    },
+    {
+      "arm": "B_compiled_text_profile",
+      "model_label": "muse",
+      "task": "C1"
+    },
+    {
+      "arm": "A_original_direct",
+      "model_label": "muse",
+      "task": "R1"
+    },
+    {
+      "arm": "B_compiled_text_profile",
+      "model_label": "muse",
+      "task": "R1"
+    },
+    {
+      "arm": "A_original_direct",
+      "model_label": "muse",
+      "task": "E1"
+    },
+    {
+      "arm": "B_compiled_text_profile",
+      "model_label": "muse",
+      "task": "E1"
+    },
+    {
+      "arm": "B_compiled_text_profile",
+      "kind": "cache_repeat",
+      "model_label": "muse",
+      "task": "C1"
+    },
+    {
+      "arm": "A_original_direct",
+      "model_label": "super-vl",
+      "task": "E1"
+    },
+    {
+      "arm": "B_compiled_text_profile",
+      "model_label": "super-vl",
+      "task": "E1"
+    },
+    {
+      "arm": "A_original_direct",
+      "model_label": "super-vl",
+      "task": "R1"
+    },
+    {
+      "arm": "B_compiled_text_profile",
+      "model_label": "super-vl",
+      "task": "R1"
+    }
+  ],
+  "preflight": {
+    "account_free_daily_after": {
+      "limit": 1000,
+      "remaining": 944,
+      "used": 56
+    },
+    "account_free_daily_before": {
+      "limit": 1000,
+      "remaining": 946,
+      "used": 54
+    },
+    "models": {
+      "muse": {
+        "context_length": 1048576,
+        "found": true,
+        "model_id": "meta/muse-ember-1.1:free",
+        "pricing_completion": "0",
+        "pricing_prompt": "0",
+        "zero_priced": true
+      },
+      "super-vl": {
+        "context_length": 1000000,
+        "found": true,
+        "model_id": "nvidia/nemotron-3.5-super-vl:free",
+        "pricing_completion": "0",
+        "pricing_prompt": "0",
+        "zero_priced": true
+      }
+    }
+  },
+  "previews": {
+    "C1": {
+      "blocks_deduplicated": 7,
+      "blocks_dropped": 0,
+      "blocks_kept": 10,
+      "compiled_applied_to_payload": true,
+      "compiled_chars": 1197,
+      "compiled_estimate_tokens_char_div_4": 300,
+      "raw_chars": 1781,
+      "raw_estimate_tokens_char_div_4": 446,
+      "task": "C1"
+    },
+    "E1": {
+      "blocks_deduplicated": 5,
+      "blocks_dropped": 0,
+      "blocks_kept": 5,
+      "compiled_applied_to_payload": true,
+      "compiled_chars": 556,
+      "compiled_estimate_tokens_char_div_4": 139,
+      "raw_chars": 980,
+      "raw_estimate_tokens_char_div_4": 245,
+      "task": "E1"
+    },
+    "R1": {
+      "blocks_deduplicated": 4,
+      "blocks_dropped": 0,
+      "blocks_kept": 5,
+      "compiled_applied_to_payload": true,
+      "compiled_chars": 821,
+      "compiled_estimate_tokens_char_div_4": 206,
+      "raw_chars": 1659,
+      "raw_estimate_tokens_char_div_4": 415,
+      "task": "R1"
+    }
+  },
+  "priced_abort": false,
+  "prompt_version": "prompt-ab-v1",
+  "provider_calls": 9,
+  "recorded_at": "2026-12-12T03:02:52.530357+00:00",
+  "schema": "advisorai.prompt-ab-live.v1",
+  "skipped": [
+    {
+      "arm": "A_original_direct",
+      "model_label": "muse",
+      "reason": "arm_aborted_after_429",
+      "task": "E1"
+    },
+    {
+      "arm": "B_compiled_text_profile",
+      "kind": "cache_repeat",
+      "model_label": "muse",
+      "reason": "cache_repeat_skipped_no_prior_compiled_success",
+      "task": "C1"
+    }
+  ],
+  "status": "completed",
+  "summary": {
+    "cache_repeat": null,
+    "comparisons": [
+      {
+        "a_passed": false,
+        "a_status": "error",
+        "b_passed": false,
+        "b_status": "error",
+        "input_tokens": {
+          "a": null,
+          "b": null,
+          "delta_b_minus_a": null,
+          "delta_pct": null,
+          "field": "input_tokens"
+        },
+        "latency_ms": {
+          "a": 2765,
+          "b": 12,
+          "delta_b_minus_a": -2753,
+          "delta_pct": -99.56600361663652,
+          "field": "latency_ms"
+        },
+        "model_label": "muse",
+        "output_tokens": {
+          "a": null,
+          "b": null,
+          "delta_b_minus_a": null,
+          "delta_pct": null,
+          "field": "output_tokens"
+        },
+        "task": "C1"
+      },
+      {
+        "a_passed": false,
+        "a_status": "error_429",
+        "b_passed": false,
+        "b_status": "error",
+        "input_tokens": {
+          "a": null,
+          "b": null,
+          "delta_b_minus_a": null,
+          "delta_pct": null,
+          "field": "input_tokens"
+        },
+        "latency_ms": {
+          "a": 369,
+          "b": 294,
+          "delta_b_minus_a": -75,
+          "delta_pct": -20.32520325203252,
+          "field": "latency_ms"
+        },
+        "model_label": "muse",
+        "output_tokens": {
+          "a": null,
+          "b": null,
+          "delta_b_minus_a": null,
+          "delta_pct": null,
+          "field": "output_tokens"
+        },
+        "task": "R1"
+      },
+      {
+        "a_passed": false,
+        "a_status": null,
+        "b_passed": false,
+        "b_status": "error",
+        "input_tokens": {
+          "a": null,
+          "b": null,
+          "delta_b_minus_a": null,
+          "delta_pct": null,
+          "field": "input_tokens"
+        },
+        "latency_ms": {
+          "a": null,
+          "b": 25,
+          "delta_b_minus_a": null,
+          "delta_pct": null,
+          "field": "latency_ms"
+        },
+        "model_label": "muse",
+        "output_tokens": {
+          "a": null,
+          "b": null,
+          "delta_b_minus_a": null,
+          "delta_pct": null,
+          "field": "output_tokens"
+        },
+        "task": "E1"
+      },
+      {
+        "a_passed": true,
+        "a_status": "passed",
+        "b_passed": false,
+        "b_status": "error",
+        "input_tokens": {
+          "a": 466,
+          "b": null,
+          "delta_b_minus_a": null,
+          "delta_pct": null,
+          "field": "input_tokens"
+        },
+        "latency_ms": {
+          "a": 1956,
+          "b": 13,
+          "delta_b_minus_a": -1943,
+          "delta_pct": -99.33537832310839,
+          "field": "latency_ms"
+        },
+        "model_label": "super-vl",
+        "output_tokens": {
+          "a": 314,
+          "b": null,
+          "delta_b_minus_a": null,
+          "delta_pct": null,
+          "field": "output_tokens"
+        },
+        "task": "R1"
+      },
+      {
+        "a_passed": true,
+        "a_status": "passed",
+        "b_passed": false,
+        "b_status": "error",
+        "input_tokens": {
+          "a": 321,
+          "b": null,
+          "delta_b_minus_a": null,
+          "delta_pct": null,
+          "field": "input_tokens"
+        },
+        "latency_ms": {
+          "a": 8868,
+          "b": 50,
+          "delta_b_minus_a": -8818,
+          "delta_pct": -99.4361750112765,
+          "field": "latency_ms"
+        },
+        "model_label": "super-vl",
+        "output_tokens": {
+          "a": 228,
+          "b": null,
+          "delta_b_minus_a": null,
+          "delta_pct": null,
+          "field": "output_tokens"
+        },
+        "task": "E1"
+      }
+    ]
+  },
+  "synthetic_only": true,
+  "total_billed_cost_usd": 0.0,
+  "trading_authority": false
+}
