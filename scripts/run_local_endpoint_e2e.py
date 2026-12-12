@@ -484,6 +484,7 @@ def run_hermes_leg(smoke, *, hermes_token: str, hermes_venv: Path, hermes_clone:
     (sandbox_dir / "hermes-home").mkdir(parents=True)
     (sandbox_dir / "tmp").mkdir(parents=True)
     relay_proc = None
+    uds_path: Path | None = None
     shim_server = None
     shim_stats: dict[str, int] = {"stream_translated": 0}
     try:
@@ -511,19 +512,27 @@ def run_hermes_leg(smoke, *, hermes_token: str, hermes_venv: Path, hermes_clone:
             json.dumps(smoke.PACKET, indent=2, sort_keys=True) + "\n", encoding="utf-8")
         relay_src = REPO_ROOT / "src" / "advisorai" / "capabilities" / "loopback_relay.py"
         (sandbox_dir / "loopback_relay.py").write_text(relay_src.read_text(encoding="utf-8"), encoding="utf-8")
-        uds_path = work / "endpoint.sock"
-        with (work / "relay.log").open("w", encoding="utf-8") as log_fh:
+        relay_core = smoke._relay_core()
+        uds_path = relay_core.make_short_uds_path()
+        relay_log_path = work / "relay.log"
+        with relay_log_path.open("w", encoding="utf-8") as log_fh:
             relay_proc = subprocess.Popen(
-                [sys.executable, str(REPO_ROOT / "scripts" / "loopback_relay.py"),
+                [sys.executable, "-u", str(REPO_ROOT / "scripts" / "loopback_relay.py"),
                  "--uds", str(uds_path), "--tcp-host", ENDPOINT_HOST, "--tcp-port", str(relay_target_port)],
-                stdout=log_fh, stderr=subprocess.STDOUT, text=True)
+                stdout=log_fh, stderr=subprocess.STDOUT, text=True,
+                env=relay_core.build_relay_child_env())
         deadline = time.monotonic() + 15
-        while time.monotonic() < deadline and not uds_path.is_socket():
+        relay_ready = False
+        while time.monotonic() < deadline:
             if relay_proc.poll() is not None:
                 break
+            if relay_core.probe_uds_connectable(str(uds_path)):
+                relay_ready = True
+                break
             time.sleep(0.1)
-        if relay_proc.poll() is not None or not uds_path.is_socket():
-            raise RuntimeError("endpoint_relay_not_ready")
+        if not relay_ready:
+            _tail = relay_log_path.read_text(encoding="utf-8", errors="ignore")[-300:] if relay_log_path.is_file() else ""
+            raise RuntimeError(f"endpoint_relay_not_ready:exit={relay_proc.poll()}:log_tail={' '.join(_tail.split())[-300:]}")
 
         child_env = smoke.build_child_env(synthetic_key=hermes_token, proxy_base_url=inner_base)
         bwrap_kwargs = {"network_mode": "isolated", "proxy_uds_path": uds_path, "proxy_tcp_port": inner_port}
@@ -607,6 +616,9 @@ def run_hermes_leg(smoke, *, hermes_token: str, hermes_venv: Path, hermes_clone:
                 relay_proc.wait(timeout=10)
             except subprocess.TimeoutExpired:
                 relay_proc.kill()
+                relay_proc.wait(timeout=10)
+        if uds_path is not None:
+            shutil.rmtree(uds_path.parent, ignore_errors=True)
         if shim_server is not None:
             shim_server.shutdown()
             shim_server.server_close()
