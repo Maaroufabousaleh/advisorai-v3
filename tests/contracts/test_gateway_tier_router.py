@@ -16,6 +16,7 @@ from advisorai.gateway import (
     GEMINI_FLASH_QUOTA,
     GEMMA31_QUOTA,
     DailyRequestBudget,
+    FreeFirstGatewayAdapter,
     GatewayPolicyConfig,
     GeminiGatewayAdapter,
     GeminiTransportError,
@@ -45,6 +46,7 @@ from advisorai.ports import (
     GatewayRoute,
     GatewayTier,
     GatewayTool,
+    GenerationBudget,
     RouteTier,
 )
 
@@ -101,11 +103,23 @@ class Fake500(RuntimeError):
 
 
 class FakeDelegate:
-    def __init__(self, route: GatewayRoute, *, name: str = "fake", failures: int = 0) -> None:
+    def __init__(
+        self,
+        route: GatewayRoute,
+        *,
+        name: str = "fake",
+        failures: int = 0,
+        zero_price_verified: bool = True,
+        paid_capability: bool = False,
+    ) -> None:
         self.route = route
         self.name = name
         self.calls: list[str] = []
         self._failures = failures
+        # Test-double attestation (simulates a catalogue-verified delegate);
+        # override per-test to probe the unverified/paid gates.
+        self.zero_price_verified = zero_price_verified
+        self.paid_capability = paid_capability
 
     def complete(self, request: GatewayRequest) -> GatewayResponse:
         self.calls.append(request.route.model)
@@ -271,9 +285,14 @@ def test_l0_without_handler_fails_closed():
     ],
 )
 def test_tier_selection_dispatches_matching_delegate(tier: str, model: str):
-    delegate = FakeDelegate(make_route(model))
+    is_paid_tier = tier in {"L5", "L6"}
+    delegate = FakeDelegate(
+        make_route(model),
+        zero_price_verified=not is_paid_tier,
+        paid_capability=is_paid_tier,
+    )
     router = TierRouter(
-        delegates={TierLevel(tier): TierRoute(delegate, paid=tier in {"L5", "L6"})},
+        delegates={TierLevel(tier): delegate},
         route=TEMPLATE,
         budget_approved=True,
     )
@@ -300,7 +319,9 @@ def test_l1_long_context_classifies_up_and_skips_gemma_short_route():
 
 
 def test_paid_tiers_fail_closed_without_budget_approval():
-    paid = FakeDelegate(make_route("vendor/paid"))
+    paid = FakeDelegate(
+        make_route("vendor/paid"), zero_price_verified=False, paid_capability=True
+    )
     router = TierRouter(
         delegates={TierLevel.L5: TierRoute(paid, paid=True)},
         route=TEMPLATE,
@@ -312,15 +333,18 @@ def test_paid_tiers_fail_closed_without_budget_approval():
     assert paid.calls == []
 
 
-def test_paid_flagged_delegate_below_l5_still_needs_budget():
-    paid = FakeDelegate(make_route("vendor/paid"))
+def test_paid_capable_delegate_below_l5_blocked_without_zero_attestation():
+    paid = FakeDelegate(
+        make_route("vendor/paid"), zero_price_verified=False, paid_capability=True
+    )
     router = TierRouter(
         delegates={TierLevel.L3: TierRoute(paid, paid=True)},
         route=TEMPLATE,
+        budget_approved=True,
     )
     with pytest.raises(TierRouterError) as excinfo:
         router.complete(make_request(min_tier="L3"))
-    assert excinfo.value.reason == "paid_not_budget_approved"
+    assert excinfo.value.reason == "zero_price_unverified"
     assert paid.calls == []
 
 
@@ -727,7 +751,10 @@ def _tiered_policy_gateway():
         }
 
     delegate = TypedGatewayAdapter("gemini", route, transport, is_remote=True)
-    router = TierRouter(delegates={TierLevel.L1: delegate}, route=route)
+    router = TierRouter(
+        delegates={TierLevel.L1: TierRoute(delegate, zero_price_verified=True)},
+        route=route,
+    )
     contributor_terms = ProviderTerms.from_route(
         route, tier=GatewayTier.CONTRIBUTOR, allowed_data_classes=(GatewayDataClass.PUBLIC,)
     )
@@ -826,3 +853,294 @@ def test_classification_type_shape():
     c = classify_request(make_request())
     assert isinstance(c, RequestClassification)
     assert (c.task_category, c.needs_tools, c.structured) == ("summarize", False, True)
+
+
+
+# ---------------------------------------------------------------------------
+# Reviewer probes: price attestation, exception chains, quota-wait deadline
+# ---------------------------------------------------------------------------
+
+
+def _assert_no_chain(exc: BaseException, *secrets: str) -> None:
+    seen: list[BaseException] = []
+    current: BaseException | None = exc
+    while current is not None and current not in seen:
+        seen.append(current)
+        current = current.__cause__ or current.__context__
+    assert len(seen) == 1, f"exception chain leaked: {seen!r}"
+    assert exc.__cause__ is None
+    assert exc.__context__ is None
+    for secret in secrets:
+        assert secret not in str(exc)
+
+
+class ScriptedGeminiTransport:
+    """Returns queued (status, body, headers) per call; records URLs."""
+
+    def __init__(self, script: list[tuple[int, dict, tuple]] = ()) -> None:
+        self.script = list(script)
+        self.calls: list[dict] = []
+
+    def __call__(self, url, payload, headers, timeout):
+        self.calls.append({"url": url, "payload": payload, "headers": dict(headers)})
+        status, body, hdrs = self.script.pop(0)
+        return status, body, hdrs
+
+
+def test_bare_priced_gemini_at_l3_blocked_without_zero_attestation():
+    transport = FakeGeminiTransport(body=gemini_body("priced"))
+    adapter = GeminiGatewayAdapter(
+        make_route("gemini-2.5-flash", provider="google", gateway="gemini"),
+        transport=transport,
+        api_key="synthetic-test-key",
+        input_price_per_million=0.30,
+        output_price_per_million=2.50,
+    )
+    assert adapter.zero_price_verified is False
+    assert adapter.paid_capability is False
+    assert adapter.priced_declared is True
+    router = TierRouter(
+        delegates={TierLevel.L3: adapter},
+        route=TEMPLATE,
+        budget_approved=True,
+    )
+    with pytest.raises(TierRouterError) as excinfo:
+        router.complete(make_request(route=adapter.route, task_kind="research"))
+    assert excinfo.value.reason == "zero_price_unverified"
+    assert transport.calls == []
+
+
+@pytest.mark.parametrize("label_paid", [True, False])
+def test_paid_label_alone_at_l5_blocked_without_paid_capability(label_paid: bool):
+    delegate = FakeDelegate(
+        make_route("vendor/paid"), zero_price_verified=False, paid_capability=False
+    )
+    router = TierRouter(
+        delegates={TierLevel.L5: TierRoute(delegate, paid=label_paid)},
+        route=TEMPLATE,
+        budget_approved=True,
+    )
+    with pytest.raises(TierRouterError) as excinfo:
+        router.complete(make_request(min_tier="L5"))
+    assert excinfo.value.reason == "paid_capability_unverified"
+    assert delegate.calls == []
+
+
+def test_paid_capability_plus_budget_dispatches_at_l5_even_without_label():
+    delegate = FakeDelegate(
+        make_route("vendor/paid"), zero_price_verified=False, paid_capability=True
+    )
+    router = TierRouter(
+        delegates={TierLevel.L5: TierRoute(delegate, paid=False)},
+        route=TEMPLATE,
+        budget_approved=True,
+    )
+    response = router.complete(make_request(min_tier="L5"))
+    assert delegate.calls == ["vendor/paid"]
+    assert response.routing_metadata["tier"] == "L5"
+
+
+def test_tier_route_rejects_contradictory_attestation():
+    delegate = FakeDelegate(make_route("m"))
+    with pytest.raises(ValueError, match="both zero-price and paid"):
+        TierRoute(delegate, zero_price_verified=True, paid_capability=True)
+
+
+def test_free_first_attests_zero_price_and_not_paid_capable():
+    assert FreeFirstGatewayAdapter.zero_price_verified is True
+    assert FreeFirstGatewayAdapter.paid_capability is False
+    assert TypedGatewayAdapter.zero_price_verified is False
+    assert TypedGatewayAdapter.paid_capability is False
+
+
+def test_gemini_verify_zero_price_all_zero_enables_l1_dispatch():
+    transport = ScriptedGeminiTransport(
+        [
+            (
+                200,
+                {
+                    "name": "models/gemma-4-31b-it",
+                    "pricingInfo": [
+                        {"inputPricePerMillionTokens": 0, "outputPricePerMillionTokens": "0.0"}
+                    ],
+                },
+                (),
+            ),
+            (200, gemini_body("verified free"), ()),
+        ]
+    )
+    adapter = GeminiGatewayAdapter(
+        gemma_route(), transport=transport, api_key="synthetic-test-key"
+    )
+    assert adapter.verify_zero_price() is True
+    assert adapter.zero_price_verified is True
+    assert transport.calls[0]["url"].endswith("/models/gemma-4-31b-it")
+    router = TierRouter(delegates={TierLevel.L1: adapter}, route=TEMPLATE)
+    response = router.complete(
+        make_request(route=gemma_route(), invocation_mode=GatewayInvocationMode.TEXT)
+    )
+    assert response.content == "verified free"
+    assert len(transport.calls) == 2
+
+
+def test_gemini_verify_zero_price_nonzero_or_missing_stays_unverified():
+    transport = ScriptedGeminiTransport(
+        [(200, {"name": "models/gemma-4-31b-it", "pricing": {"prompt": "0.001"}}, ())]
+    )
+    adapter = GeminiGatewayAdapter(
+        gemma_route(), transport=transport, api_key="synthetic-test-key"
+    )
+    assert adapter.verify_zero_price() is False
+    assert adapter.zero_price_verified is False
+    assert adapter.priced_declared is True
+
+    bare = ScriptedGeminiTransport([(200, {"name": "models/gemma-4-31b-it"}, ())])
+    adapter2 = GeminiGatewayAdapter(
+        gemma_route(), transport=bare, api_key="synthetic-test-key"
+    )
+    assert adapter2.verify_zero_price() is False
+    assert adapter2.zero_price_verified is False
+
+
+def test_gemini_transport_exception_chain_contains_no_key_or_prompt():
+    def exploding(url, payload, headers, timeout):
+        raise RuntimeError("dial failed key=synthetic-test-key prompt=SECRET_PROMPT")
+
+    adapter = GeminiGatewayAdapter(
+        gemma_route(), transport=exploding, api_key="synthetic-test-key"
+    )
+    with pytest.raises(GeminiTransportError) as excinfo:
+        adapter.complete(make_request(route=gemma_route()))
+    _assert_no_chain(excinfo.value, "synthetic-test-key", "SECRET_PROMPT")
+
+
+def test_gemini_malformed_json_chain_contains_no_model_text():
+    transport = FakeGeminiTransport(body=gemini_body("not json SECRET_MODEL_TEXT"))
+    adapter = gemini_adapter(transport)
+    with pytest.raises(GeminiTransportError) as excinfo:
+        adapter.complete(make_request(route=gemma_route()))
+    _assert_no_chain(excinfo.value, "SECRET_MODEL_TEXT")
+
+
+def test_tier_router_no_fallback_chain_contains_no_secret():
+    class SecretFailure(RuntimeError):
+        no_cross_provider_fallback = True
+
+    class Delegate:
+        name = "secret-delegate"
+        route = make_route("bad/model")
+        zero_price_verified = True
+        paid_capability = False
+
+        def complete(self, request):
+            raise SecretFailure("key=synthetic-test-key prompt=SECRET_PROMPT")
+
+    router = TierRouter(delegates={TierLevel.L1: Delegate()}, route=TEMPLATE)
+    with pytest.raises(TierRouterError) as excinfo:
+        router.complete(make_request())
+    _assert_no_chain(excinfo.value, "synthetic-test-key", "SECRET_PROMPT")
+    assert excinfo.value.reason == "delegate_failed_no_fallback"
+
+
+def test_local_handler_exception_chain_contains_no_secret():
+    def handler(request):
+        raise RuntimeError("key=synthetic-test-key prompt=SECRET_PROMPT")
+
+    router = TierRouter(
+        route=TEMPLATE,
+        local_handlers={"deterministic": handler},
+    )
+    with pytest.raises(TierRouterError) as excinfo:
+        router.complete(make_request(task_kind="deterministic"))
+    _assert_no_chain(excinfo.value, "synthetic-test-key", "SECRET_PROMPT")
+    assert excinfo.value.reason == "local_handler_failed"
+
+
+def test_quota_wait_overshoot_rechecks_deadline_and_skips_dispatch():
+    clock = FakeClock()
+
+    def overshoot_sleeper(seconds: float) -> None:
+        clock.sleeps.append(float(seconds))
+        clock.now += float(seconds) + 10.0  # overshoot the requested wait
+
+    delegate = FakeDelegate(gemma_route())
+    router = TierRouter(
+        delegates={
+            TierLevel.L1: TierRoute(
+                delegate, quota=RouteQuotaConfig(requests_per_minute=2.0)
+            )
+        },
+        route=TEMPLATE,
+        clock=clock,
+        sleeper=overshoot_sleeper,
+        wait_for_quota=True,
+    )
+    router.complete(make_request())
+    router.complete(make_request())
+    with pytest.raises(TierRouterError) as excinfo:
+        router.complete(make_request())
+    assert delegate.calls == ["gemma-4-31b-it"] * 2  # third call never dispatched
+    assert clock.sleeps == [30.0]
+    assert excinfo.value.attempt_metadata[0]["reason"] == "quota_deadline_exceeded_after_wait"
+
+
+def test_quota_wait_within_deadline_dispatches_after_wait():
+    clock = FakeClock()
+    delegate = FakeDelegate(gemma_route())
+    router = TierRouter(
+        delegates={
+            TierLevel.L1: TierRoute(
+                delegate, quota=RouteQuotaConfig(requests_per_minute=2.0)
+            )
+        },
+        route=TEMPLATE,
+        clock=clock,
+        sleeper=clock.sleep,
+        wait_for_quota=True,
+    )
+    request = make_request(generation_budget=GenerationBudget(timeout_seconds=60.0))
+    router.complete(request)
+    router.complete(request)
+    response = router.complete(request)
+    assert response.content == "delegate ok"
+    assert delegate.calls == ["gemma-4-31b-it"] * 3
+    assert clock.sleeps == [30.0]
+
+
+def test_classification_floor_warns_and_wins_over_local_category():
+    c = classify_request(make_request(task_kind="deterministic", min_tier="L4"))
+    assert c.min_tier is TierLevel.L4
+    assert "explicit_min_tier_L4_above_task_tier_L0" in c.warnings
+    assert "local_task_category_overridden_by_explicit_min_tier" in c.warnings
+    assert c.explicit_min_tier is TierLevel.L4
+
+    local_calls: list[str] = []
+    delegate = FakeDelegate(make_route("vendor/capable"))
+    router = TierRouter(
+        delegates={TierLevel.L4: delegate},
+        route=TEMPLATE,
+        local_handlers={
+            "deterministic": lambda req: local_calls.append("local") or {"content": "local"}
+        },
+    )
+    response = router.complete(make_request(task_kind="deterministic", min_tier="L4"))
+    assert local_calls == []
+    assert delegate.calls == ["vendor/capable"]
+    assert response.routing_metadata["explicit_min_tier"] == "L4"
+    assert "explicit_min_tier_L4_above_task_tier_L0" in response.routing_metadata[
+        "classification_warnings"
+    ]
+
+
+def test_gemini_model_id_is_path_quoted():
+    transport = FakeGeminiTransport(body=gemini_body("quoted"))
+    route = make_route("evil/../x?k=SECRET", provider="google", gateway="gemini")
+    adapter = GeminiGatewayAdapter(route, transport=transport, api_key="synthetic-test-key")
+    response = adapter.complete(
+        make_request(route=route, invocation_mode=GatewayInvocationMode.TEXT)
+    )
+    assert response.content == "quoted"
+    url = transport.calls[0]["url"]
+    assert "%2F" in url and "%3F" in url and "%3D" in url
+    assert "k=SECRET" not in url
+    assert url.endswith(":generateContent")

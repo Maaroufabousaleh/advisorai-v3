@@ -19,9 +19,17 @@ downgrades below it):
   (``FreeFirstGatewayAdapter``; its own scheduler stays authoritative).
 * L4 harder reasoning/tool/structured work (same free/flash delegates,
   higher floor).
-* L5/L6 paid profiles -- dispatched *only* when a ``paid=True`` delegate
-  is configured **and** ``budget_approved=True``; otherwise fail closed.
-  No paid model catalogue is built in.
+* L5/L6 paid profiles -- dispatched *only* when the delegate attests
+  ``paid_capability=True`` (it can bill) **and** ``budget_approved=True``;
+  otherwise fail closed.  No paid model catalogue is built in.
+
+Price attestation gate (label alone never dispatches): delegates expose
+``zero_price_verified`` (default False/unverified) and ``paid_capability``
+(default False).  L1-L4 dispatch *only* zero-price-verified delegates;
+L5/L6 dispatch *only* paid-capable delegates with budget approval.
+``TierRoute(zero_price_verified=..., paid_capability=...)`` may override
+the adapter attributes explicitly; ``TierRoute.paid`` is a legacy label
+kept for compatibility and is *not* sufficient to dispatch.
 
 Privacy gate: ``restricted`` classification (explicit restricted/confidential
 data, or unset privacy on an unclassified request on a tiered router) is
@@ -86,8 +94,9 @@ class TierLevel(StrEnum):
         normalized = str(value).strip().upper()
         try:
             return cls(normalized)
-        except ValueError as exc:
-            raise ValueError(f"unknown tier level: {value!r}") from exc
+        except ValueError:
+            pass
+        raise ValueError(f"unknown tier level: {value!r}")
 
     def at_least(self, other: TierLevel) -> TierLevel:
         return self if self.rank >= other.rank else other
@@ -116,6 +125,8 @@ class RequestClassification:
     structured: bool
     est_input_tokens: int
     deadline_seconds: float | None
+    warnings: tuple[str, ...] = ()
+    explicit_min_tier: TierLevel | None = None
 
 
 def estimate_input_tokens(
@@ -202,7 +213,17 @@ def classify_request(
         if low_confidence or conflicted:
             tier = TierLevel.L6
     explicit = TierLevel.coerce(min_tier) or TierLevel.coerce(request.min_tier)
+    warnings: list[str] = []
     if explicit is not None:
+        if explicit.rank > tier.rank:
+            # Floor wins over the task-implied tier (including L0 local
+            # categories): routing uses the floor, and the override is
+            # surfaced in metadata instead of silently changing category.
+            warnings.append(
+                f"explicit_min_tier_{explicit.value}_above_task_tier_{tier.value}"
+            )
+            if category in LOCAL_TASK_CATEGORIES and explicit.rank > 0:
+                warnings.append("local_task_category_overridden_by_explicit_min_tier")
         tier = tier.at_least(explicit)
     deadline = float(request.generation_budget.timeout_seconds)
     if not isfinite(deadline) or deadline <= 0:
@@ -215,6 +236,8 @@ def classify_request(
         structured=structured,
         est_input_tokens=est,
         deadline_seconds=deadline,
+        warnings=tuple(warnings),
+        explicit_min_tier=explicit,
     )
 
 
@@ -402,12 +425,27 @@ class QuotaScheduler:
 
 @dataclass(frozen=True, slots=True)
 class TierRoute:
-    """One delegate plus its privacy/paid/quota admission facts."""
+    """One delegate plus its privacy/price-attestation/quota facts.
+
+    ``zero_price_verified`` / ``paid_capability`` default to ``None``,
+    meaning "read the adapter attribute" (both default False/unverified
+    on adapters that do not attest).  An explicit value is an operator
+    attestation for this pinned delegate.  ``paid`` is a legacy label
+    kept for compatibility; it never dispatches by itself.
+    """
 
     adapter: ModelGatewayPort
     privacy: Literal["public", "private"] = "public"
     paid: bool = False
     quota: RouteQuotaConfig | None = None
+    zero_price_verified: bool | None = None
+    paid_capability: bool | None = None
+
+    def __post_init__(self) -> None:
+        if self.zero_price_verified and self.paid_capability:
+            raise ValueError(
+                "tier delegate cannot attest both zero-price and paid capability"
+            )
 
 
 LocalHandler = Callable[[GatewayRequest], "GatewayResponse | Mapping[str, object]"]
@@ -426,6 +464,18 @@ def _breaker_key(entry: TierRoute) -> str:
     if route is not None:
         return route.model
     return str(getattr(entry.adapter, "name", "delegate"))
+
+
+def _zero_price_verified(entry: TierRoute) -> bool:
+    if entry.zero_price_verified is not None:
+        return bool(entry.zero_price_verified)
+    return getattr(entry.adapter, "zero_price_verified", False) is True
+
+
+def _paid_capable(entry: TierRoute) -> bool:
+    if entry.paid_capability is not None:
+        return bool(entry.paid_capability)
+    return getattr(entry.adapter, "paid_capability", False) is True
 
 
 def _is_retryable(exc: BaseException) -> bool:
@@ -554,7 +604,20 @@ class TierRouter:
                 },
             )
         started = perf_counter_ns()
-        result = handler(request)
+        handler_failed = False
+        result: GatewayResponse | Mapping[str, object] | None = None
+        try:
+            result = handler(request)
+        except TierRouterError:
+            raise
+        except Exception:
+            handler_failed = True
+        if handler_failed:
+            raise TierRouterError(
+                "local handler failed",
+                reason="local_handler_failed",
+                failure_metadata={"error_type": "local_handler_failed"},
+            )
         if isinstance(result, GatewayResponse):
             if result.request_id != request.request_id:
                 raise TierRouterError(
@@ -617,6 +680,10 @@ class TierRouter:
                 "est_input_tokens": classification.est_input_tokens,
             }
         )
+        if classification.warnings:
+            routing["classification_warnings"] = list(classification.warnings)
+        if classification.explicit_min_tier is not None:
+            routing["explicit_min_tier"] = classification.explicit_min_tier.value
         merged_attempts = tuple(attempts) + tuple(response.attempt_metadata or ())
         return response.model_copy(
             update={"routing_metadata": routing, "attempt_metadata": merged_attempts}
@@ -633,6 +700,7 @@ class TierRouter:
         )
         if classification.min_tier is TierLevel.L0:
             return self._complete_local(request, classification)
+        dispatch_started_at = self._clock()
 
         attempts: list[dict[str, object]] = []
         provider_failures: list[dict[str, object]] = []
@@ -667,13 +735,48 @@ class TierRouter:
                         }
                     )
                     continue
-                if (entry.paid or tier in PAID_TIERS) and not self.budget_approved:
+                # Price attestation gate: the legacy ``paid`` label never
+                # dispatches by itself.  L1-L4 require a zero-price-verified
+                # delegate; L5/L6 require a paid-capable delegate *and*
+                # explicit budget approval.
+                if tier in PAID_TIERS:
+                    if _zero_price_verified(entry) and not _paid_capable(entry):
+                        attempts.append(
+                            {
+                                "tier": tier.value,
+                                "delegate": key,
+                                "model": model,
+                                "reason": "zero_price_delegate_at_paid_tier",
+                            }
+                        )
+                        continue
+                    if not _paid_capable(entry):
+                        attempts.append(
+                            {
+                                "tier": tier.value,
+                                "delegate": key,
+                                "model": model,
+                                "reason": "paid_capability_unverified",
+                            }
+                        )
+                        continue
+                    if not self.budget_approved:
+                        attempts.append(
+                            {
+                                "tier": tier.value,
+                                "delegate": key,
+                                "model": model,
+                                "reason": "paid_not_budget_approved",
+                            }
+                        )
+                        continue
+                elif not _zero_price_verified(entry):
                     attempts.append(
                         {
                             "tier": tier.value,
                             "delegate": key,
                             "model": model,
-                            "reason": "paid_not_budget_approved",
+                            "reason": "zero_price_unverified",
                         }
                     )
                     continue
@@ -697,10 +800,24 @@ class TierRouter:
                     )
                     if not decision.acquired and decision.reason == "quota_wait_within_deadline" and self._wait_for_quota:
                         self._sleeper(decision.wait_seconds)
-                        decision = scheduler.try_acquire(
-                            classification.est_input_tokens,
-                            deadline_seconds=classification.deadline_seconds,
-                        )
+                        # Recheck the deadline *after* waiting: a sleeper
+                        # that overshoots (or other elapsed work) must not
+                        # turn an expired deadline into a dispatch.
+                        if classification.deadline_seconds is not None:
+                            remaining = classification.deadline_seconds - (
+                                self._clock() - dispatch_started_at
+                            )
+                        else:
+                            remaining = None
+                        if remaining is not None and remaining <= 0:
+                            decision = QuotaDecision(
+                                False, "quota_deadline_exceeded_after_wait", 0.0
+                            )
+                        else:
+                            decision = scheduler.try_acquire(
+                                classification.est_input_tokens,
+                                deadline_seconds=remaining,
+                            )
                     if not decision.acquired:
                         breaker.release_probe(breaker_key)
                         attempts.append(
@@ -716,6 +833,8 @@ class TierRouter:
                 attempt_request = request
                 if route is not None and route != request.route:
                     attempt_request = request.model_copy(update={"route": route})
+                pending_no_fallback: dict[str, object] | None = None
+                response: GatewayResponse | None = None
                 try:
                     response = entry.adapter.complete(attempt_request)
                 except Exception as exc:
@@ -736,13 +855,20 @@ class TierRouter:
                     attempts.append(failure)
                     provider_failures.append(failure)
                     if getattr(exc, "no_cross_provider_fallback", False):
-                        raise TierRouterError(
-                            "tier delegate failed with fallback disabled",
-                            reason="delegate_failed_no_fallback",
-                            failure_metadata=failure,
-                            attempt_metadata=tuple(attempts),
-                        ) from exc
+                        # Raise *outside* the except block below so the
+                        # provider exception (which may embed keys/prompts
+                        # in its chain) is not attached as context/cause.
+                        pending_no_fallback = failure
+                if pending_no_fallback is not None:
+                    raise TierRouterError(
+                        "tier delegate failed with fallback disabled",
+                        reason="delegate_failed_no_fallback",
+                        failure_metadata=pending_no_fallback,
+                        attempt_metadata=tuple(attempts),
+                    )
+                if response is None:
                     continue
+                assert response is not None
                 if response.request_id != request.request_id:
                     breaker.record_failure(breaker_key, retryable=False)
                     raise TierRouterError(
@@ -770,6 +896,12 @@ class TierRouter:
             reason = "privacy_restricted"
         elif attempts and all(item.get("reason") == "paid_not_budget_approved" for item in attempts):
             reason = "paid_not_budget_approved"
+        elif attempts and all(item.get("reason") == "zero_price_unverified" for item in attempts):
+            reason = "zero_price_unverified"
+        elif attempts and all(
+            item.get("reason") == "paid_capability_unverified" for item in attempts
+        ):
+            reason = "paid_capability_unverified"
         raise TierRouterError(
             "no eligible tier delegate is available",
             reason=reason,

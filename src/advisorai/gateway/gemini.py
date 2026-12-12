@@ -19,6 +19,12 @@ put in URLs, payloads, errors, or metadata.
 Quota defaults here are *configuration values* (owner-reported, unverified
 against the live API): callers pass explicit ``RouteQuotaConfig`` objects to
 ``TierRouter``; this adapter only captures sanitized rate-limit headers.
+
+Price attestation defaults to unverified (``zero_price_verified=False``,
+``paid_capability=False``): ``verify_zero_price()`` sets the zero-price
+attestation only when ``GET models/{id}`` pricing fields are all exactly
+zero, and paid capability is set only by explicit operator configuration.
+TierRouter therefore blocks a bare/priced Gemini adapter from L1-L4.
 """
 
 from __future__ import annotations
@@ -26,8 +32,9 @@ from __future__ import annotations
 import json
 import re
 from collections.abc import Callable, Mapping, Sequence
-from math import ceil
+from math import ceil, isfinite
 from typing import Any
+from urllib.parse import quote
 
 from advisorai.ports import (
     GATEWAY_OUTPUT_SCHEMAS,
@@ -121,6 +128,58 @@ def _error_type_for_status(status: int) -> tuple[str, bool]:
         return "provider_unavailable", True
     return "provider_error", False
 
+def _pricing_number(value: object) -> float | None:
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, (int, float)):
+        number = float(value)
+    elif isinstance(value, str) and value.strip():
+        try:
+            number = float(value.strip())
+        except ValueError:
+            return None
+    else:
+        return None
+    return number if isfinite(number) and number >= 0 else None
+
+
+def _collect_pricing_values(payload: object) -> tuple[list[float], bool]:
+    """Collect every pricing/price/cost leaf in a model catalogue payload.
+
+    Returns ``(values, saw_unparseable)``.  A key is a pricing key when its
+    normalized name contains ``price``, ``pricing`` or ``cost``.  Numeric
+    leaves under such keys (including nested mappings/lists) are collected;
+    a non-numeric leaf under a pricing key is unparseable and blocks
+    zero-price verification.
+    """
+
+    values: list[float] = []
+    unparseable = False
+
+    def visit(node: object, *, under_pricing: bool) -> None:
+        nonlocal unparseable
+        if isinstance(node, Mapping):
+            for key, child in node.items():
+                normalized = str(key).strip().lower()
+                is_pricing = any(
+                    token in normalized for token in ("price", "pricing", "cost")
+                )
+                visit(child, under_pricing=under_pricing or is_pricing)
+        elif isinstance(node, (list, tuple)):
+            for child in node:
+                visit(child, under_pricing=under_pricing)
+        elif under_pricing:
+            number = _pricing_number(node)
+            if number is None:
+                unparseable = True
+            else:
+                values.append(number)
+
+    visit(payload, under_pricing=False)
+    return values, unparseable
+
+
+
 
 class GeminiGatewayAdapter(TypedGatewayAdapter):
     """One pinned Gemini model via direct REST; no implicit fallback."""
@@ -138,6 +197,12 @@ class GeminiGatewayAdapter(TypedGatewayAdapter):
         output_price_per_million: float | None = None,
         request_price_usd: float | None = None,
         reviewed_token_counter: Callable[[str], int] | None = None,
+        # Price attestation: default unverified and not paid-capable.
+        # ``paid_capability=True`` is an explicit operator declaration that
+        # this endpoint can bill; ``zero_price_verified=True`` is an
+        # operator attestation (see also ``verify_zero_price()``).
+        paid_capability: bool = False,
+        zero_price_verified: bool = False,
     ) -> None:
         if (transport is None) == (client is None):
             raise ValueError("gemini adapter requires exactly one of transport/client")
@@ -161,6 +226,16 @@ class GeminiGatewayAdapter(TypedGatewayAdapter):
         object.__setattr__(self, "_request_price_usd", request_price_usd)
         object.__setattr__(self, "_reviewed_token_counter", reviewed_token_counter)
         object.__setattr__(self, "last_quota_metadata", {})
+        object.__setattr__(self, "zero_price_verified", bool(zero_price_verified))
+        object.__setattr__(self, "paid_capability", bool(paid_capability))
+        object.__setattr__(
+            self,
+            "priced_declared",
+            any(
+                price is not None and price > 0
+                for price in (input_price_per_million, output_price_per_million, request_price_usd)
+            ),
+        )
         super().__init__(
             name="gemini",
             route=route,
@@ -198,6 +273,86 @@ class GeminiGatewayAdapter(TypedGatewayAdapter):
         return cls(route, client=client, api_key=str(api_key), **kwargs)
 
     # -- transport plumbing -------------------------------------------------
+    def _model_path_id(self) -> str:
+        model = self.route.model
+        return model[len("models/") :] if model.startswith("models/") else model
+
+    def _get(
+        self, url: str, headers: Mapping[str, str], timeout: float
+    ) -> tuple[int, object, Sequence[tuple[object, object]]]:
+        if self._client is not None:
+            get = getattr(self._client, "get", None)
+            if not callable(get):
+                return 0, {}, ()
+            try:
+                response = get(url, headers=headers, max_retries=0, timeout_seconds=timeout)
+            except Exception as exc:  # HttpTransportError carries status/headers
+                status = getattr(exc, "status_code", None)
+                status = status if isinstance(status, int) and not isinstance(status, bool) else 0
+                raw_headers = getattr(exc, "response_headers", ()) or ()
+                pairs = tuple(raw_headers.items()) if isinstance(raw_headers, Mapping) else tuple(raw_headers)
+                return status, {}, pairs
+            body = response.body
+            decoded: object = json.loads(body) if isinstance(body, (bytes, bytearray)) else body
+            raw = response.headers or ()
+            pairs = tuple(raw.items()) if isinstance(raw, Mapping) else tuple(raw)
+            return int(response.status_code), decoded, pairs
+        assert self._transport is not None
+        # Fake transports see an empty payload for GETs (no method channel).
+        status, body, raw_headers = self._transport(url, {}, headers, timeout)
+        pairs2: Sequence[tuple[object, object]] = (
+            tuple(raw_headers.items()) if isinstance(raw_headers, Mapping) else tuple(raw_headers or ())
+        )
+        decoded2: object = body
+        if isinstance(body, (bytes, bytearray)):
+            try:
+                decoded2 = json.loads(bytes(body))
+            except (json.JSONDecodeError, UnicodeDecodeError):
+                decoded2 = {}
+        return int(status), decoded2, pairs2
+
+    def verify_zero_price(self, *, timeout_seconds: float = 10.0) -> bool:
+        """Verify this pinned model is zero-priced via ``GET models/{id}``.
+
+        Fail-closed: verified only when the catalogue payload for exactly
+        this model contains at least one pricing field and *every* pricing
+        leaf parses to exactly zero.  Missing/unparseable/nonzero pricing
+        leaves ``zero_price_verified`` False (the adapter is then blocked
+        from TierRouter L1-L4; it is paid-capable only if explicitly
+        configured ``paid_capability=True``).
+        """
+
+        model_id = self._model_path_id()
+        url = f"{self._base_url}/models/{quote(model_id, safe='')}"
+        headers = {"x-goog-api-key": self._api_key, "Accept": "application/json"}
+        failed = False
+        status = 0
+        decoded: object = {}
+        try:
+            status, decoded, _resp_headers = self._get(url, headers, float(timeout_seconds))
+        except Exception:
+            failed = True
+        verified = False
+        priced = False
+        if not failed and status == 200 and isinstance(decoded, Mapping):
+            name = decoded.get("name")
+            if isinstance(name, str) and name.strip():
+                bare = name[len("models/") :] if name.startswith("models/") else name
+                if bare != model_id:
+                    failed = True
+            if not failed:
+                values, unparseable = _collect_pricing_values(decoded)
+                priced = any(value > 0 for value in values)
+                verified = bool(values) and not unparseable and all(value == 0 for value in values)
+        object.__setattr__(self, "zero_price_verified", verified)
+        if priced:
+            object.__setattr__(self, "priced_declared", True)
+        if verified:
+            # A verified-free pinned model must not simultaneously claim
+            # paid capability through this adapter.
+            object.__setattr__(self, "paid_capability", False)
+        return verified
+
 
     def _post(
         self, url: str, payload: Mapping[str, object], headers: Mapping[str, str], timeout: float
@@ -300,25 +455,32 @@ class GeminiGatewayAdapter(TypedGatewayAdapter):
                     "max_input_tokens": budget.max_input_tokens,
                 },
             )
-        model = request.route.model
-        model_id = model[len("models/") :] if model.startswith("models/") else model
-        url = f"{self._base_url}/models/{model_id}:generateContent"
+        model_id = self._model_path_id()
+        url = f"{self._base_url}/models/{quote(model_id, safe='')}:generateContent"
         headers = {
             "x-goog-api-key": self._api_key,
             "Content-Type": "application/json",
             "Accept": "application/json",
         }
+        transport_failed = False
+        status = 0
+        decoded: object = {}
+        response_headers: Sequence[tuple[object, object]] = ()
         try:
             status, decoded, response_headers = self._post(
                 url, payload, headers, float(budget.timeout_seconds)
             )
         except GeminiTransportError:
             raise
-        except Exception as exc:
+        except Exception:
+            transport_failed = True
+        if transport_failed:
+            # Raised outside the except block: no chained cause/context
+            # that could leak the API key or prompt from transport errors.
             raise GeminiTransportError(
                 "gemini request failed",
                 failure_metadata={"error_type": "transport_failed"},
-            ) from exc
+            )
         quota = ratelimit_metadata_from_headers(response_headers)
         retry_after = _retry_after_from_headers(response_headers)
         if retry_after is not None:
@@ -385,25 +547,32 @@ class GeminiGatewayAdapter(TypedGatewayAdapter):
             )
         typed_payload: Mapping[str, object] | None = None
         if request.invocation_mode is GatewayInvocationMode.STRUCTURED_OUTPUT:
+            malformed = False
+            parsed: object = None
             try:
                 parsed = json.loads(text)
-            except json.JSONDecodeError as exc:
+            except json.JSONDecodeError:
+                malformed = True
+            if malformed:
                 raise GeminiTransportError(
                     "gemini returned malformed typed JSON",
                     failure_metadata={"error_type": "malformed_typed_json", **observation},
-                ) from exc
+                )
             if not isinstance(parsed, Mapping):
                 raise GeminiTransportError(
                     "gemini typed output must be an object",
                     failure_metadata={"error_type": "typed_output_not_object", **observation},
                 )
+            invalid_typed = False
             try:
                 typed_payload = validate_gateway_output(request.output_kind, parsed)
-            except (TypeError, ValueError) as exc:
+            except (TypeError, ValueError):
+                invalid_typed = True
+            if invalid_typed:
                 raise GeminiTransportError(
                     "gemini typed output violates the selected schema",
                     failure_metadata={"error_type": "invalid_typed_output", **observation},
-                ) from exc
+                )
         usage = decoded.get("usageMetadata")
         usage = usage if isinstance(usage, Mapping) else {}
         input_tokens = _usage_int(usage.get("promptTokenCount"))
