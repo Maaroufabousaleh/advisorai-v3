@@ -8,9 +8,10 @@ existing AdvisorAI owners:
   imported lazily by path, exactly as the paper-code demonstrator does);
 * the demonstrator's AST candidate validator and bubblewrap Hermes
   launcher (the #294 loopback-proxy pattern), reused via the demonstrator
-  module — candidate code never executes on the host except in the
-  explicitly guarded in-process test path (same AST validation, restricted
-  builtins, signal timeout);
+  module — candidate code never executes in the campaign process: live
+  candidates require the bwrap no-net runner (fail-closed typed), and the
+  explicit test/fake path runs in a spawn subprocess with rlimits, a
+  BaseException timeout, and a hard parent kill;
 * the Research Brain registry (``ResearchRegistry``) as the trial log of
   record, plus a campaign JSONL mirror.
 
@@ -29,11 +30,13 @@ from __future__ import annotations
 import hashlib
 import json
 import math
+import multiprocessing
 import os
+import queue as queue_module
+import resource
 import signal
-import threading
 import time
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Protocol
@@ -48,8 +51,16 @@ class GeneratorExhausted(RuntimeError):
     """The hypothesis generator has no more proposals for this campaign."""
 
 
-class CandidateTimeout(RuntimeError):
-    """A candidate exceeded its per-trial execution timeout."""
+class CandidateTimeout(BaseException):
+    """Candidate exceeded its per-trial timeout.
+
+    Inherits ``BaseException`` (not ``Exception``) so candidate code wrapping
+    its loop in ``except Exception`` cannot swallow a timeout.
+    """
+
+
+class SandboxUnavailable(RuntimeError):
+    """Required sandbox (bwrap no-net) unavailable: fail closed, typed."""
 
 
 # ---------------------------------------------------------------------------
@@ -94,6 +105,16 @@ class CampaignSpec:
             raise ValueError("window_end must not extend into consumed 2023+ data")
         if not self.seeds:
             raise ValueError("seeds must be non-empty")
+        if self.trial_timeout_seconds <= 0:
+            raise ValueError("trial_timeout_seconds must be > 0")
+        if self.top_k < 1:
+            raise ValueError("top_k must be >= 1")
+        if self.ic_min < 0 or self.min_delta < 0 or self.ic_tightening_per_trial < 0:
+            raise ValueError("ic thresholds must be >= 0")
+        if self.min_fold_wins < 0:
+            raise ValueError("min_fold_wins must be >= 0")
+        if not self.campaign_id.strip():
+            raise ValueError("campaign_id must be non-empty")
 
     def adjusted_ic_min(self, trials_attempted: int) -> float:
         """Trial-adjusted IC floor after ``trials_attempted`` prior trials."""
@@ -363,6 +384,8 @@ class HypothesisGenerator(Protocol):
 
 class FakeHypothesisGenerator:
     """Scripted generator for offline tests — never calls a model."""
+    expected_calls_per_proposal = 1
+    requires_bwrap_sandbox = False
 
     def __init__(self, proposals: list[CandidateProposal]) -> None:
         self._proposals = list(proposals)
@@ -421,6 +444,9 @@ def run_hermes_candidate_via_proxy(
 
 class HermesHypothesisGenerator:
     """Env-gated Hermes-backed generator behind the same port."""
+    expected_calls_per_proposal = 15  # demonstrator hard call cap per run
+    requires_bwrap_sandbox = True  # live candidates never run in-process/subprocess
+
 
     def __init__(self, *, work: Path, secrets_path: Path, hermes_venv: Path,
                  litellm_venv: Path, hermes_clone: Path) -> None:
@@ -460,83 +486,41 @@ def validate_candidate_code(code: str) -> str:
     return _load_demonstrator().validate_candidate_source(code)
 
 
-class _Timeout:
-    """SIGALRM deadline on the main thread; falls back to a no-op elsewhere."""
-
-    def __enter__(self) -> _Timeout:
-        self._armed = threading.current_thread() is threading.main_thread()
-        self._prev = None
-        if self._armed:
-
-            def handler(signum, frame):  # noqa: ARG001
-                raise CandidateTimeout("candidate_timeout")
-
-            self._prev = signal.signal(signal.SIGALRM, handler)
-            signal.setitimer(signal.ITIMER_REAL, self._seconds)
-        return self
-
-    def __init__(self, seconds: float) -> None:
-        self._seconds = seconds
-
-    def __exit__(self, *exc: object) -> None:
-        if self._armed:
-            signal.setitimer(signal.ITIMER_REAL, 0)
-            signal.signal(signal.SIGALRM, self._prev)  # type: ignore[arg-type]
-
-
-def evaluate_candidate_code(
+def _candidate_child_main(
     code: str,
-    bars: BarsData,
-    spec: CampaignSpec,
-    *,
-    hermes_venv: Path | None = None,
-    hermes_clone: Path | None = None,
-    work: Path | None = None,
-) -> dict[str, dict[str, float | None]]:
-    """Execute a candidate over dev-truncated bars; return the signal matrix.
+    closes: dict[str, dict[str, float]],
+    calendar: list[str],
+    signals: list[str],
+    timeout_seconds: float,
+    result_queue: Any,
+) -> None:
+    """Spawn-child entry: rlimits, BaseException timeout, report via queue.
 
-    trusted-path/test mode (default): demonstrator AST validation, then
-    in-process execution with restricted builtins and a hard signal
-    timeout — candidate code only ever sees dev-truncated closes/calendar
-    (the bars dict given to the sandbox runner). When ``hermes_venv``,
-    ``hermes_clone`` and ``work`` are all supplied, the demonstrator's
-    bwrap no-network runner is used instead (foundry posture).
+    Runs in a fresh ``spawn`` process; the parent hard-kills it on timeout
+    regardless of what it reports. ``CandidateTimeout`` (a ``BaseException``)
+    cannot be swallowed by candidate ``except Exception`` handlers.
     """
-    dev = bars.truncated(spec.window_end)
-    calendar = list(dev.calendar)
-    sb = _load_baselines()
-    signals = sb.signal_dates_iso(calendar, list(spec.dev_years))
-    validate_candidate_code(code)
+    try:
+        cpu_limit = max(1, int(timeout_seconds) + 1)
+        resource.setrlimit(resource.RLIMIT_CPU, (cpu_limit, cpu_limit))
+        resource.setrlimit(resource.RLIMIT_AS, (1 << 29, 1 << 29))  # 512 MiB
+    except (ValueError, OSError):
+        pass
 
-    if hermes_venv is not None and hermes_clone is not None and work is not None:
-        demo = _load_demonstrator()
-        record = demo.run_sandbox_evaluation(
-            candidate_source=code,
-            calendar=calendar,
-            closes={s: dict(series) for s, series in dev.closes.items()},
-            signals=signals,
-            hermes_venv=hermes_venv,
-            hermes_clone=hermes_clone,
-            work=work,
-        )
-        if record.get("status") != "completed":
-            if "timeout" in str(record.get("failure")):
-                raise CandidateTimeout(str(record.get("failure")))
-            raise RuntimeError(f"sandbox_eval_failed:{record.get('failure')}")
-        return {
-            sym: {sig: row.get(sig) for sig in signals}
-            for sym, row in (record.get("scores") or {}).items()
-        }
+    def _handler(signum, frame):  # noqa: ARG001
+        raise CandidateTimeout("candidate_timeout")
 
-    namespace: dict[str, Any] = {"__builtins__": dict(_SAFE_BUILTINS)}
-    with _Timeout(spec.trial_timeout_seconds):
-        exec(compile(code, "<candidate>", "exec"), namespace)  # noqa: S102 - AST-validated, restricted builtins
+    try:
+        signal.signal(signal.SIGALRM, _handler)
+        signal.setitimer(signal.ITIMER_REAL, timeout_seconds)
+        namespace: dict[str, Any] = {"__builtins__": dict(_SAFE_BUILTINS)}
+        exec(compile(code, "<candidate>", "exec"), namespace)  # noqa: S102 - AST-validated upstream
         score = namespace.get("score")
         if not callable(score):
             raise ValueError("candidate_score_missing")
-        out: dict[str, dict[str, float | None]] = {}
         cal_idx = {d: i for i, d in enumerate(calendar)}
-        for sym, series in dev.closes.items():
+        out: dict[str, dict[str, float | None]] = {}
+        for sym, series in closes.items():
             row: dict[str, float | None] = {}
             for sig in signals:
                 try:
@@ -553,7 +537,117 @@ def evaluate_candidate_code(
                 else:
                     row[sig] = None
             out[sym] = row
-    return out
+        result_queue.put(("ok", out))
+    except CandidateTimeout:
+        result_queue.put(("timeout", "candidate_timeout"))
+    except BaseException as exc:  # child-side crash (incl. SystemExit) reported, not raised
+        result_queue.put(("crash", f"{type(exc).__name__}: {exc}"))
+
+
+def _evaluate_via_subprocess(
+    code: str,
+    closes: dict[str, dict[str, float]],
+    calendar: list[str],
+    signals: list[str],
+    timeout_seconds: float,
+) -> dict[str, dict[str, float | None]]:
+    ctx = multiprocessing.get_context("spawn")
+    result_queue = ctx.Queue()
+    proc = ctx.Process(
+        target=_candidate_child_main,
+        args=(code, closes, calendar, signals, timeout_seconds, result_queue),
+        daemon=True,
+    )
+    proc.start()
+    status, payload = "timeout", "candidate_timeout"
+    try:
+        try:
+            status, payload = result_queue.get(timeout=timeout_seconds + 5.0)
+        except queue_module.Empty:
+            status, payload = "timeout", "candidate_timeout_killed"
+    finally:
+        if proc.is_alive():
+            proc.terminate()
+            proc.join(timeout=2.0)
+        if proc.is_alive():
+            proc.kill()
+        proc.join(timeout=5.0)
+        result_queue.close()
+    if status == "timeout":
+        raise CandidateTimeout(str(payload))
+    if status != "ok":
+        raise RuntimeError(f"candidate_child_crash:{payload}")
+    return payload  # type: ignore[return-value]
+
+
+def evaluate_candidate_code(
+    code: str,
+    bars: BarsData,
+    spec: CampaignSpec,
+    *,
+    sandbox_mode: str = "subprocess",
+    hermes_venv: Path | None = None,
+    hermes_clone: Path | None = None,
+    work: Path | None = None,
+) -> dict[str, dict[str, float | None]]:
+    """Execute a candidate over dev-truncated bars; return the signal matrix.
+
+    Modes (fail closed, no silent fallback):
+    * ``"bwrap"`` — required for live/Hermes candidates: the demonstrator's
+      bubblewrap no-network runner. ``hermes_venv``/``hermes_clone``/``work``
+      must all be supplied and bwrap present, else ``SandboxUnavailable``.
+    * ``"subprocess"`` — explicit test/fake-generator path: spawn child with
+      rlimits (CPU/AS) and a hard parent kill on timeout; the in-child
+      timeout is a ``BaseException`` candidate ``except Exception`` cannot
+      swallow. In-process execution has been removed entirely.
+    """
+    if sandbox_mode not in ("bwrap", "subprocess"):
+        raise ValueError(
+            f"sandbox_mode_unsupported:{sandbox_mode} (in-process eval removed)"
+        )
+    dev = bars.truncated(spec.window_end)
+    calendar = list(dev.calendar)
+    sb = _load_baselines()
+    signals = sb.signal_dates_iso(calendar, list(spec.dev_years))
+    validate_candidate_code(code)
+
+    if sandbox_mode == "bwrap":
+        if hermes_venv is None or hermes_clone is None or work is None:
+            raise SandboxUnavailable(
+                "sandbox_unavailable:bwrap runner requires hermes_venv, "
+                "hermes_clone and work; refusing subprocess fallback for live candidates"
+            )
+        demo = _load_demonstrator()
+        try:
+            record = demo.run_sandbox_evaluation(
+                candidate_source=code,
+                calendar=calendar,
+                closes={s: dict(series) for s, series in dev.closes.items()},
+                signals=signals,
+                hermes_venv=hermes_venv,
+                hermes_clone=hermes_clone,
+                work=work,
+            )
+        except RuntimeError as exc:
+            if "sandbox_unavailable" in str(exc) or "bwrap" in str(exc):
+                raise SandboxUnavailable(str(exc)) from exc
+            raise
+        if record.get("status") != "completed":
+            if "timeout" in str(record.get("failure")):
+                raise CandidateTimeout(str(record.get("failure")))
+            raise RuntimeError(f"sandbox_eval_failed:{record.get('failure')}")
+        return {
+            sym: {sig: row.get(sig) for sig in signals}
+            for sym, row in (record.get("scores") or {}).items()
+        }
+
+    return _evaluate_via_subprocess(
+        code,
+        {s: dict(series) for s, series in dev.closes.items()},
+        calendar,
+        signals,
+        spec.trial_timeout_seconds,
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -586,18 +680,25 @@ def decide_verdict(
     spec: CampaignSpec,
     trials_attempted: int,
 ) -> tuple[str, tuple[str, ...], float]:
-    """Keep iff trial-adjusted IC, min-delta vs incumbent, fold wins all pass."""
+    """Keep iff ALL pass: trial-adjusted IC, min-delta vs incumbent
+    (fail-closed when incumbent IC is missing), pooled net > EW pooled
+    net (from the frozen harness), and fold wins >= preregistered min."""
     adjusted = spec.adjusted_ic_min(trials_attempted)
     reasons: list[str] = []
     mean_ic = metrics.get("mean_ic")
     if mean_ic is None or float(mean_ic) < adjusted:
         reasons.append(f"ic_below_adjusted_min:{mean_ic}<{adjusted:.4f}")
-    if incumbent_mean_ic is not None and mean_ic is not None:
-        if float(mean_ic) < incumbent_mean_ic + spec.min_delta:
-            reasons.append(
-                f"ic_below_incumbent_plus_min_delta:{mean_ic}<"
-                f"{incumbent_mean_ic + spec.min_delta:.4f}"
-            )
+    if incumbent_mean_ic is None or mean_ic is None:
+        reasons.append("incumbent_ic_missing:fail_closed_no_replacement")
+    elif float(mean_ic) < incumbent_mean_ic + spec.min_delta:
+        reasons.append(
+            f"ic_below_incumbent_plus_min_delta:{mean_ic}<"
+            f"{incumbent_mean_ic + spec.min_delta:.4f}"
+        )
+    pooled_net = metrics.get("pooled_net_pct")
+    ew_net = metrics.get("ew_net_pct")
+    if pooled_net is None or ew_net is None or not float(pooled_net) > float(ew_net):
+        reasons.append(f"pooled_net_not_above_ew:{pooled_net}!>{ew_net}")
     if int(metrics.get("fold_wins_vs_ew") or 0) < spec.min_fold_wins:
         reasons.append(
             f"fold_wins_below_min:{metrics.get('fold_wins_vs_ew')}<{spec.min_fold_wins}"
@@ -773,11 +874,20 @@ def run_campaign(
     log_path: Path | None = None,
     enable_promotion: bool = False,
     created_at: datetime | None = None,
+    sandbox_mode: str = "subprocess",
     hermes_venv: Path | None = None,
     hermes_clone: Path | None = None,
     sandbox_work: Path | None = None,
 ) -> CampaignResult:
-    """Run a bounded campaign. No promotion action exists in this function."""
+    """Run a bounded campaign. No promotion action exists in this function.
+
+    Sandbox posture is fail-closed: a live generator (``requires_bwrap_sandbox``,
+    e.g. Hermes) forces ``sandbox_mode="bwrap"`` and any
+    ``SandboxUnavailable`` stops the campaign after logging the trial.
+    The ``"subprocess"`` mode is the explicit test/fake-generator path.
+    Generator and registry failures become logged failed trials; the
+    campaign stops only on budget / generator exhaustion / sandbox failure.
+    """
     if enable_promotion:
         raise ValueError("promotion_forbidden:autoresearch loop has no promotion authority")
     started = time.monotonic()
@@ -787,20 +897,49 @@ def run_campaign(
         if incumbent_metrics is not None
         else evaluate_incumbent(bars, spec)
     )
-    promotions_before = registry.count("promotion") if registry is not None else 0
+    try:
+        promotions_before = registry.count("promotion") if registry is not None else 0
+    except Exception:  # broken registry must not lose the campaign; trials note it
+        promotions_before = None
+    effective_mode = (
+        "bwrap" if getattr(generator, "requires_bwrap_sandbox", False) else sandbox_mode
+    )
+    expected_calls = max(1, int(getattr(generator, "expected_calls_per_proposal", 1) or 1))
     records: list[TrialRecord] = []
     total_calls = 0
     stop_reason = "trial_budget"
     log_fh = log_path.open("a", encoding="utf-8") if log_path is not None else None
+
+    def _emit(record: TrialRecord, code: str, metrics: dict[str, Any] | None) -> None:
+        if registry is not None:
+            try:
+                _store_trial(registry, spec, record, code, metrics, created)
+            except Exception as exc:  # logged failed trial, never lost
+                record = replace(
+                    record,
+                    reasons=record.reasons
+                    + (f"registry_store_failed:{type(exc).__name__}:{exc}",),
+                )
+        records.append(record)
+        if log_fh is not None:
+            log_fh.write(json.dumps(record.to_dict(), sort_keys=True, default=str) + "\n")
+            log_fh.flush()
+
     try:
         while len(records) < spec.trial_budget:
             if time.monotonic() - started > spec.wall_budget_seconds:
                 stop_reason = "wall_budget"
                 break
-            seed = spec.seeds[len(records) % len(spec.seeds)]
+            # Call budget is checked BEFORE generation (expected calls).
+            if total_calls + expected_calls > spec.call_budget:
+                stop_reason = "call_budget"
+                break
+            trial_index = len(records)
+            trial_started = time.monotonic()
+            seed = spec.seeds[trial_index % len(spec.seeds)]
             context = GeneratorContext(
                 prompt=build_prompt(spec, incumbent, tuple(records)),
-                trial_index=len(records),
+                trial_index=trial_index,
                 seed=seed,
                 incumbent=dict(incumbent),
                 results=tuple(records),
@@ -810,23 +949,53 @@ def run_campaign(
             except GeneratorExhausted:
                 stop_reason = "generator_exhausted"
                 break
+            except KeyboardInterrupt:
+                raise
+            except BaseException as exc:  # generator-side failure: logged trial, campaign survives
+                total_calls += expected_calls
+                fail_code = "# generator failed\n"
+                record = TrialRecord(
+                    trial_id=str(
+                        _trial_uid(
+                            spec,
+                            trial_index,
+                            hashlib.sha256(fail_code.encode()).hexdigest(),
+                            "trial",
+                        )
+                    ),
+                    campaign_id=spec.campaign_id,
+                    trial_index=trial_index,
+                    hypothesis_summary="generator_failed",
+                    family="generator_error",
+                    code_sha256=hashlib.sha256(fail_code.encode()).hexdigest(),
+                    verdict="crash",
+                    metrics=None,
+                    adjusted_ic_min=spec.adjusted_ic_min(trial_index),
+                    incumbent_mean_ic=incumbent.get("mean_ic"),
+                    reasons=(f"generator_failed:{type(exc).__name__}:{exc}",),
+                    calls_used=expected_calls,
+                    wall_seconds=time.monotonic() - trial_started,
+                    promoted=False,
+                )
+                _emit(record, fail_code, None)
+                continue
             if total_calls + proposal.calls_used > spec.call_budget:
                 stop_reason = "call_budget"
                 break
             total_calls += proposal.calls_used
 
-            trial_index = len(records)
             code_sha = hashlib.sha256(proposal.code.encode()).hexdigest()
-            trial_started = time.monotonic()
             metrics: dict[str, Any] | None = None
             reasons: tuple[str, ...] = ()
             adjusted = spec.adjusted_ic_min(trial_index)
             incumbent_ic = incumbent.get("mean_ic")
+            sandbox_failed = False
             try:
                 scores = evaluate_candidate_code(
                     proposal.code,
                     bars,
                     spec,
+                    sandbox_mode=effective_mode,
                     hermes_venv=hermes_venv,
                     hermes_clone=hermes_clone,
                     work=sandbox_work,
@@ -842,6 +1011,9 @@ def run_campaign(
                     incumbent = dict(metrics)  # incumbent replacement; not promotion
             except CandidateTimeout as exc:
                 verdict, reasons = "timeout", (str(exc),)
+            except SandboxUnavailable as exc:
+                verdict, reasons = "crash", (f"SandboxUnavailable:{exc}",)
+                sandbox_failed = True
             except Exception as exc:  # crash is a first-class logged trial
                 verdict, reasons = "crash", (f"{type(exc).__name__}: {exc}",)
             record = TrialRecord(
@@ -863,12 +1035,10 @@ def run_campaign(
                 promoted=False,
             )
             assert record.promoted is False
-            records.append(record)
-            if log_fh is not None:
-                log_fh.write(json.dumps(record.to_dict(), sort_keys=True, default=str) + "\n")
-                log_fh.flush()
-            if registry is not None:
-                _store_trial(registry, spec, record, proposal.code, metrics, created)
+            _emit(record, proposal.code, metrics)
+            if sandbox_failed:
+                stop_reason = "sandbox_unavailable"
+                break
             if time.monotonic() - started > spec.wall_budget_seconds:
                 stop_reason = "wall_budget"
                 break
@@ -886,10 +1056,15 @@ def run_campaign(
         promoted=False,
     )
     assert result.promoted is False
-    if registry is not None:
-        assert registry.count("promotion") == promotions_before, (
-            "autoresearch loop must never write a PromotionDecision"
-        )
+    if registry is not None and promotions_before is not None:
+        try:
+            assert registry.count("promotion") == promotions_before, (
+                "autoresearch loop must never write a PromotionDecision"
+            )
+        except AssertionError:
+            raise
+        except Exception:
+            pass  # broken registry already annotated on the trials
     return result
 
 
@@ -909,13 +1084,15 @@ def write_bars_json(bars: BarsData, path: Path) -> None:
     )
 
 
-def load_bars_json(path: Path) -> BarsData:
+def load_bars_json(path: Path, *, window_end: str | None = None) -> BarsData:
+    """Load bars JSON, truncated to ``window_end`` when given (truncating loader)."""
     data = json.loads(Path(path).read_text(encoding="utf-8"))
-    return BarsData(
+    out = BarsData(
         calendar=tuple(data["calendar"]),
         opens={s: dict(row) for s, row in data["opens"].items()},
         closes={s: dict(row) for s, row in data["closes"].items()},
     )
+    return out.truncated(window_end) if window_end is not None else out
 
 
 def build_prefect_flow():
@@ -932,7 +1109,7 @@ def build_prefect_flow():
         result = run_campaign(
             spec,
             FakeHypothesisGenerator(list(proposals)),
-            load_bars_json(Path(bars_file)),
+            load_bars_json(Path(bars_file), window_end=spec.window_end),
             log_path=Path(log_path) if log_path else None,
         )
         return result.to_dict()
@@ -954,6 +1131,7 @@ __all__ = [
     "CampaignResult",
     "CampaignSpec",
     "CandidateProposal",
+    "SandboxUnavailable",
     "CandidateTimeout",
     "FakeHypothesisGenerator",
     "GeneratorContext",

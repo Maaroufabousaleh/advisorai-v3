@@ -17,11 +17,16 @@ from advisorai.research.autoresearch import (
     BarsData,
     CampaignSpec,
     CandidateProposal,
+    CandidateTimeout,
     FakeHypothesisGenerator,
+    SandboxUnavailable,
     build_prompt,
+    decide_verdict,
     evaluate_candidate_code,
+    load_bars_json,
     run_campaign,
     run_hermes_candidate_via_proxy,
+    write_bars_json,
 )
 from advisorai.research.registry import ResearchRegistry
 
@@ -60,8 +65,11 @@ def score(series, calendar, idx):
 
 TIMEOUT_CODE = """
 def score(series, calendar, idx):
-    while True:
-        pass
+    try:
+        while True:
+            pass
+    except Exception:
+        return 0.0
 """
 
 
@@ -203,6 +211,7 @@ def test_call_budget_stops(bars):
     assert len(result.records) == 1
     assert result.stop_reason == "call_budget"
     assert result.total_calls == 1
+    assert gen.calls_made == 1  # budget checked BEFORE generation, no 2nd generate()
 
 
 def test_min_delta_vs_incumbent(bars):
@@ -326,3 +335,145 @@ def test_prefect_wrapper_optional(bars, prefect_harness, tmp_path):
     )
     assert out["promoted"] is False
     assert len(out["trials"]) == 1
+
+
+def test_verdict_net_leg_ic_pass_net_lose_discards():
+    spec = _spec()
+    metrics = {
+        "mean_ic": 0.09,
+        "pooled_net_pct": -1.0,
+        "ew_net_pct": 2.0,
+        "fold_wins_vs_ew": 7,
+    }
+    verdict, reasons, _ = decide_verdict(metrics, 0.0, spec, 0)
+    assert verdict == "discard"
+    assert any("pooled_net_not_above_ew" in r for r in reasons)
+    metrics["pooled_net_pct"] = 3.0
+    verdict, reasons, _ = decide_verdict(metrics, 0.0, spec, 0)
+    assert verdict == "keep" and reasons == ()
+
+
+def test_verdict_min_delta_fail_closed_when_incumbent_ic_none():
+    spec = _spec()
+    metrics = {"mean_ic": 0.09, "pooled_net_pct": 3.0, "ew_net_pct": 2.0, "fold_wins_vs_ew": 7}
+    verdict, reasons, _ = decide_verdict(metrics, None, spec, 0)
+    assert verdict == "discard"
+    assert any("incumbent_ic_missing" in r for r in reasons)
+
+
+def test_timeout_is_baseexception_and_licit_try_except_still_times_out(bars):
+    assert issubclass(CandidateTimeout, BaseException)
+    assert not issubclass(CandidateTimeout, Exception)
+    with pytest.raises(CandidateTimeout):
+        evaluate_candidate_code(TIMEOUT_CODE, bars, _spec(trial_timeout_seconds=0.3))
+    result = run_campaign(
+        _spec(trial_timeout_seconds=0.3),
+        FakeHypothesisGenerator([CandidateProposal("hangs", TIMEOUT_CODE)]),
+        bars,
+        incumbent_metrics={"mean_ic": 0.0},
+    )
+    assert result.records[0].verdict == "timeout"
+
+
+def test_bwrap_mode_fail_closed_typed(bars):
+    with pytest.raises(SandboxUnavailable):
+        evaluate_candidate_code(GOOD_CODE, bars, _spec(), sandbox_mode="bwrap")
+    with pytest.raises(ValueError, match="in-process eval removed"):
+        evaluate_candidate_code(GOOD_CODE, bars, _spec(), sandbox_mode="inprocess")
+    result = run_campaign(
+        _spec(),
+        FakeHypothesisGenerator([CandidateProposal("mom", GOOD_CODE)]),
+        bars,
+        incumbent_metrics={"mean_ic": 0.0},
+        sandbox_mode="bwrap",
+    )
+    assert result.stop_reason == "sandbox_unavailable"
+    assert result.records[0].verdict == "crash"
+    assert "SandboxUnavailable" in " ".join(result.records[0].reasons)
+
+
+def test_live_generator_forces_bwrap_no_subprocess_fallback(bars):
+    class LiveGen:
+        expected_calls_per_proposal = 1
+        requires_bwrap_sandbox = True
+
+        def generate(self, context):
+            return CandidateProposal("live", GOOD_CODE)
+
+    result = run_campaign(
+        _spec(), LiveGen(), bars, incumbent_metrics={"mean_ic": 0.0}
+    )
+    assert result.stop_reason == "sandbox_unavailable"
+    assert result.records[0].verdict == "crash"
+
+
+def test_generator_exception_logged_and_campaign_survives(bars, tmp_path):
+    class FlakyGen:
+        expected_calls_per_proposal = 1
+        requires_bwrap_sandbox = False
+
+        def __init__(self):
+            self.calls = 0
+
+        def generate(self, context):
+            self.calls += 1
+            if self.calls == 1:
+                raise RuntimeError("generator exploded")
+            if self.calls > 2:
+                from advisorai.research.autoresearch import GeneratorExhausted
+
+                raise GeneratorExhausted("done")
+            return CandidateProposal("bad", REVERSED_CODE)
+
+    log = tmp_path / "campaign.jsonl"
+    result = run_campaign(
+        _spec(), FlakyGen(), bars, incumbent_metrics={"mean_ic": 0.0}, log_path=log
+    )
+    assert [r.verdict for r in result.records] == ["crash", "discard"]
+    assert result.records[0].family == "generator_error"
+    assert "generator exploded" in " ".join(result.records[0].reasons)
+    assert len(log.read_text().splitlines()) == 2
+
+
+def test_registry_exception_logged_not_lost(bars, tmp_path):
+    class BrokenRegistry:
+        def count(self, record_type=None):
+            return 0
+
+        def store(self, record, *, record_type):
+            raise RuntimeError("db on fire")
+
+        def link(self, *args):
+            pass
+
+    log = tmp_path / "campaign.jsonl"
+    result = run_campaign(
+        _spec(),
+        FakeHypothesisGenerator([CandidateProposal("bad", REVERSED_CODE)]),
+        bars,
+        incumbent_metrics={"mean_ic": 0.0},
+        registry=BrokenRegistry(),
+        log_path=log,
+    )
+    rec = result.records[0]
+    assert rec.verdict == "discard"
+    assert any("registry_store_failed" in r for r in rec.reasons)
+    assert "registry_store_failed" in log.read_text()
+
+
+def test_spec_validation_guards():
+    with pytest.raises(ValueError, match="trial_timeout_seconds"):
+        CampaignSpec(trial_timeout_seconds=0)
+    with pytest.raises(ValueError, match="top_k"):
+        CampaignSpec(top_k=0)
+    with pytest.raises(ValueError, match="ic thresholds"):
+        CampaignSpec(min_delta=-0.1)
+
+
+def test_load_bars_json_truncating_loader(tmp_path):
+    bars23 = _make_bars(extra_2023=True)
+    path = tmp_path / "bars.json"
+    write_bars_json(bars23, path)
+    loaded = load_bars_json(path, window_end="2022-12-31")
+    assert loaded.calendar[-1] <= "2022-12-31"
+    assert all(d <= "2022-12-31" for row in loaded.closes.values() for d in row)
