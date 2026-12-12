@@ -314,3 +314,111 @@ context, naive MAE 107.83 bps; no promotion claims).
 No roster promotion follows from #308 (draft, one synthetic window) or
 from #291's small-n cells. I4 remains IN PROGRESS; the machine-readable
 roster JSON is unchanged by this addendum.
+
+## Model roster inventory (2026-12-11, dated addendum)
+
+Canonical inventory consolidating the historical tables, the 2026-12-11
+roster reconciliation above, and merged evidence through #313. Where this
+addendum conflicts with earlier placement/role notes, this addendum governs;
+the earlier text and evidence are preserved unchanged. No status below is
+flipped beyond its cited evidence. Machine-readable sources on `origin/main`:
+`configs/models/phase0_local_roster.json` (roster `2026-08-07.1`),
+`configs/models/phase0_model_roster.json`, and per-candidate pins under
+`model_runtimes/<candidate>/requirements.in`. (There is no
+`configs/model_runtimes.yaml` on main.)
+
+Status vocabulary: **active-qualified** = in the current frozen fabric with
+measured inference; **reference** = retained comparator/backend, not a
+promoted primary; **challenger** = measured, not promoted;
+**rejected-as-measured** = measured against on the pinned path named;
+**deferred** = not (yet) evaluated, not acquired, or pending a fit/license
+measurement — deferral is not a quality verdict; **placeholder** = name
+only, no implementation.
+
+### Local fabric
+
+| Model | Status | Placement | Evidence pointer | Marginal-value verdict |
+|---|---|---|---|---|
+| Chronos-2-small (`autogluon/chronos-2-small@ddec0131`) | active-qualified | CUDA fp32 | Phase-0 bake-off MASE 6.2321, 10–90% coverage 0.7764 (`configs/models/phase0_local_roster.json`); I4 real inference (roadmap, 2026-12-10); #308 (merged): 107.43 bps, 117 MiB VRAM, GPU≈CPU latency at batch 1, fp32 exact across devices | Keep — sole probabilistic-forecast role. Placement decision: CUDA fp32 when the GPU lease is held (fp32 is the exact-parity dtype); this supersedes the earlier CPU-resident placement note only |
+| TTM-R2 (`ibm-granite/granite-timeseries-ttm-r2@d6a79570`) | active-qualified | CPU fp32 (CUDA fp32 exact, no gain; fp16 prohibited) | Phase-0 MASE 5.7045, lowest measured, only candidate beating seasonal-7 (5.8996); I4 forward pass 153.16 bps vs naive 107.83 (roadmap); #308: CUDA fp16 non-finite, fp32 exact | Keep — independent temporal control; value is family diversity, not single-window alpha. fp16 guard required before any GPU fp16 use |
+| Kronos-small (`NeoQuasar/Kronos-small@901c26c1`) | active-qualified | CUDA fp32 | Phase-0 qualified (MASE 17.0319, CUDA); I4 OHLCV pass (roadmap); #308: CUDA fp32 178.65 bps, 0.20 s vs 2.0 s CPU inference, 138 MiB VRAM | Keep — sole OHLCV/K-line family. Cross-device MAE delta is sampling noise (#308 anomaly); needs multi-sample scoring, recorded as-is |
+| LightGBM 4.7.0 | active-qualified | CPU | I4 slice (#240): MAE 340.86 bps, `adds_marginal_value=false`, 2 abstentions, p50 13 ms, 524 MiB RSS (roadmap); quant-quality diagnosis: rejected *for promotion* (NR-2026-12-10-01/02), retained as incumbent baseline | Keep as structured baseline — incumbent by role, not by alpha claim. CatBoost and XGBoost are deferred, unevaluated challengers (no measurement exists in-repo); neither displaces LightGBM without the ablation protocol below |
+| FinBERT-MiniLM (`9mark9/finbert-minilm-sentiment@fdbfec0c`) | active-qualified | CPU | Phase-0 macro-F1 0.9722 at 120.15 items/s; I4: 12/12 fixture agreement, 34.6 ms/headline, 505 MiB RSS (roadmap) | Keep as fast sentiment primary — ties larger rivals on measured fixtures at a fraction of their size/latency |
+| BGE-small-en-v1.5 (`BAAI/bge-small-en-v1.5@5c38ec7`) | active-qualified | CPU default; CUDA when GPU already leased | #286 (merged) fail-closed Embedder port on main; #308: 0.418 s CPU vs 0.051–0.101 s CUDA per 100 texts (batch 32), cosine ≥0.999999 vs CPU | Keep — sole local embedding model. Embedding challengers are deferred and unevaluated. Index-version rule: any embedding-model change creates a new index version and a full re-embed; vectors from two models are never mixed in one index |
+| ReferenceDecisionAdapter (`src/advisorai/decision/__init__.py`) | reference | local, deterministic (no weights) | #313 (merged): only qualified local `DecisionModelPort` backend today; gate-fail → ABSTAIN, gate-pass → FLAT by default, 0 ms, $0 | Keep — the qualified local decision backend. This, not "Laya", is what runs locally |
+| Deterministic baselines (naive, drift, seasonal-7, linear) | reference | CPU | Phase-0 mandatory baselines, all measured (`configs/models/phase0_local_roster.json`) | Keep — every challenger is scored against these; seasonal-7 (MASE 5.8996) remains the bar TTM-R2 alone beat |
+| TSPulse (`ibm-granite/granite-timeseries-tspulse-r1@2e64fcdc`) | reference | CPU | Phase-0 qualified: six finite features over 24 cases, 11.1 ms/batch, 511 MiB RSS; price forecasting prohibited by role | Keep as feature/regime reference only. First candidate for ablation-demotion testing (below) — no role in the smallest effective roster requires it |
+| ModernFinBERT (`tabularisai/ModernFinBERT@6c6de83`) | challenger | CPU | Phase-0 macro-F1 0.7645 (20.6 items/s); I4: 12/12 tie with MiniLM but 598 MB weights, 3.7× latency, 1.7× RSS, zero measured gain (roadmap) | Challenger only, not qualified — training-data provenance review still outstanding. Re-evaluate on real labeled headlines before any primary role |
+| finsentiment-deberta-v3 (`anabdd/finsentiment-deberta-v3-base@f2312de9`) | deferred | CPU (measured) | Phase-0 macro-F1 0.9889 (best measured, 22.3 items/s, 2,387 MiB RSS); I4: 12/12 tie, largest/slowest, dropped from active roster (roadmap) | Dropped from active — not rejected as measured (its phrasebank quality was highest). Re-admit only by beating FinBERT-MiniLM on a real labeled finance-sentiment set |
+| Kronos-mini (`NeoQuasar/Kronos-mini@f4e68697`) | challenger | CUDA | Phase-0 qualified, MASE 10.7781 (better than small on that bake-off); I4 inference still outstanding (roadmap "still missing") | Challenger — no promotion; completing its I4 pass on the #240 window is the outstanding evidence |
+| Chronos-2 full (`autogluon/chronos-2@6008815`) | challenger | CUDA fp32 | #308: 110.08 bps / 466 MiB VRAM vs small 107.43 / 117 MiB | Challenger only — ~4.3× weights, no measured gain; must not replace small |
+| Kronos-base (`NeoQuasar/Kronos-base@2b55474`) | rejected-as-measured | CUDA (measured) | #308 (single synthetic SPY window): fits (450 MiB VRAM fp32) but MAE 737.59/700.17 bps vs small 178.65 (~4× worse), 1.6–2.7× slower inference; Kronos CPU-path MAE instability also recorded in #308 anomalies | Rejected as measured on this pinned path — small stays. Re-admission requires multi-window, multi-sample evidence (register: deferred/Phase-9 trigger) |
+| TTM-R3 (`ibm-granite/granite-timeseries-ttm-r3@ea17cfd`) | rejected-as-measured | CPU/CUDA fp32 (measured) | #308 via pinned granite-tsfm 0.3.12: non-finite in 2 of 4 runs, 1111.65–1195.77 bps when finite (~10–11× naive); supersedes the historical phase-0 "qualified challenger" row for this path | Rejected as measured — TTM-R2 stays. Re-admit only via a new preregistered multi-window trial after a version/feeding investigation |
+| TabPFN-TS (`PriorLabs/tabpfn-time-series@a756ae3`) | deferred | CUDA (intended) | Phase-0: gated upstream acquisition returned 401, `waiting_for_user_acceptance`; register: license/terms review required before access | Deferred — not acquired, not admitted. No quality verdict exists |
+| TimesFM 2.5 / TimesFM 3 (`google/timesfm-3.0-pytorch@297aa8f8`) | deferred | CPU (measured research-only) | Register: TimesFM 2.5 ADOPTED-IN-PLAN for the I4 comparison; TimesFM 3 DEFERRED isolated challenger, PR #205 research-only (`model_runtimes/timesfm3-research/`). Owner-waived research run (roadmap, 2026-12-11): 1.32 GB safetensors, peak RSS 2,877 MiB, load+predict 6.88 s CPU, MAE 110.61 bps on the single #240 window (between Chronos-2-small 107.43 and TTM-R2 153.16); NR-2026-12-11-09 records "rejected *for promotion*" in that scope | **Deferred-pending-fit, not rejected** — performant when it fits (competitive single-window MAE at 2.9 GiB RSS), but the fit/license measurement on qualified windows is still outstanding and TimesFM 3 weights carry a separate non-commercial license: research use only, no production/commercial use. Reopen: multi-window + forward preregistered evidence under a permitted license, with peak RAM/VRAM/load measured against the 8 GB/16 GB envelope |
+| ProsusAI/finbert | deferred (inactive/superseded) | — | Runbook above: replaced by ModernFinBERT as the BERT-family candidate; not downloaded, not scheduled | Inactive — retained only for historical evidence ids. Not a measured rejection |
+
+### Decision models and remote routes
+
+| Model / route | Status | Placement | Evidence pointer | Marginal-value verdict |
+|---|---|---|---|---|
+| Laya | placeholder | — | #313: planning-placeholder name only (architecture doc, register, ADR 0009, Phase-5 plan); **no `LayaAdapter` class, checkpoint, registry entry, or artifact exists in `src/`**. Register: PROTOTYPE/EXPERIMENT, shadow-only, no admission implied | **NOT IMPLEMENTED.** Do not cite Laya as a running model. The qualified local backend is `ReferenceDecisionAdapter` (above); remote input is advisory-only per #313 (below) |
+| Kev | placeholder | — | Register: PROTOTYPE/EXPERIMENT, "NOT PRESENT or admitted unless separately evidenced" | Not present — same typed-port qualification gate as Laya before any claim |
+| Jev | deferred | — | Register: REQUIRES-MORE-INFORMATION; no official API assumed | Deferred — no adapter plan until provider identity/terms/pricing are authoritative |
+| `RemoteDecisionAdapter` over `meta/muse-ember-1.1:free` / `nvidia/nemotron-3.5-super-vl:free` | challenger (advisory route) | remote gateway, $0-verified per call | #313 hybrid benchmark (n=4 packets, 6 dispatched calls, all $0): muse 1/3 schema-valid, super-vl 2/3; both schema-failed on the conflicting-evidence packet; gate-fail → ABSTAIN with zero dispatch by construction. Recommendation: local by default, remote only as a gated advisory second opinion, never remote-as-primary, never both-by-default | Advisory challenger — output never replaces the local proposal; disagreement is flagged for review. Remote opinion on hard packets remains unproven |
+| `meta/muse-ember-1.1:free` (gateway TEXT route) | active-qualified (bounded) | remote gateway | #291 (merged): T1/T3 PASS, T2 unproven (`blank_content`); dated-snapshot resolution verified (#290) | Active default for council/smoke/research at L1–L2; not yet qualified for reasoning-formatted roles |
+| `nvidia/nemotron-3.5-super-vl:free` | active-qualified (bounded) | remote gateway | #291: only candidate passing all three qual tasks — proven first fallback | Keep as first recorded fallback |
+| `openrouter/free` / pinned `nvidia/nemotron-3-ultra-550b-a55b:free` | challenger | remote gateway | #291: T1 PASS via dated ultra snapshot; T2/T3 fast-429 | Third fallback — identity rotates to dated snapshots, recorded per call |
+| `liquid/lfm-3-1.7b:free` | deferred | remote gateway | #291: both attempts fast-429, no quality sample | Inconclusive — do not list ahead of proven candidates |
+| `nvidia/nemotron-3.5-lightning:free` | deferred | remote gateway | #291: preflight-clean, untested (call budget exhausted); catalogue-verified free (`configs/models/model-catalogue-summary.json`) | Candidate for the next bounded qualification pass |
+
+### Smallest effective active roster
+
+The smallest roster that currently covers every distinct role without
+duplication is six active-qualified models plus the deterministic local
+decision backend:
+
+1. **Chronos-2-small** — probabilistic forecasting (CUDA fp32).
+2. **TTM-R2** — independent temporal control / cross-family check (CPU fp32).
+3. **Kronos-small** — OHLCV/K-line forecasting (CUDA fp32).
+4. **LightGBM** — structured/tabular baseline (CPU).
+5. **FinBERT-MiniLM** — financial sentiment (CPU).
+6. **BGE-small-en-v1.5** — local embeddings (CPU default, CUDA when leased).
+7. **`ReferenceDecisionAdapter`** — typed local decision (deterministic, no weights).
+
+Deterministic baselines (naive/seasonal-7) and TSPulse are reference
+comparators retained for scoring, not members of the smallest effective
+roster. Every other name above is a challenger, deferred, rejected as
+measured, or a placeholder, and must not be described as running fabric.
+
+### Ablation protocol for future removals
+
+No roster member is demoted on a single synthetic window. Before any
+removal or replacement (including CatBoost/XGBoost vs LightGBM and any
+embedding challenger):
+
+1. **Preregister** the window set (multi-window, point-in-time frozen
+   snapshot), horizons, role metric (MAE/coverage for forecasts, macro-F1
+   for sentiment, retrieval agreement for embeddings), and the demotion
+   threshold — before running.
+2. **Run with/without** the candidate on identical inputs, against both the
+   deterministic baselines and the remaining roster; stochastic models
+   (Kronos, Chronos sampling) require multi-sample scoring, not one seed.
+3. **Measure system-level incrementality**: change in typed council/decision
+   evidence and net decision utility after costs (roadmap I4 test 2), plus
+   latency, peak RAM/VRAM, load time, and failure/non-finite rate per run.
+   Integration value and alpha are reported separately — a model can stay
+   for integration/diversity value with no alpha claim, and says so.
+4. **Demote only if** the candidate shows no marginal contribution across
+   the preregistered windows *and* fills no unique role (cf. TTM-R2's
+   control role, Kronos-small's OHLCV role). Safety failures (non-finite
+   outputs, dtype faults such as TTM-R2 fp16) are quarantined immediately
+   without waiting for ablation — that is a fault stop, not a demotion.
+5. **Embeddings follow the index-version rule**: an ablation that changes
+   the embedding model must rebuild the index under a new version and
+   re-embed (`model_runtimes/` pins make the change auditable); mixed-model
+   indexes are invalid evidence.
+6. **Preserve the record**: demoted models keep their evidence pointers in
+   this inventory with the new status and date; re-admission uses the same
+   protocol symmetrically. Roster JSON (`configs/models/phase0_local_roster.json`)
+   changes only via a measured, dated addendum — never silently.
