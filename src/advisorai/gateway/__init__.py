@@ -73,6 +73,17 @@ from .policy import (
     redact_request,
     redact_text,
 )
+from .prompt_cache import (
+    COMPILER_VERSION,
+    CompiledPrompt,
+    ExactResponseCache,
+    PromptBlock,
+    PromptCompiler,
+    exact_cache_key,
+    extract_cached_tokens,
+    provider_cache_telemetry,
+    raw_prompt_sha,
+)
 from .tier_router import (
     GEMINI_FLASH_QUOTA,
     GEMMA31_QUOTA,
@@ -132,6 +143,15 @@ __all__ = [
     "FreeFirstGatewayAdapter",
     "FreeRouteError",
     "ModelCatalogueCache",
+    "CompiledPrompt",
+    "COMPILER_VERSION",
+    "raw_prompt_sha",
+    "ExactResponseCache",
+    "PromptBlock",
+    "PromptCompiler",
+    "exact_cache_key",
+    "extract_cached_tokens",
+    "provider_cache_telemetry",
     "PerModelCircuitBreaker",
     "TokenBucketRateLimiter",
     "DEFAULT_FREE_BACKOFF_STEPS_SECONDS",

@@ -254,6 +254,8 @@ All three tie on this fixture — it is deliberately easy synthetic text, so **n
 
 **TimesFM 3 challenger measured 2026-12-11 (owner-waived research run; supersedes the BLOCKED spike note / NR-2026-12-11-08):** the 600 MB slice budget and non-commercial license blockers were waived by the owner for research scope only (no promotion claim; TimesFM Non-Commercial License v1.0 recorded in evidence). Checkpoint `google/timesfm-3.0-pytorch@297aa8f81ab7e152fa70c00de64e2da596d50572` downloaded ONCE into the shared HF cache: `model.safetensors` 1,322,898,824 B, sha256 `a7592b0a…9da`. Package `timesfm==3.0.2` (125,052 B wheel; ~460 KB installed) installed into the shared venv alongside torch 2.10.0+cpu / numpy 2.5.1 / huggingface-hub 1.26.1 (all pre-existing deps already satisfied; 1 package added, nothing upgraded). `scripts/run_timesfm_forward.py` (via `run_timesfm3_evidence()` in `modelfabric.py`, status `MEASURED_RESEARCH_ONLY`) ran one past-only forward pass on the identical PR #240 window (cutoff 2847, 512-bar context, 21 steps, quantile-median): **MAE 110.61 bps vs naive 107.83 bps** — worse than naive by 2.78 bps on this single synthetic window, between Chronos-2-small (107.43) and TTM-R2 (153.16), well ahead of Kronos-small (178.38). Load+predict 6.88 s CPU, peak RSS 2,877 MiB, evidence hash `7b87c372…8da7`, manifest SHA-256 `b89a6cba…366a` (`artifacts/native-delivery/I4/timesfm-forward/manifest.json`, gitignored). Horizon return +80.51 bps forecast vs −47.66 bps realized. Single-window synthetic evidence only: **REJECTED FOR PROMOTION** in this scope (NR-2026-12-11-09) — not a quality qualification in either direction beyond this window; weights remain research/non-commercial, no production/commercial/execution use. Reopen: multi-window + forward (post-2025) preregistered evidence under a permitted license.
 
+**GPU-first replacement evidence measured 2026-12-11 (single #240 window; no promotion):** `scripts/run_gpu_bench.py` ran 18 cases (Kronos-small/base, Chronos-2-small/full, TTM-R2/R3, BGE-small; CPU fp32 vs CUDA fp32/fp16) in an isolated CUDA venv (`/tmp/gpu-bench-venv`, torch 2.10.0+cu128, 7.6 GiB) on the RTX 4060, with actual measured peak VRAM (`torch.cuda.max_memory_allocated`) and RAM-delta (`ru_maxrss`) per subprocess. Headlines: **Kronos-base fits easily (450 MiB VRAM fp32) but must not replace small** — MAE 737.59/700.17 bps vs small's 178.65 on this window, 1.6–2.7× slower inference across runs; **Chronos-2 full is challenger-only** (110.08 bps, 466 MiB VRAM vs small 107.43/117 MiB); **TTM-R3 rejected as measured** (non-finite in 2 of 4 runs, 1111.65–1195.77 bps when finite via granite-tsfm 0.3.12) and **TTM-R2 CUDA fp16 is non-finite** (fp32 exact); **BGE-small CUDA is a real win when GPU-resident** (0.051–0.101 vs 0.418 s per 100 texts batch-32 across runs, cosine ≥0.999999 vs CPU). GPU does not help batch-1 Chronos/TTM (DataLoader/launch-bound); Kronos CUDA inference is 0.20 s vs 2.0 s CPU this run. Full table, anomalies (Kronos cross-device sampling noise) and per-task keep/replace/challenger recommendations: [`gpu-bench-2026-12-11.md`](../evidence/gpu-bench-2026-12-11.md) + JSON. Acceptance: `tests/native_delivery/test_gpu_bench.py` (3 passed + 1 skipped CPU-only; 4 passed under CUDA venv). Roster JSON unchanged; I4 remains IN PROGRESS (GPU lease/lazy cycle still missing).
+
 **Quant-quality diagnosis 2026-12-10 (research only, no promotion):** preregistered paired comparison (naive-zero, momentum-drift, EWMA63, ridge, LightGBM) on the synthetic fixture + private SPY/TLT snapshot, 120 month-end cutoffs each, horizons 1/5/21. No candidate passes the preregistered both-symbols holdout gate (C1–C3); all are REJECTED FOR PROMOTION in the [negative-results log](negative-results-log.md) (NR-2026-12-10-01/02). LightGBM's only holdout win is single-symbol (private SPY net 5864.79 > buy-and-hold 5327.27 bps; TLT −3221.08 ≪ −1571.58). Foundation-model n=1-window results from PR #240 remain inconclusive/worse-than-naive as recorded there. I4 status unchanged.
 
 ## I5 — Qualified financial data, equities and event intelligence
@@ -572,6 +574,42 @@ Start at **I1 now**: establish the pinned NautilusTrader runtime, replace the in
 
 **No phase is completed merely by writing this roadmap.**
 
+## OpenCode ecosystem probe (2026-12-11) — docs only, no admission
+
+- **Now works:** nothing new operationally. Dated official-docs probe plus
+  one unauthenticated public catalogue GET (119 models, zero-price fields
+  verified for the free set and `jev-1.13-free`): US$0 spent, no inference
+  call, no authenticated request (no `OPENCODE_API_KEY` present by name in
+  env or registry; `CredentialResolver` would fail closed on the unknown
+  name today).
+  Evidence: [`opencode-ecosystem-probe-2026-12-11.md`](opencode-ecosystem-probe-2026-12-11.md).
+- **Acceptance:** entitlement distinctions recorded from official docs —
+  Console free chat is native-client-only (HTTP 403 for other clients even
+  with a key), Go chat expects genuine coding-agent traffic under the
+  client's own identity/session, and SystemOne decision / Go
+  decision+embedding traffic is the any-client surface. No
+  client-identity or session-header spoofing is proposed anywhere in the
+  design; gateway aliases name the entitlement, post-response
+  `billing_source` is verified fail-closed, and Go subscription presence
+  is recorded as unverifiable without an account. Probe PASS as a docs
+  slice; provider integration remains **not present / not admitted**.
+- **Still missing:** owner-created Console key and a deliberate one-scope
+  registry addition, an owner Go-subscription decision, region
+  eligibility for `muse-ember-1.1-free`, and the separately authorised
+  qualification slice (keyed model lists, then one bounded SystemOne
+  decision call). Owner: project owner (§8 of the probe).
+- **Next deliverable:** only on that authorisation — keyed catalogue
+  preflight through the canonical gateway's existing zero-price check,
+  then one capped `jev` decision call with recorded
+  `billing_source`/cost. No chat inference in that slice either.
+- **Links:** probe doc above; official docs
+  https://opencode.ai/docs/console/models/ ,
+  https://opencode.ai/docs/console/go/ ,
+  https://opencode.ai/docs/console/api/inference/ ,
+  https://opencode.ai/docs/console/api/models/ ,
+  https://opencode.ai/docs/models/ ; canonical adapter
+  `src/advisorai/gateway/free_route.py`.
+
 **Evidence note (2026-12-11, docs only — no status change):** direct
 Gemini/Gemma verification found both `GOOGLE_API_KEY` and
 `GEMINI_API_KEY` absent from the only scope that can carry them
@@ -580,3 +618,32 @@ verified; owner-reported allowances remain UNVERIFIED claims.
 Free-tier Google terms make any future direct free route
 `CONTRIBUTOR_PUBLIC` / `PUBLIC`-only. Full packet:
 `docs/plans/gemini-gemma-verification-2026-12-11.md`.
+
+**Hybrid-architecture evidence note (2026-12-11, docs only — no status change):**
+I2 remains **PASS (INTEGRATION)** exactly as recorded above (attempt-4
+council #293: 4/4 live specialists via the free-first gateway, typed LONG,
+US$0 billed); attempts 1–3 failures are preserved in the I2 evidence note
+and are not retro-edited. The reconciliation in
+`AGENTS.md` / `docs/runbooks/model-gateway-policy.md` (2026-12-11 addenda)
+adds no I2 claim: L0–L6 `TierLevel` capability classes, routing modes
+(fixed/session/role/adaptive), prompt levels P0–P4 (P0 default for
+external agents), the logical-alias principle, and the
+lifecycle-manager principle are **adopted-design / planned** at the
+vocabulary level, with tier routing now **implemented on `main`**
+(#306 merged; fake-transport tests only, no live network qualification,
+quota numbers owner-reported CONFIG), while prompt compile/cache (#307)
+and the GPU-first benchmark (#308) remain draft PRs — branch-only,
+single-synthetic-window or opt-in evidence, no live qualification, and
+no promotion. (Chain-position shorthand such as muse's former "L1 base
+model" wording means primary/base route; muse is a TierLevel L2
+delegate.) Verified-on-main inputs to that design:
+free-first routing + dated-alias handling (#287/#290, merged), tier
+routing (#306, merged; fake-transport only), free-model
+qualification matrix (#291, merged; muse primary/base route, super-vl
+proven fallback), local BGE embeddings (#286, merged), Gemini/Gemma
+key-absence verification (#305, merged; owner-reported quotas
+UNVERIFIED), Hermes loopback relay
+(#303, merged; isolation only, not a model endpoint). OpenCode and the
+canonical local endpoint are evaluating/planned respectively
+(owner-reported). Cross-references: #285–#308. No phase status flips
+beyond this evidence.

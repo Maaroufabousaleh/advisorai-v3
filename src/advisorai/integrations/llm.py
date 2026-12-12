@@ -13,6 +13,7 @@ from math import ceil, isfinite
 from typing import Any
 
 from advisorai.gateway.adapters import TypedGatewayAdapter
+from advisorai.gateway.prompt_cache import extract_cached_tokens
 from advisorai.ports import (
     GATEWAY_OUTPUT_SCHEMAS,
     GatewayInvocationMode,
@@ -549,6 +550,11 @@ class OpenAICompatibleGatewayAdapter(TypedGatewayAdapter):
             return value
         return None
 
+    @staticmethod
+    def _cached_tokens(usage: object) -> int | None:
+        """Provider-reported cached prompt tokens (record-only telemetry)."""
+        return extract_cached_tokens(usage)
+
     def _parse_success(
         self,
         decoded: Mapping[str, object],
@@ -570,6 +576,9 @@ class OpenAICompatibleGatewayAdapter(TypedGatewayAdapter):
             provider_observation["finish_reason"] = finish_reason
         if reasoning_tokens is not None:
             provider_observation["reasoning_tokens"] = reasoning_tokens
+        cached_tokens = self._cached_tokens(decoded.get("usage"))
+        if cached_tokens is not None:
+            provider_observation["cached_tokens"] = cached_tokens
         message = choices[0].get("message")
         if not isinstance(message, Mapping):
             raise GatewayTransportError(
@@ -767,6 +776,8 @@ class OpenAICompatibleGatewayAdapter(TypedGatewayAdapter):
         for key in ("prompt_tokens", "completion_tokens", "total_tokens"):
             if key in usage:
                 cost_metadata[key] = usage[key]
+        if cached_tokens is not None:
+            cost_metadata["cached_tokens"] = cached_tokens
         estimated_cost = billed_cost if billed_cost is not None else expected_cost
         return {
             "content": content,
@@ -783,6 +794,7 @@ class OpenAICompatibleGatewayAdapter(TypedGatewayAdapter):
             "cost_difference_usd": billed_cost - expected_cost if billed_cost is not None else None,
             "finish_reason": finish_reason,
             "reasoning_tokens": reasoning_tokens,
+            "cached_tokens": cached_tokens,
             "provider_request_id": str(decoded["id"]) if decoded.get("id") is not None else None,
             **(
                 {

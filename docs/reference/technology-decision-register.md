@@ -232,6 +232,30 @@ operational admission.
 Live-capital authorization remains disabled until Phase 10's separate explicit
 human-approved gate. No documentation or open PR listed above grants it.
 
+## Hybrid-architecture reconciliation (2026-12-11)
+
+Dated addendum; it supersedes conflicting earlier entries by scope below
+and preserves their history. Labels: **verified/implemented** = on
+`main`; **qualified** = bounded benchmark only; **owner-reported** =
+unverified; **planned** = decided, not built; **draft** = branch-only.
+No entry here grants admission, credentials, or spend.
+
+| Candidate / decision | Decision and boundary | Evidence state |
+|---|---|---|
+| Canonical local endpoint | **PLANNED.** One gateway-owned local model endpoint (loopback, lifecycle-managed) behind the logical-alias principle; callers never address a concrete local snapshot directly. | NOT IMPLEMENTED. Partial primitives on main: free-first gateway (#287), dated-alias resolution (#290), tier router + quota buckets (#306, merged; fake-transport only), GPU lease. The #303 loopback relay is Hermes network isolation under `--unshare-all`, **not** a model endpoint — do not cite it as one. |
+| [OpenCode](https://opencode.ai/) | **EVALUATING (owner-reported).** Candidate local agent/model surface to assess against the canonical endpoint and gateway policy before any adoption. | UNVERIFIED. No live local integration, terms, or resource measurement is recorded on main; free chat models via native clients only is owner-reported. Revisit only with pinned version, license/terms review, and a bounded gateway-mediated trial. |
+| Jev / SystemOne | **CANDIDATE (owner-reported), superseding the older REQUIRES-MORE-INFORMATION row above for evaluation priority only.** SystemOne access is the reported route to Jev models. | UNVERIFIED. Provider identity, pricing, retention/training, region, and commercial-use terms are still not verified from authoritative docs; third-party compatibility does not establish terms. NOT PRESENT; NOT ADMITTED. The prior row's evidence bar stands in full. |
+| RouteLLM | **DEFERRED-EVALUATE.** Preference-model routing could inform `adaptive` tier selection later. | NOT PRESENT. Tier router on `main` (#306, merged) uses deterministic rules only; no learned router. Revisit after #306 routing is live-verified (currently fake-transport tests only) and a preference-data source is rights-cleared. |
+| LLMLingua | **DEFERRED-EVALUATE.** Lossless/lossy prompt compression candidate for P-level budgets. | NOT PRESENT. Draft prompt compiler (#307) does exact-dedup/order only, no semantic compression. Revisit only with measured fidelity on typed-evidence prompts. |
+| DSPy | **DEFERRED-EVALUATE.** Programmatic prompt/chain optimization candidate for council roles. | NOT PRESENT. Council runs pinned PydanticAI prompts (#293 verified). Revisit only behind the gateway with per-role qualification and frozen prompts. |
+| Promptfoo | **DEFERRED-EVALUATE.** Eval-harness candidate for prompt/model regression suites. | NOT PRESENT. Existing gateway/qual harnesses (#291) cover current needs. Revisit if suite breadth outgrows them; outputs remain non-authoritative evidence. |
+| Lifecycle manager | **ADOPTED-DESIGN.** Single owner for lazy load/unload, one-GPU-family lease, quota/breaker state, and fail-closed shutdown across local and remote routes. | PLANNED, not implemented as a service. Primitives on main: `GpuModelLease`, per-model breakers, file-backed daily budget, and quota buckets/scheduler merged in #306 (a primitive, not the manager). |
+| L0-L6 tier routing + Gemini adapter + quota buckets | **ADOPTED-DESIGN vocabulary; implemented on `main`.** | IMPLEMENTED ON MAIN (#306, merged): fake-transport tests only, no live network qualification, default profiles unchanged (opt-in); quota numbers owner-reported CONFIG, unverified live; Google keys verified absent (#305, merged). "L1 base model" in older wording is chain position (primary/base route), not TierLevel L1; muse is TierLevel L2. |
+| PromptCompiler + exact-response cache | **ADOPTED-DESIGN; implementation DRAFT, opt-in.** | BRANCH ONLY (#307, draft, default off). Restricted classes never cached; not enabled on any profile. |
+| GPU-first local benchmarks | **MEASURED, no promotion.** | DRAFT evidence (#308, draft): single synthetic SPY window; Kronos-base fits VRAM but must not replace small, Chronos-2 full challenger-only, TTM-R3 rejected as measured, BGE-small CUDA win. Roster unchanged. |
+
+Cross-references: #285-#308 (see roadmap hybrid-architecture evidence note).
+
 ## Review sources
 
 Project identities and mutable license/terms claims were checked against
@@ -244,3 +268,25 @@ Recheck the exact revision before installation or distribution:
 - [TimesFM code and weight terms](https://github.com/google-research/timesfm), [IBM TTM-R3 model card](https://huggingface.co/ibm-granite/granite-timeseries-ttm-r3), and the repository's [model/data license audit](../compliance/license-audit.md).
 - [Optuna](https://github.com/optuna/optuna), [Qlib](https://github.com/microsoft/qlib), [QuantaAlpha](https://github.com/QuantaAlpha/QuantaAlpha), [DEAP](https://github.com/DEAP/deap), and [WorldQuant terms](https://www.worldquant.com/terms-and-conditions/).
 - [Kata Containers](https://github.com/kata-containers/kata-containers), [gVisor](https://gvisor.dev/docs/), [NIST SSDF](https://csrc.nist.gov/projects/ssdf), and the [OWASP Secrets Management Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/Secrets_Management_Cheat_Sheet).
+
+## OpenCode ecosystem — dated docs probe (2026-12-11)
+
+Disposition: **PROTOTYPE/EXPERIMENT candidate only, behind the canonical
+gateway; no adoption or admission.** Evidence:
+[`opencode-ecosystem-probe-2026-12-11.md`](../plans/opencode-ecosystem-probe-2026-12-11.md).
+Official docs fetched 2026-12-11 show three disjoint entitlements:
+Console pay-as-you-go (balance), Console free chat models (native
+OpenCode client only — other clients get HTTP 403 even with a key), and
+OpenCode Go (subscription; chat expects genuine coding-agent traffic with
+the client's own user agent and session header, while decision/embedding
+traffic is any-client at list price). SystemOne decision models
+(`jev-1.13-free` free limited-time; `jev-1.14`/`jev-1.13` $0.042/1M input)
+are the only surface proposed for gateway serving, and only after a
+separately authorised qualification slice proves keyed callability and
+`billing_source` accounting. No client-identity or session-header spoofing
+is proposed. No `OPENCODE_API_KEY` is present by name in the environment
+or the checked-in credential registry, so authenticated probing and any
+Go-subscription claim are blocked on owner actions recorded in the probe
+(§8). Implementation: NOT PRESENT for this provider. Admission: NOT
+APPLICABLE. Revisit only on the §8 evidence; historical decisions above
+are unchanged.

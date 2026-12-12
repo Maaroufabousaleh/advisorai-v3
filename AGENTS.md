@@ -52,7 +52,9 @@ evidence may be present. Stage reviewed paths explicitly.
   free route. A priced or unverifiable model must NEVER be reached by
   fallback; fail closed with a typed error instead. Never consume the
   OpenRouter paid balance without explicit owner authorization.
-- Programme base model (Level 1, 3-level hierarchy):
+- Programme base model (primary/base route; owner's "Level 1" shorthand
+  denotes fallback-chain position only, NOT the TierLevel L1 capability
+  class - muse is TierLevel L2):
   `meta/muse-ember-1.1:free` via OpenRouter — pin it first for council,
   smoke, and research tasks; fall back only across explicitly listed
   zero-price models on 429/breaker, recording every attempt.
@@ -69,3 +71,59 @@ evidence may be present. Stage reviewed paths explicitly.
 - Paid inference is a last resort and requires presenting measured
   free-route failure evidence, the exact unmet requirement, and an
   estimated cost for owner authorization first.
+
+## Hybrid architecture reconciliation (2026-12-11, dated addendum)
+
+This addendum supersedes conflicting earlier assignments on model routing
+where they differ; history above is preserved. Status words below are
+load-bearing: **verified** = evidence on `main`; **implemented** = code and
+tests on `main`; **qualified** = bounded benchmark evidence only;
+**owner-reported** = claim not independently verified; **planned /
+adopted-design** = decision recorded, not built; **draft** = branch-only.
+Tier routing (#306) is implemented on `main` (merged; fake-transport tests
+only, no live qualification, quota numbers owner-reported CONFIG);
+draft PRs #307/#308 remain branch-only.
+
+- **Logical tiers L0-L6 (`TierLevel` capability classes, implemented on
+  `main` via merged #306; fake-transport-tested only, no live network
+  qualification):** callers request a tier/alias, never a concrete
+  provider model. L0 = local deterministic callable (never an LLM);
+  L1 = short-context free model; L2 = free frontier/chat by quota
+  (Gemma-31B/muse choice); L3/L4 = free-chain delegates (e.g. Gemini
+  Flash free route, OpenRouter free chain); L5/L6 = paid only with
+  explicit budget approval. Disambiguation: any "L1 base model" wording
+  elsewhere is fallback-chain position (primary/base route), never the
+  TierLevel L1 class above.
+- **Routing modes:** `fixed` (pinned model/alias), `session` (one alias for
+  a session), `role` (alias per council/agent role), `adaptive` (tier
+  router selects under quota/privacy/budget gates). `fixed`/`session` by
+  hand is the current verified practice; `adaptive` selection is
+  implemented on `main` (#306 TierRouter, opt-in; fake-transport tests
+  only, no live qualification).
+- **Logical alias principle (implemented in part, verified #290/#291):**
+  callers name a logical alias (e.g. the primary/base route
+  `meta/muse-ember-1.1:free`, TierLevel L2);
+  the gateway resolves the dated snapshot, and `actual_model` is recorded
+  per call. Aliases never bypass price/terms verification.
+- **Prompt levels P0-P4 (adopted-design, planned):** P0 minimal context is
+  the **default for external agents**; P1 standard, P2 detailed, P3 full
+  evidence packet, P4 maximum/debug only. Raise the level only with a
+  recorded reason; prompt compilation/caching to support this is draft-only
+  and opt-in (#307, default off). No semantic rewriting of prompts.
+- **Lifecycle manager principle (adopted-design, planned):** one manager
+  owns model/provider lifecycle - lazy load, GPU lease (one GPU family
+  resident), unload, quota/breaker state, and fail-closed shutdown.
+  Partial primitives exist on `main` (GPU lease, per-model breakers,
+  file-backed daily budget); a unified lifecycle-manager service is
+  **planned, not implemented**.
+- **Resource notes (concise):** GPU-first is measured only as a bounded
+  single-window synthetic benchmark (#308 draft; no promotion claims -
+  Kronos-base fits VRAM but must not replace small; Chronos-2-small stays
+  CPU-resident; BGE-small wins when GPU-resident). Gemini/Gemma direct
+  free route: keys verified absent (`docs/plans/gemini-gemma-verification-2026-12-11.md`,
+  #305 merged), so quotas are owner-reported and **unverified**; any free
+  Google route is `CONTRIBUTOR_PUBLIC`/`PUBLIC`-only. OpenCode is
+  **evaluating, owner-reported** - no verified local integration; a
+  canonical local endpoint is **planned**, not implemented (the #303
+  loopback relay is Hermes network isolation, not a model endpoint).
+  Cross-references: #285-#308.
