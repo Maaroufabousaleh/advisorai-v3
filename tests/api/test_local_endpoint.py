@@ -8,6 +8,7 @@ import subprocess
 import sys
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
@@ -243,6 +244,31 @@ def _chat(model: str = ADVISOR_FAST, **extra: object) -> dict[str, object]:
     return payload
 
 
+def _parse_sse(text: str) -> tuple[list[dict[str, Any]], bool]:
+    """Parse SSE ``data:`` lines; returns (events, saw_[DONE])."""
+
+    events: list[dict[str, Any]] = []
+    done = False
+    for block in text.split("\n\n"):
+        if not block.strip():
+            continue
+        assert block.startswith("data: "), block
+        data = block[len("data: ") :]
+        if data == "[DONE]":
+            done = True
+            continue
+        events.append(json.loads(data))
+    return events, done
+
+
+def _sse_content(events: list[dict[str, Any]]) -> str:
+    return "".join(
+        str(event["choices"][0].get("delta", {}).get("content") or "")
+        for event in events
+        if event.get("choices")
+    )
+
+
 # ---------------------------------------------------------------------------
 # Loopback bind lock
 # ---------------------------------------------------------------------------
@@ -348,16 +374,262 @@ def test_chat_routes_by_alias_and_records_provenance() -> None:
     assert all(record.estimated_cost_usd == 0 for record in recorder.calls)
 
 
-def test_stream_true_is_rejected_typed_and_never_dispatched() -> None:
+def test_stream_true_emits_buffered_sse_reassembly_and_single_dispatch() -> None:
+    recorder = GatewayRecorder()
+    client, fast, *_ = _client_and_fakes(recorder=recorder)
+    response = client.post(
+        "/v1/chat/completions",
+        json=_chat(
+            ADVISOR_FAST,
+            stream=True,
+            messages=[{"role": "user", "content": "hello brave\nnew  world"}],
+        ),
+        headers=_auth("owner-secret"),
+    )
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith("text/event-stream")
+    assert response.text.rstrip().endswith("data: [DONE]")
+    events, done = _parse_sse(response.text)
+    assert done
+    assert events[0]["object"] == "chat.completion.chunk"
+    assert events[0]["choices"][0]["delta"] == {"role": "assistant", "content": ""}
+    assert all(event["id"] == events[0]["id"] for event in events)
+    assert all(event["model"] == ADVISOR_FAST for event in events)
+    assert _sse_content(events) == "echo:hello brave\nnew  world"
+    content_chunks = [
+        event
+        for event in events
+        if event["choices"] and event["choices"][0].get("delta", {}).get("content")
+    ]
+    assert len(content_chunks) > 1  # word/line split, not one blob
+    assert events[-1]["choices"][0]["delta"] == {}
+    assert events[-1]["choices"][0]["finish_reason"] == "stop"
+    assert len(fast.requests) == 1  # identical single complete() dispatch
+    assert len(recorder.calls) == 1
+    assert recorder.calls[0].succeeded is True
+
+
+def test_stream_tool_calls_chunk_shape() -> None:
+    tools = [
+        {
+            "type": "function",
+            "function": {
+                "name": "search_evidence",
+                "description": "search",
+                "parameters": {
+                    "type": "object",
+                    "properties": {"q": {"type": "string"}},
+                    "required": ["q"],
+                },
+            },
+        }
+    ]
     client, fast, *_ = _client_and_fakes()
+    response = client.post(
+        "/v1/chat/completions",
+        json=_chat(ADVISOR_FAST, stream=True, tools=tools),
+        headers=_auth("owner-secret"),
+    )
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith("text/event-stream")
+    events, done = _parse_sse(response.text)
+    assert done
+    assert _sse_content(events) == ""
+    tool_deltas = [
+        event["choices"][0]["delta"]["tool_calls"]
+        for event in events
+        if event["choices"] and "tool_calls" in event["choices"][0].get("delta", {})
+    ]
+    assert len(tool_deltas) == 1
+    call = tool_deltas[0][0]
+    assert call["index"] == 0
+    assert call["id"]
+    assert call["type"] == "function"
+    assert call["function"]["name"] == "search_evidence"
+    assert json.loads(call["function"]["arguments"]) == {"q": "x"}
+    assert events[-1]["choices"][0]["finish_reason"] == "tool_calls"
+    assert len(fast.requests) == 1
+
+
+def test_stream_disallowed_tools_stays_typed_json_and_never_dispatched() -> None:
+    tools = [
+        {
+            "type": "function",
+            "function": {
+                "name": "search_evidence",
+                "parameters": {"type": "object", "properties": {}},
+            },
+        }
+    ]
+    client, fast, standard, _ = _client_and_fakes()
+    response = client.post(
+        "/v1/chat/completions",
+        json=_chat(ADVISOR_STANDARD, stream=True, tools=tools),
+        headers=_auth("owner-secret"),
+    )
+    assert response.status_code == 400
+    assert response.headers["content-type"].startswith("application/json")
+    assert response.json()["error"]["code"] == "tools_not_allowed_on_profile"
+    assert "[DONE]" not in response.text
+    assert standard.requests == []
+    assert fast.requests == []
+
+
+def test_stream_rejected_typed_when_profile_disallows_streaming() -> None:
+    fake = FakeGateway("no-stream-model")
+    profile = AliasProfile(
+        alias=ADVISOR_FAST,
+        tier_min=TierLevel.L1,
+        tier_max=TierLevel.L2,
+        output_mode="text",
+        allows_tools=True,
+        allows_streaming=False,
+        delegate=fake,
+    )
+    client, *_ = _client_and_fakes(extra_profiles={ADVISOR_FAST: profile})
     response = client.post(
         "/v1/chat/completions",
         json=_chat(ADVISOR_FAST, stream=True),
         headers=_auth("owner-secret"),
     )
     assert response.status_code == 400
+    assert response.headers["content-type"].startswith("application/json")
     assert response.json()["error"]["code"] == "stream_not_supported"
+    assert fake.requests == []
+
+    ok = client.post(
+        "/v1/chat/completions", json=_chat(ADVISOR_FAST), headers=_auth("owner-secret")
+    )
+    assert ok.status_code == 200
+    assert ok.json()["object"] == "chat.completion"
+    assert len(fake.requests) == 1
+
+
+def test_stream_errors_before_first_chunk_are_typed_json() -> None:
+    client, fast, *_ = _client_and_fakes()
+    unauthenticated = client.post(
+        "/v1/chat/completions", json=_chat(ADVISOR_FAST, stream=True)
+    )
+    assert unauthenticated.status_code == 401
+    assert unauthenticated.headers["content-type"].startswith("application/json")
+    assert unauthenticated.json()["error"]["code"] == "unauthorized"
+
+    unknown = client.post(
+        "/v1/chat/completions",
+        json=_chat("advisor-nope", stream=True),
+        headers=_auth("owner-secret"),
+    )
+    assert unknown.status_code == 404
+    assert unknown.json()["error"]["code"] == "model_not_found"
+
+    embeddings = client.post(
+        "/v1/chat/completions",
+        json=_chat(ADVISOR_EMBEDDINGS, stream=True),
+        headers=_auth("owner-secret"),
+    )
+    assert embeddings.status_code == 400
+    assert embeddings.json()["error"]["code"] == "use_embeddings_endpoint"
     assert fast.requests == []
+
+    failing = FakeGateway("boom-model", fail=True)
+    failing_app = create_local_endpoint_app(
+        tokens=(_token("owner", "owner-secret"),), profiles=_profiles(failing, FakeGateway())
+    )
+    failed = TestClient(failing_app).post(
+        "/v1/chat/completions",
+        json=_chat(ADVISOR_FAST, stream=True),
+        headers=_auth("owner-secret"),
+    )
+    assert failed.status_code == 502
+    assert failed.headers["content-type"].startswith("application/json")
+    assert failed.json()["error"]["code"] == "gateway_failure"
+    assert "data: " not in failed.text
+    assert "[DONE]" not in failed.text
+
+    exhausted = _token("exhausted", "exhausted-secret", daily_budget=0)
+    budget_client, budget_fast, *_ = _client_and_fakes(tokens=(exhausted,))
+    blocked = budget_client.post(
+        "/v1/chat/completions",
+        json=_chat(ADVISOR_FAST, stream=True),
+        headers=_auth("exhausted-secret"),
+    )
+    assert blocked.status_code == 429
+    assert blocked.json()["error"]["code"] == "daily_budget_exceeded"
+    assert budget_fast.requests == []
+
+
+def test_stream_budget_spent_once() -> None:
+    budgeted = _token("budgeted", "budget-secret", daily_budget=1)
+    client, fast, *_ = _client_and_fakes(tokens=(budgeted,))
+    first = client.post(
+        "/v1/chat/completions",
+        json=_chat(ADVISOR_FAST, stream=True),
+        headers=_auth("budget-secret"),
+    )
+    assert first.status_code == 200
+    assert first.headers["content-type"].startswith("text/event-stream")
+    second = client.post(
+        "/v1/chat/completions",
+        json=_chat(ADVISOR_FAST, stream=True),
+        headers=_auth("budget-secret"),
+    )
+    assert second.status_code == 429
+    assert second.headers["content-type"].startswith("application/json")
+    assert len(fast.requests) == 1
+
+
+def test_stream_include_usage_emits_usage_chunk() -> None:
+    client, fast, *_ = _client_and_fakes()
+    response = client.post(
+        "/v1/chat/completions",
+        json=_chat(
+            ADVISOR_FAST, stream=True, stream_options={"include_usage": True}
+        ),
+        headers=_auth("owner-secret"),
+    )
+    assert response.status_code == 200
+    events, done = _parse_sse(response.text)
+    assert done
+    usage_chunks = [event for event in events if event.get("choices") == []]
+    assert len(usage_chunks) == 1
+    assert usage_chunks[0]["usage"] == {
+        "prompt_tokens": 3,
+        "completion_tokens": 5,
+        "total_tokens": 8,
+    }
+    assert events[-1] is usage_chunks[0]
+    assert events[-2]["choices"][0]["finish_reason"] == "stop"
+    assert len(fast.requests) == 1
+
+
+def test_stream_decision_alias_emits_sse() -> None:
+    decision = FakeDecisionModel()
+    client, *_ = _client_and_fakes(decision_model=decision)
+    response = client.post(
+        "/v1/chat/completions",
+        json=_chat(ADVISOR_DECISION, stream=True),
+        headers=_auth("owner-secret"),
+    )
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith("text/event-stream")
+    events, done = _parse_sse(response.text)
+    assert done
+    assert "fake-decision-adapter" in _sse_content(events)
+    assert decision.calls == 1
+
+
+def test_stream_false_unchanged_json() -> None:
+    client, fast, *_ = _client_and_fakes()
+    response = client.post(
+        "/v1/chat/completions",
+        json=_chat(ADVISOR_FAST, stream=False),
+        headers=_auth("owner-secret"),
+    )
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith("application/json")
+    assert response.json()["object"] == "chat.completion"
+    assert response.json()["choices"][0]["message"]["content"] == "echo:hello"
+    assert len(fast.requests) == 1
 
 
 def test_tools_only_pass_when_profile_allows() -> None:
