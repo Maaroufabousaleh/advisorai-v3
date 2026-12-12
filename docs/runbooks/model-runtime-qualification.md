@@ -304,9 +304,9 @@ context, naive MAE 107.83 bps; no promotion claims).
 
 | Model / alias | Reconciled role | Basis |
 |---|---|---|
-| `meta/muse-ember-1.1:free` (logical L1 base) | **Active default** for council/smoke/research. Qual matrix (#291, merged): T1/T3 PASS, T2 unproven (`blank_content`, no quality sample — retest at >=180 s spacing before relying on it for reasoning-formatted roles). Dated-snapshot resolution verified (#290). | #291 merged, bounded n=1-3 cells |
-| `nvidia/nemotron-3.5-super-vl:free` | **Proven first fallback (L2)** — only candidate passing all three qual tasks (#291). | #291 merged, bounded |
-| `openrouter/free` / pinned `nvidia/nemotron-3-ultra-550b-a55b:free` | **Third fallback (L3)** — T1-proven (#291); router identity rotates to dated snapshots, recorded per call. | #291 merged, bounded |
+| `meta/muse-ember-1.1:free` (primary/base route; TierLevel L2) | **Active default** for council/smoke/research. Qual matrix (#291, merged): T1/T3 PASS, T2 unproven (`blank_content`, no quality sample — retest at >=180 s spacing before relying on it for reasoning-formatted roles). Dated-snapshot resolution verified (#290). | #291 merged, bounded n=1-3 cells |
+| `nvidia/nemotron-3.5-super-vl:free` | **Proven first fallback** — only candidate passing all three qual tasks (#291). | #291 merged, bounded |
+| `openrouter/free` / pinned `nvidia/nemotron-3-ultra-550b-a55b:free` | **Third fallback** — T1-proven (#291); router identity rotates to dated snapshots, recorded per call. | #291 merged, bounded |
 | `liquid/lfm-3-1.7b:free` | **Inconclusive** — both attempts fast-429'd, no quality sample; do not list ahead of proven candidates. | #291 merged |
 | `nvidia/nemotron-3.5-lightning:free` | **Preflight-clean, untested** (no calls; call budget exhausted). Candidate for next bounded pass. | #291 merged |
 | Gemini/Gemma direct route | **Not active — keys verified absent** in the only carrying scope (`LITELLM`); no live catalogue/completion/quota verified. Owner-reported allowances remain unverified claims; any future free route is `CONTRIBUTOR_PUBLIC`/`PUBLIC`-only. | #305 merged (`gemini-gemma-verification-2026-12-11.md`) |

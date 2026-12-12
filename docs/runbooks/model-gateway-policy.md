@@ -179,18 +179,26 @@ the policy above is preserved. Labels: **verified/implemented** = on
 unverified claim; **planned/adopted-design** = decided, not built;
 **draft** = branch-only.
 
-### Logical tiers L0-L6 (draft #306, not on `main`)
+### Logical tiers L0-L6 (`TierLevel` capability classes; implemented on `main`, #306 merged)
+
+Implemented on `main` via merged #306 (TierRouter, Gemini adapter, quota
+scheduler) with fake-transport tests only — **no live network
+qualification**; quota numbers are owner-reported CONFIG (see below).
+Disambiguation: "L1 base model" in older free-first wording is
+fallback-chain position (primary/base route), not the TierLevel L1 class;
+muse is a TierLevel **L2** delegate occupying the primary/base-route
+chain position.
 
 | Tier | Meaning | State |
 |---|---|---|
-| L0 | Local deterministic callable registry; fail-closed if none, never an LLM | Draft-only |
-| L1 | Short-context free model (Gemma-class; request-size estimate gates admission) | Draft-only routing; free models themselves qualified per #291 |
-| L2 | Free frontier/chat by quota (muse-class) | Draft-only routing |
-| L3 | Free delegate chain (e.g. Flash free route) | Draft-only; Google keys verified absent (#305) |
-| L4 | Free chain with risk floor (reviewer-class tasks) | Draft-only |
-| L5/L6 | Paid only with explicit paid delegate **and** budget approval; no paid catalogue built by default | Draft-only, fail-closed default |
+| L0 | Local deterministic callable registry; fail-closed if none, never an LLM | Implemented on `main` (#306); fake-transport tests only |
+| L1 | Short-context free model (Gemma-class; request-size estimate gates admission) | Implemented on `main` (#306); free models themselves qualified per #291; no live qualification of routing |
+| L2 | Free frontier/chat by quota (Gemma-31B/muse choice) | Implemented on `main` (#306); fake-transport tests only |
+| L3 | Free delegate chain (e.g. Flash free route) | Implemented on `main` (#306); Google keys verified absent (#305) |
+| L4 | Free chain with risk floor (reviewer-class tasks) | Implemented on `main` (#306); fake-transport tests only |
+| L5/L6 | Paid only with explicit paid delegate **and** budget approval; no paid catalogue built by default | Implemented on `main` (#306), fail-closed default; fake-transport tests only |
 
-Privacy gate (draft #306): restricted/unclassified/confidential requests
+Privacy gate (implemented on `main`, #306): restricted/unclassified/confidential requests
 are never dispatched to public delegates. Routing modes are `fixed`,
 `session`, `role`, and `adaptive` (tier selection); only hand-run
 `fixed`/`session` practice is verified today (free-first route, #287/#290).
@@ -206,8 +214,9 @@ Alias resolution never relaxes the fail-closed rules above.
 
 Implemented on `main`: concurrency-1 free route, file-backed daily
 budget, per-model circuit breakers, Retry-After/backoff (#287/#290).
-Draft #306 adds RPM/TPM token buckets + shared file-backed RPD and a
-Gemini adapter (fake-transport tests, no network calls). Its quota
+Merged #306 adds on `main` RPM/TPM token buckets + shared file-backed
+RPD and a Gemini adapter (fake-transport tests only, no network calls,
+no live qualification). Its quota
 numbers (e.g. Gemma/Flash/OpenRouter daily figures) are **CONFIG values
 from owner reports — unverified live**; Gemini keys are verified absent
 in the `LITELLM` scope (#305), so no live Google quota is verified.
