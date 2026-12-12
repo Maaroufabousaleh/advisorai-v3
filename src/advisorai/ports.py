@@ -367,6 +367,9 @@ class GatewayRequest(BaseModel):
     privacy_class: str = "non_secret"
     data_class: GatewayDataClass = GatewayDataClass.UNCLASSIFIED
     task_kind: str = Field(default="research", min_length=1)
+    # Explicit workflow tier floor (L0-L6) for tiered routing.  None means
+    # "classify from task/tools/context"; TierRouter raises but never lowers.
+    min_tier: str | None = None
     portfolio_influence: bool = False
     confidence: float | None = Field(default=None, ge=0, le=1)
     conflicting_evidence: bool = False
@@ -408,7 +411,15 @@ class GatewayRequest(BaseModel):
         if not value.strip():
             raise ValueError("gateway privacy class cannot be blank")
         return value.strip().lower()
-
+    @field_validator("min_tier")
+    @classmethod
+    def normalize_min_tier(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        normalized = value.strip().upper()
+        if normalized not in {"L0", "L1", "L2", "L3", "L4", "L5", "L6"}:
+            raise ValueError("gateway min_tier must be one of L0-L6")
+        return normalized
     @field_validator("task_kind", "redaction_policy_version")
     @classmethod
     def normalize_policy_tokens(cls, value: str) -> str:

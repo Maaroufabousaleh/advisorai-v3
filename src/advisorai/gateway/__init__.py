@@ -50,6 +50,12 @@ from .free_route import (
     parse_model_catalogue,
     parse_retry_after,
 )
+from .gemini import (
+    DEFAULT_GEMINI_BASE_URL,
+    GEMMA_4_31B_MODEL_ID,
+    GeminiGatewayAdapter,
+    GeminiTransportError,
+)
 from .policy import (
     GatewayDecision,
     GatewayPolicyConfig,
@@ -66,6 +72,20 @@ from .policy import (
     contains_secret_material,
     redact_request,
     redact_text,
+)
+from .tier_router import (
+    GEMINI_FLASH_QUOTA,
+    GEMMA31_QUOTA,
+    OPENROUTER_FREE_QUOTA,
+    QuotaScheduler,
+    RequestClassification,
+    RouteQuotaConfig,
+    TierLevel,
+    TierRoute,
+    TierRouter,
+    TierRouterError,
+    classify_request,
+    estimate_input_tokens,
 )
 
 __all__ = [
@@ -124,5 +144,21 @@ __all__ = [
     "classify_payload",
     "contains_secret_material",
     "redact_request",
+    "DEFAULT_GEMINI_BASE_URL",
+    "GEMMA_4_31B_MODEL_ID",
+    "GeminiGatewayAdapter",
+    "GeminiTransportError",
+    "GEMINI_FLASH_QUOTA",
+    "GEMMA31_QUOTA",
+    "OPENROUTER_FREE_QUOTA",
+    "QuotaScheduler",
+    "RequestClassification",
+    "RouteQuotaConfig",
+    "TierLevel",
+    "TierRoute",
+    "TierRouter",
+    "TierRouterError",
+    "classify_request",
+    "estimate_input_tokens",
     "redact_text",
 ]
