@@ -8,15 +8,21 @@ printed); the sandbox child receives only a synthetic in-process master key
 under the dummy name ``OPENAI_API_KEY``.
 
 Sandbox deviation from ``HermesIsolationRunner`` (recorded honestly): the
-foundry host backend uses ``--unshare-all`` and rejects network allowlists,
-and its in-process Python guards block subprocess/fs-write, so the upstream
-CLI cannot run under it unmodified. This runner mirrors the foundry bwrap
-posture (cap-drop ALL, ``--clearenv``, read-only binds, writable sandbox dir,
-``--die-with-parent``) but deliberately omits ``--unshare-net`` so loopback
-to the proxy works. Consequence: network-egress denial is NOT attested by
-this run (the child shares the host network namespace; toolsets exclude
-terminal/web, but native egress is undenied). Filesystem-write containment
-outside the sandbox bind and credential-env scrub ARE probed.
+foundry host backend's in-process Python guards block subprocess/fs-write,
+so the upstream CLI cannot run under it unmodified. This runner mirrors the
+foundry bwrap posture (cap-drop ALL, ``--clearenv``, read-only binds,
+writable sandbox dir, ``--die-with-parent``).
+
+Network modes: ``isolated`` (default, closes the #294 share-net caveat)
+keeps ``--unshare-all`` with NO ``--share-net``: the sandbox netns holds
+only loopback. A host relay publishes the TCP loopback proxy on ONE unix
+socket (LiteLLM 1.113 has no ``--uds`` CLI flag); only that socket file is
+bound in, and an in-sandbox shim republishes it on TCP loopback for the
+child, so external egress/DNS is denied by construction. ``share-net``
+remains as an explicit fallback label only: the child then shares the host
+network namespace and egress denial is NOT attested for that run.
+Filesystem-write containment outside the sandbox bind and the
+credential-env scrub ARE probed either way.
 
 Bounds: ``HERMES_MAX_ITERATIONS=4``, file toolset only, ``api_max_retries=0``
 in the sandbox-local hermes config, 600s wall, <=15 model calls (enforced by
@@ -158,6 +164,7 @@ def validate_hypothesis(raw: str, packet: dict[str, object]) -> dict[str, object
         raise ValueError("hypothesis_field_invalid:failure_modes")
     return parsed
 
+
 def build_child_env(*, synthetic_key: str, proxy_base_url: str) -> dict[str, str]:
     """Exact child env: dummy key names only, no real credential names."""
     return {
@@ -178,17 +185,35 @@ def build_bwrap_command(
     sandbox_dir: Path,
     child_env: dict[str, str],
     inner_argv: list[str],
+    network_mode: str = "share-net",
+    proxy_uds_path: Path | None = None,
+    proxy_tcp_port: int | None = None,
 ) -> list[str]:
-    """bwrap argv mirroring the foundry host posture minus net unshare."""
+    """bwrap argv mirroring the foundry host posture.
+
+    ``network_mode="isolated"`` (default in run_smoke): netns unshared,
+    no --share-net; only the single proxy unix socket is ro-bound in and
+    the inner argv runs under the loopback_relay shim, which listens on
+    TCP loopback inside the sandbox and forwards to that socket.
+    ``network_mode="share-net"`` is the explicit pre-isolation fallback:
+    the child shares the host netns, so egress denial is NOT attested.
+    """
+    if network_mode not in {"isolated", "share-net"}:
+        raise RuntimeError(f"loopback_network_mode_invalid:{network_mode}")
+    if network_mode == "isolated" and (
+        proxy_uds_path is None or proxy_tcp_port is None or not (1 <= proxy_tcp_port <= 65535)
+    ):
+        raise RuntimeError("loopback_relay_isolated_mode_requires_uds_path_and_tcp_port")
     bwrap = shutil.which("bwrap")
     if bwrap is None:
         raise RuntimeError("host_sandbox_unavailable:bwrap_not_found")
     command: list[str] = [
         bwrap,
-        # bwrap 0.9: mount ns is implicit; --unshare-all --share-net is the
-        # supported combination retaining the host net ns for loopback.
+        # bwrap 0.9: mount ns is implicit; --unshare-all alone unshares
+        # the netns (isolated). --share-net appears ONLY in the explicit
+        # share-net fallback that retains the host netns for loopback.
         "--unshare-all",
-        "--share-net",
+        *(["--share-net"] if network_mode == "share-net" else []),
         "--die-with-parent",
         "--new-session",
         "--cap-drop",
@@ -205,6 +230,21 @@ def build_bwrap_command(
             command.extend(["--ro-bind", str(root), str(root)])
     command.extend(["--ro-bind", str(hermes_venv), str(hermes_venv)])
     command.extend(["--ro-bind", str(hermes_clone), str(hermes_clone)])
+    wrapped_argv = list(inner_argv)
+    if network_mode == "isolated":
+        assert proxy_uds_path is not None and proxy_tcp_port is not None
+        # Exactly one socket file crosses into the unshared netns.
+        command.extend(["--ro-bind", str(proxy_uds_path), str(proxy_uds_path)])
+        wrapped_argv = [
+            str(hermes_venv / "bin" / "python"),
+            "/sandbox/loopback_relay.py",
+            "--tcp-listen-port",
+            str(proxy_tcp_port),
+            "--uds",
+            str(proxy_uds_path),
+            "--exec",
+            *inner_argv,
+        ]
     command.extend(
         [
             "--bind",
@@ -217,7 +257,7 @@ def build_bwrap_command(
     )
     for name, value in child_env.items():
         command.extend(["--setenv", name, value])
-    command.extend(["--", *inner_argv])
+    command.extend(["--", *wrapped_argv])
     return command
 
 
@@ -267,6 +307,7 @@ def run_smoke(
     litellm_venv: Path,
     hermes_clone: Path,
     evidence_out: Path | None,
+    network_mode: str = "isolated",
 ) -> dict[str, object]:
     evidence: dict[str, object] = {
         "schema": SCHEMA,
@@ -280,12 +321,17 @@ def run_smoke(
             "toolsets": ["file"],
         },
         "proxy": {"upstream_model": UPSTREAM_MODEL, "alias": PROXY_ALIAS},
+        "network_mode": network_mode,
     }
     sandbox_dir: Path | None = None
     proxy_proc: subprocess.Popen[str] | None = None
     proxy_log_path: Path | None = None
+    relay_proc: subprocess.Popen[str] | None = None
+    proxy_uds_path: Path | None = None
     real_values: list[str] = []
     try:
+        if network_mode not in {"isolated", "share-net"}:
+            raise RuntimeError(f"loopback_network_mode_invalid:{network_mode}")
         real_key, key_source = _resolve_openrouter_key(secrets_path)
         real_values.append(real_key)
         evidence["credential_source_name"] = key_source  # name only, never value
@@ -360,8 +406,62 @@ def run_smoke(
                 time.sleep(1.0)
             if not models_ok:
                 raise RuntimeError(f"proxy_not_ready:{last_error}")
+            # Isolated mode: publish the TCP loopback proxy on one unix
+            # socket (host relay), copy the shim into the sandbox bind,
+            # and let build_bwrap_command bind only that socket file.
+            # Fail closed before any sandbox launch if either is missing.
+            if network_mode == "isolated":
+                repo_root = Path(__file__).resolve().parents[1]
+                relay_wrapper = repo_root / "scripts" / "loopback_relay.py"
+                relay_source_path = (
+                    repo_root / "src" / "advisorai" / "capabilities" / "loopback_relay.py"
+                )
+                if not relay_wrapper.is_file() or not relay_source_path.is_file():
+                    raise RuntimeError("loopback_relay_missing:scripts_or_package_source")
+                (sandbox_dir / "loopback_relay.py").write_text(
+                    relay_source_path.read_text(encoding="utf-8"), encoding="utf-8"
+                )
+                proxy_uds_path = work / "proxy.sock"
+                with (work / "relay.log").open("w", encoding="utf-8") as relay_log:
+                    relay_proc = subprocess.Popen(
+                        [
+                            sys.executable,
+                            str(relay_wrapper),
+                            "--uds",
+                            str(proxy_uds_path),
+                            "--tcp-host",
+                            "127.0.0.1",
+                            "--tcp-port",
+                            str(port),
+                        ],
+                        stdout=relay_log,
+                        stderr=subprocess.STDOUT,
+                        text=True,
+                    )
+                relay_deadline = time.monotonic() + 15
+                while time.monotonic() < relay_deadline:
+                    if relay_proc.poll() is not None:
+                        break
+                    if proxy_uds_path.is_socket():
+                        break
+                    time.sleep(0.1)
+                if relay_proc.poll() is not None or not proxy_uds_path.is_socket():
+                    raise RuntimeError("loopback_relay_host_failed:uds_not_ready")
+                evidence["proxy"]["uds_relay"] = {
+                    "via_unix_socket": True,
+                    "socket_name": proxy_uds_path.name,
+                }
 
             child_env = build_child_env(synthetic_key=synthetic_key, proxy_base_url=base_url)
+            bwrap_net_kwargs: dict[str, object] = (
+                {
+                    "network_mode": "isolated",
+                    "proxy_uds_path": proxy_uds_path,
+                    "proxy_tcp_port": port,
+                }
+                if network_mode == "isolated"
+                else {"network_mode": "share-net"}
+            )
 
             # Credential/fs probe: same bwrap+env, no model call.
             probe_argv = [str(hermes_venv / "bin" / "python"), "-c", _ENV_PROBE_CODE]
@@ -371,6 +471,7 @@ def run_smoke(
                 sandbox_dir=sandbox_dir,
                 child_env=child_env,
                 inner_argv=probe_argv,
+                **bwrap_net_kwargs,  # type: ignore[arg-type]
             )
             probe = subprocess.run(probe_cmd, capture_output=True, text=True, timeout=60)
             if probe.returncode != 0:
@@ -416,6 +517,7 @@ def run_smoke(
                 sandbox_dir=sandbox_dir,
                 child_env=child_env,
                 inner_argv=inner,
+                **bwrap_net_kwargs,  # type: ignore[arg-type]
             )
             evidence["bwrap"] = {
                 "net_unshared": "--share-net" not in sandboxed,
@@ -438,11 +540,14 @@ def run_smoke(
             evidence["hermes_exit_code"] = None if completed is None else completed.returncode
             rss_mib: float | None = None
             if completed is not None and time_bin:
-                match = re.search(r"Maximum resident set size \(kbytes\):\s*(\d+)", completed.stderr)
+                match = re.search(
+                    r"Maximum resident set size \(kbytes\):\s*(\d+)", completed.stderr
+                )
                 if match:
                     rss_mib = round(int(match.group(1)) / 1024, 1)
             evidence["hermes_peak_rss_mib"] = rss_mib
             if completed is not None:
+
                 def _scrub(text: str) -> str:
                     for secret_value in real_values:
                         text = text.replace(secret_value, "<redacted>")
@@ -471,7 +576,9 @@ def run_smoke(
             }
             api_calls = usage.get("api_calls")
             evidence["model_calls"] = api_calls
-            evidence["within_call_bound"] = isinstance(api_calls, int) and api_calls <= MAX_MODEL_CALLS
+            evidence["within_call_bound"] = (
+                isinstance(api_calls, int) and api_calls <= MAX_MODEL_CALLS
+            )
 
             artifact_path = sandbox_dir / "hypothesis.json"
             hypothesis: dict[str, object] | None = None
@@ -504,6 +611,14 @@ def run_smoke(
             except subprocess.TimeoutExpired:
                 proxy_proc.kill()
                 proxy_proc.wait(timeout=15)
+        if relay_proc is not None and relay_proc.poll() is None:
+            relay_proc.terminate()
+            try:
+                relay_proc.wait(timeout=15)
+            except subprocess.TimeoutExpired:
+                relay_proc.kill()
+                relay_proc.wait(timeout=15)
+        evidence["relay_shutdown"] = True
         evidence["proxy_shutdown"] = True
         # Secret-absence scan over everything that will be recorded.
         evidence_blob = json.dumps(evidence, sort_keys=True)
@@ -528,7 +643,9 @@ def run_smoke(
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--secrets-path", type=Path, default=Path("/mnt/c/projects/advisorai-v3/secrets.env"))
+    parser.add_argument(
+        "--secrets-path", type=Path, default=Path("/mnt/c/projects/advisorai-v3/secrets.env")
+    )
     parser.add_argument("--hermes-venv", type=Path, default=Path("/tmp/hermes-smoke-venv"))
     parser.add_argument("--litellm-venv", type=Path, default=Path("/tmp/litellm-proxy-venv"))
     parser.add_argument(
@@ -541,6 +658,13 @@ def main() -> int:
         type=Path,
         default=Path(__file__).resolve().parents[1]
         / "docs/runbooks/external-hermes-real-smoke-2026-12-11.json",
+    )
+    parser.add_argument(
+        "--network-mode",
+        choices=("isolated", "share-net"),
+        default="isolated",
+        help="isolated: netns unshared, proxy via UDS relay (default). "
+        "share-net: explicit fallback sharing the host netns (egress denial NOT attested).",
     )
     args = parser.parse_args()
     if os.environ.get("ADVISORAI_RUN_HERMES_SMOKE") != "1":
@@ -560,10 +684,18 @@ def main() -> int:
         litellm_venv=args.litellm_venv,
         hermes_clone=args.hermes_clone,
         evidence_out=args.evidence_out,
+        network_mode=args.network_mode,
     )
     summary = {
         k: evidence.get(k)
-        for k in ("status", "failure", "model_calls", "within_call_bound", "hermes_elapsed_seconds", "artifact_sha256")
+        for k in (
+            "status",
+            "failure",
+            "model_calls",
+            "within_call_bound",
+            "hermes_elapsed_seconds",
+            "artifact_sha256",
+        )
     }
     print(json.dumps(summary, sort_keys=True))
     return 0 if evidence.get("status") == "completed" else 1

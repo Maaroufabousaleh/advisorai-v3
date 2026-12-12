@@ -65,6 +65,10 @@ _REMOTE_SAFE_GENERATION_BUDGET = GenerationBudget(
 
 class OpenAICompatibleGatewayAdapter(TypedGatewayAdapter):
     """A single admitted direct route; no fallback or trading authority is implicit."""
+    # TierRouter attestation: this adapter can bill (paid prices are
+    # configured per route); it never attests zero-price by itself.
+    paid_capability = True
+    zero_price_verified = False
 
     def __init__(
         self,

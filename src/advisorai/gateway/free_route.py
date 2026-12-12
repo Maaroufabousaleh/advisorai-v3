@@ -742,6 +742,10 @@ class FreeFirstGatewayAdapter:
     """ModelGatewayPort rotating only across catalogue-verified free models."""
 
     is_remote = True
+    # TierRouter attestation: this adapter dispatches only to
+    # catalogue-verified zero-price models (enforced per call) and never bills.
+    zero_price_verified = True
+    paid_capability = False
 
     def __init__(
         self,
