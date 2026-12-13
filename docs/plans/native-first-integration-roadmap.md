@@ -298,6 +298,8 @@ rights are unavailable.
 
 **Optional integration boundary.** The [external workspace service](../reference/open-sandbox-mcp.md) is reference only. Its implementation is outside I1–I9 and PAPER-V1. If evaluated, compare a pinned Hermes mission on the existing qualified route and the candidate adapter using identical inputs. Require source lineage, independent reproduction, durable rejection evidence and cleanup on both paths. A successful lease cannot close I6 or change venue admission.
 
+Consult the [existing infrastructure review](../decisions/0012-agent-permission-and-sandbox-boundary.md#existing-infrastructure-and-migration-decision) before adding launchers. Reuse upstream desktop and browser tooling first. Keep current routes until equivalence and rollback are demonstrated. OpenMausBot remains a viewer design reference.
+
 **Goal:** Real isolated Hermes agents create useful, testable research capabilities, while the Research Brain durably remembers sources, experiments, failures and outcomes.
 
 **Demo:** fetch a permitted paper through real sources (OpenAlex/Crossref/arXiv/author code), extract a source-linked claim, create HypothesisCard, have the actual pinned Hermes runtime implement a narrow candidate/adapter in a sandbox, run independent tests/replay, submit ExperimentArtifact and ValidationReport, and retain both a deliberately rejected candidate and a passing technical candidate.

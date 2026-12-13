@@ -55,6 +55,19 @@ Phase 8 owns Hermes capability sandbox evidence. A draft backend PR or local
 Docker measurement does not establish Kata runtime qualification or Phase 8
 admission. The permission contract survives backend replacement.
 
+### Existing infrastructure and migration decision
+
+Targeted source review at d05b3c0. These are conditional migration decisions. No current route has been retired. The external service remains outside the delivery plan.
+
+| Component | Disposition and verification |
+| --- | --- |
+| [Mission, policy and selection](../../src/advisorai/capabilities/sandbox.py) | **Keep** trust classification, approved roots, digest checks, egress verification, GPU authorization, provenance and selection evidence. **Adapt** selection to separate the provider from the required isolation class. An OpenSandbox identifier proves no runtime property. |
+| Same module, SandboxBackend.prepare and SandboxProcessRunner | **Adapt** before local launch preparation. The local runner explicitly invokes Docker. Introduce an opt-in remote executor consuming the validated mission and returning equivalent SandboxRunResult evidence. Never fabricate a Docker launch spec or send a local Docker command to the gateway. |
+| _DockerSandboxBackend, KataSandboxBackend and HardenedDockerSandboxBackend | **Defer retirement.** Both concrete backends share local implementation. Replace direct creation, polling and cleanup only for migrated missions. Retain local support where offline operation, qualification probes or a stronger boundary still require it. Kata remains a possible runtime. |
+| [Hermes verification](../../src/advisorai/research/hermes_verify.py) and [OS probe](../../scripts/probe_phase8_os_sandbox.py) | **Keep** builder restrictions, immutable artifact registration and independent testing. The local Docker probe measures its own host. Add equivalent evidence from the actual remote runner before accepting a profile. Neither test substitutes for the other. |
+
+Start disabled. Stage one credential-free, network-denied research mission. Compare exit reason, bounded output, hashes, resource enforcement, negative probes and cleanup. Verify a rejected input never reaches compute. Test VM-required denial separately. On failure revoke the attempt, quarantine exports and reconcile before retry. Restore the prior qualified selector for future missions. Inventory imports, operator scripts and probe dependencies before deleting local paths. Exchange sandboxes, order controls and model lifecycle remain separate.
+
 ## References
 
 - [Technology and integration decision register](../reference/technology-decision-register.md)

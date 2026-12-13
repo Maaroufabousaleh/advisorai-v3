@@ -8,7 +8,7 @@
 | --- | --- |
 | Calling system | Authenticate the actor, authorize the task and effects, choose minimum isolation, own budgets, approvals, retries and acceptance of results. |
 | Workspace Gateway | Offer a private MCP endpoint, verify grants, map profiles to qualified providers, reserve capacity, fence leases, stage data and emit redacted events. This is proposed service code. |
-| [OpenSandbox](https://github.com/alibaba/OpenSandbox) | Supply sandbox lifecycle and execution primitives. Use its supported SDK and pinned server release. Verify each deployment's runtime, filesystem, networking and expiry behavior. |
+| [OpenSandbox](https://github.com/opensandbox-group/OpenSandbox) | Supply sandbox lifecycle and execution primitives. Use its supported SDK and pinned server release. Verify each deployment's runtime, filesystem, networking and expiry behavior. |
 | Provider inside the sandbox | Execute bounded commands, browser actions or GUI actions. A provider cannot choose its host, identity or privileges. |
 
 Deploy the same bundle independently on each system's VM. Start with Compose supervised by systemd, one gateway writer and a local durable SQLite ledger per installation. Separate issuers or audiences, storage roots, service credentials, network policy and quotas. Do not share writable profiles across installations. A multi-host pool needs transactional shared reservations and fencing before adding schedulers. Keep orchestration and business records in the caller.
@@ -22,7 +22,7 @@ Provision a logical namespace for every authorized agent. Only a task needing ex
 | No workspace | Planning, retrieval through approved APIs, review | Caller records only |
 | CLI | Tests, document conversion, generated experiments | Fresh task root, immutable inputs, declared outputs |
 | Browser | Web research and UI tests | Private browser process and profile per lease. Start with Playwright. Evaluate Browser Use or Camofox only when justified. |
-| Desktop | Native GUI or human handoff | Private display and input channel. Qualify ScreenEnv or another desktop provider independently. |
+| Desktop | Native GUI or human handoff | Private display and input channel. Test the upstream noVNC example first. Qualify GUI input separately. |
 
 A desktop may include its own CLI and browser when policy permits. Count all processes against its limits. Never automatically start three environments. Reuse only the same live authorized task with compatible image, isolation, scope and profile. Serialize conflicting writes and interactive control. A second simultaneous task must acquire a separate lease or queue. Never recycle used writable layers between owners.
 
@@ -66,3 +66,28 @@ Example sequence for a worker whose test timed out during transport
 | 4. Consumer qualification | Test each host, profile and isolation class independently. Record queue and startup p95, peak resources, cleanup delay, residual objects and cost per completed task against the current path. Require zero unauthorized access, silent downgrades and unexplained residue. |
 
 Keep each consumer opt-in. On regression disable new admissions, drain or revoke leases, reconcile artifacts and return eligible future jobs to a previously approved route. Block work if no equivalent route is qualified. Never move an uncertain in-flight effect to another backend.
+
+## Provider selection and duplication review · 2026-12-13
+
+Source review only. The choices below specify the first experiment. No host, isolation class, cost saving or production readiness has been demonstrated. Pin revisions, image digests and notices in the experiment report. Recheck upstream behavior at those revisions.
+
+| Need | Evidence and decision | What to avoid |
+| --- | --- | --- |
+| Desktop provisioning | Start with the [OpenSandbox desktop example](https://github.com/opensandbox-group/OpenSandbox/blob/main/examples/desktop/main.py). It already brings up a virtual X display and a VNC path with a noVNC URL. Use one desktop inside the existing lease. | A second VM manager, public VNC ports or copying example credentials into links or logs. |
+| Live preview and handoff | Use [noVNC](https://github.com/novnc/noVNC) through a private authenticated WebSocket proxy. [OpenMausBot's viewer](https://github.com/milind-soni/OpenMausBot/blob/main/src/lib/desktop-connection.ts) uses the same client plus application-specific relay and platform helpers. Study its UX. | Embedding an entire bot server to display pixels. Its [stdio MCP tools](https://github.com/milind-soni/OpenMausBot/blob/main/docs/mcp-server.md) coordinate bots and explicitly exclude VM lifecycle. Review [licensing boundaries](https://github.com/milind-soni/OpenMausBot/blob/main/LICENSING.md) before any code reuse. |
+| GUI input | Test bounded X11 actions with [xdotool](https://github.com/jordansissel/xdotool) on the lease's own display. Evaluate [Cua](https://github.com/trycua/cua) for richer UI inspection if it can target only that display. | Host desktop access, arbitrary shell interpolation or assuming X11 behavior on Wayland. |
+| Desktop alternative | Compare [ScreenEnv](https://github.com/huggingface/screenenv/blob/main/src/screenenv/remote_provider/docker/provider.py) only if its action interface saves work. Its Docker provider owns containers. Test [KasmVNC](https://github.com/kasmtech/KasmVNC) as a whole streaming alternative if latency or bandwidth is inadequate. | Running ScreenEnv's Docker provider inside a lease or assuming KasmVNC is a drop-in noVNC endpoint. |
+| Browser | Start with [Playwright](https://github.com/microsoft/playwright/blob/main/packages/playwright-core/src/client/browserType.ts) inside the lease. Prefer its native protocol. For an already running Chromium instance, test private CDP attachment. Compare [Browser Use](https://github.com/browser-use/browser-use/blob/main/browser_use/browser/browser.py) only on tasks that need adaptive navigation. | Creating another browser per tool call, relying on unsupported CDP headers, exporting debug endpoints or sending private data to an unapproved model. |
+
+### Ownership and handoff
+
+Use upstream lifecycle primitives before adding code. The gateway stores authorization, reservations and correlation with provider IDs. OpenSandbox manages the actual sandbox. The consumer owns the business task, queue priority and acceptance. Allow one outstanding capacity ticket per attempt. If the provider cannot admit work by the claim deadline, cancel the ticket and let the caller reschedule. Never maintain two independently retrying work queues.
+
+Start viewers read-only with input blocked at the server. An approved takeover pauses the agent, drains pending input and advances an input generation before granting one operator control. Enforce it on every action including clipboard and file transfer, both disabled by default. If the viewer disconnects, revoke control and pause. Resume only after authorization and a fresh screen read. Close sockets on expiry. If the proxy cannot enforce this, ship view-only or disable viewing entirely.
+
+### Experiment and retirement criteria
+
+1. Run the same pinned workload on the current route and candidate separately with synthetic data. Include a CLI build, a browser task, a native GUI edit with takeover and two concurrent agents. Repeat cold and warm runs on the same host. Never dual-run real external effects.
+2. Record task success, queue and ready p95, peak memory, CPU seconds, browser process count, streamed bytes, model cost, input latency and teardown time. Count services, dependencies and custom maintenance paths added and removed. Compare idle and peak inventory after repeated acquire/release cycles.
+3. Test owner mismatch, stale input, failed renewal, restart, exhausted quotas and loss of the viewer. Require zero unauthorized actions, leaked state, duplicate effects or residual compute after reconciliation. Set performance and budget limits before testing. Reject candidates that add operational complexity without a measured benefit.
+4. Enable one qualified profile at a time. Stop new admissions on regression, reconcile active leases, retain audit evidence and restore the previous qualified route for new work only. Remove superseded launchers, dependencies, flags and runbook steps only after a rollback drill and a caller inventory show they are unused. Preserve historical evidence and independent safety probes.
