@@ -119,13 +119,19 @@ class TypedGatewayAdapter:
             actual_endpoint_variant = requested_endpoint_selector
         if not isinstance(actual_endpoint_variant, str) or not actual_endpoint_variant.strip():
             raise ValueError(f"{self.name} response omitted actual_endpoint_variant")
+        # response.route carries the OBSERVED (actual) identity.  A payload's
+        # route_provider/route_model/route_gateway/route_endpoint_variant are
+        # the REQUESTED selector shape (e.g. a runner slug such as the model
+        # id, while the provider reports a display name and a dated resolved
+        # model); they must not overwrite the actual identity here.  The
+        # requested route is preserved distinctly on the response via
+        # requested_route=self.route and the requested_* selector fields
+        # validated below against the request.
         route_updates = {
-            "provider": payload.get("route_provider", actual_identity["actual_provider"]),
-            "model": payload.get("route_model", actual_identity["actual_model"]),
-            "gateway": payload.get("route_gateway", actual_identity["actual_gateway"]),
-            "endpoint_variant": payload.get(
-                "route_endpoint_variant", request.route.endpoint_variant
-            ),
+            "provider": actual_identity["actual_provider"],
+            "model": actual_identity["actual_model"],
+            "gateway": actual_identity["actual_gateway"],
+            "endpoint_variant": actual_endpoint_variant.strip(),
             "fallback_chain": self.route.fallback_chain,
         }
         if any(

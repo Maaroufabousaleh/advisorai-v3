@@ -668,8 +668,64 @@ class ProviderRoutePolicy(BaseModel):
             raise GatewayPolicyError(
                 "provider response endpoint fields do not match its actual route"
             )
-        if self.actual_identity_mode == "exact":
+        # Governed slug shape: the REQUESTED selector (pinned route provider,
+        # e.g. a model-id slug) and the OBSERVED actual provider (a display
+        # name, with a dated resolved model) live in different namespaces and
+        # are recorded distinctly -- requested_* vs actual_*/observed_*.
+        # Validation therefore gates the requested selector against the
+        # pinned route / allowlist and binds the actual identity to the
+        # observed identity, instead of requiring slug == display name.
+        # A response whose actual identity was tampered with (actual !=
+        # observed, selector outside the pinned route/allowlist, or an
+        # endpoint variant that is neither the pinned selector nor its
+        # proof) still rejects, fail-closed.
+        governed_identity = (
+            response.requested_provider_selector is not None
+            and response.observed_provider_name is not None
+            and response.requested_model is not None
+        )
+        if governed_identity:
+            if response.actual_provider != response.observed_provider_name:
+                raise GatewayPolicyError(
+                    "provider response actual provider does not match its observed provider"
+                )
+            resolved_model = response.resolved_endpoint_model or response.resolved_model
+            if resolved_model is not None and response.actual_model != resolved_model:
+                raise GatewayPolicyError(
+                    "provider response actual model does not match its resolved model"
+                )
             if (
+                response.requested_provider_selector != pinned_route.provider
+                or response.requested_model != pinned_route.model
+                or (
+                    response.requested_gateway is not None
+                    and response.requested_gateway != pinned_route.gateway
+                )
+            ):
+                raise GatewayPolicyError(
+                    "provider response selector differs from its pinned route"
+                )
+            if actual_endpoint_variant == response.observed_provider_name:
+                raise GatewayPolicyError("provider display name cannot be an endpoint variant")
+        if governed_identity:
+            actual_admitted = (
+                not self.provider_only
+                or response.requested_provider_selector in self.provider_only
+                or actual.provider in self.provider_only
+            ) and (
+                not self.model_only
+                or response.requested_model in self.model_only
+                or actual.model in self.model_only
+            )
+        else:
+            actual_admitted = self.admits_route(actual, actual=True)
+        if self.actual_identity_mode == "exact":
+            if governed_identity:
+                if actual.gateway != pinned_route.gateway:
+                    raise GatewayPolicyError(
+                        "provider returned an identity different from its pinned route"
+                    )
+            elif (
                 actual.provider != pinned_route.provider
                 or actual.model != pinned_route.model
                 or actual.gateway != pinned_route.gateway
@@ -677,23 +733,35 @@ class ProviderRoutePolicy(BaseModel):
                 raise GatewayPolicyError(
                     "provider returned an identity different from its pinned route"
                 )
-        elif self.actual_identity_mode == "allowlisted" and not self.admits_route(
-            actual, actual=True
-        ):
+        elif self.actual_identity_mode == "allowlisted" and not actual_admitted:
             raise GatewayPolicyError("provider returned an identity outside the reviewed allowlist")
         elif (
             self.actual_identity_mode == "dynamic"
             and self.route_tier is not RouteTier.CONTRIBUTOR_PUBLIC
         ):
             raise GatewayPolicyError("dynamic provider identities are public-only")
-        if (
+        if governed_identity and response.endpoint_selector_proof is not None:
+            if pinned_route.endpoint_variant and (
+                response.requested_endpoint_selector != pinned_route.endpoint_variant
+            ):
+                raise GatewayPolicyError(
+                    "provider response endpoint selector differs from its pinned route"
+                )
+            if pinned_route.endpoint_variant and actual_endpoint_variant not in (
+                pinned_route.endpoint_variant,
+                response.endpoint_selector_proof,
+            ):
+                raise GatewayPolicyError(
+                    "provider returned an endpoint variant different from its pinned route"
+                )
+        elif (
             pinned_route.endpoint_variant
             and actual_endpoint_variant != pinned_route.endpoint_variant
         ):
             raise GatewayPolicyError(
                 "provider returned an endpoint variant different from its pinned route"
             )
-        if not self.admits_route(actual, actual=True):
+        if not actual_admitted:
             raise GatewayPolicyError("provider returned an identity outside the route policy")
         if self.require_parameters and (
             response.input_price_per_million is None
@@ -1909,6 +1977,13 @@ class PolicyGateway:
                 raise GatewayPolicyError("provider response omitted resolved endpoint model")
             if not response.actual_gateway:
                 raise GatewayPolicyError("provider response omitted actual gateway identity")
+            if (
+                response.actual_provider is not None
+                and response.actual_provider != response.observed_provider_name
+            ):
+                raise GatewayPolicyError(
+                    "provider response actual provider does not match its observed provider"
+                )
             if response.actual_endpoint_variant == response.observed_provider_name:
                 raise GatewayPolicyError("provider display name cannot be an endpoint variant")
             if response.endpoint_selector_proof is None:
