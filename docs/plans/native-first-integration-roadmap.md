@@ -24,6 +24,10 @@ This is a **delivery sequence**, not a reset of the historical Phase 0–10 gate
 
 Global coverage expands by qualified market and data entitlement. For U.S. equities, freeze a reference listing universe and report discovery and data coverage by exchange and security type, including dated inactive records where licensed. Each source in the [equity plan](equity-data-and-research-integrations.md), [provider docs](../providers/read-only-integrations.md) and [technology register](../reference/technology-decision-register.md) gets a documented outcome in the coverage inventory. Sources with equivalent upstream data retain their provenance and get a specific cross-check or fallback job.
 
+## Private-use licensing scope
+
+Apply the [private-use development policy](../compliance/license-audit.md#current-private-use-development-policy) and root agent instructions. AdvisorAI is an owner-operated private workstation; hypothetical distribution or commercial-product clearance must not block a permitted local integration or research trial. Non-commercial, research-only and copyleft labels are not automatic rejection criteria. Check the actual terms for the intended activity, record the permitted scope, and keep restricted assets local. Preserve security, data entitlements, resource budgets and all admission gates. In particular, reopen research candidates blocked solely by distribution concerns; separately resolve any real use restrictions and compute/download budgets. Historical blocker records remain unchanged.
+
 ## Non-negotiable development rules
 
 1. **Real upstream first.** Call the installed, version-pinned upstream library/engine for its designated job. A wrapper, available import, injected test runner, mock, synthetic UI or home-built equivalent cannot close that integration milestone. Keep mocks for fault unit tests only; the gate additionally requires a real native execution trace.
