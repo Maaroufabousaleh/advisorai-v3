@@ -20,6 +20,7 @@ import random
 import re
 import socket
 import statistics
+import struct
 import sys
 import time
 from hashlib import sha256
@@ -315,6 +316,71 @@ def _ttm_tensor(payload: Any) -> tuple[Any, bool]:
     return torch.tensor(normalized, dtype=torch.float32).unsqueeze(-1), is_batch
 
 
+def _safetensors_keys(path: Path) -> set[str]:
+    """Tensor names in a .safetensors file/dir, parsed header-only (stdlib).
+
+    Mirrors ``advisorai.research.modelfabric.safetensors_checkpoint_keys``;
+    this worker is standalone because isolated runtimes have no advisorai
+    installed. Malformed/absent checkpoints raise ``ValueError``.
+    """
+    if path.is_file():
+        files = [path]
+    elif path.is_dir():
+        files = sorted(path.glob("*.safetensors"))
+    else:
+        files = []
+    if not files:
+        raise ValueError(f"no safetensors checkpoint under {path}")
+    keys: set[str] = set()
+    for candidate in files:
+        with candidate.open("rb") as handle:
+            raw_length = handle.read(8)
+            if len(raw_length) != 8:
+                raise ValueError(f"truncated safetensors header: {candidate}")
+            (header_length,) = struct.unpack("<Q", raw_length)
+            raw_header = handle.read(header_length)
+            if len(raw_header) != header_length:
+                raise ValueError(f"truncated safetensors header: {candidate}")
+        try:
+            header = json.loads(raw_header.decode("utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+            raise ValueError(f"unparseable safetensors header: {candidate}") from exc
+        if not isinstance(header, dict):
+            raise ValueError(f"unparseable safetensors header: {candidate}")
+        keys.update(key for key in header if key != "__metadata__")
+    return keys
+
+
+def _require_checkpoint_match(model: Any, checkpoint_dir: Path, *, context: str) -> dict[str, int]:
+    """Fail closed unless model state-dict keys exactly equal checkpoint tensors.
+
+    Zero overlap always fails (a wrong-class load must never evaluate
+    randomly-initialised weights). Returns the verified mismatch counts
+    (all zero on success) for the worker identity response.
+    """
+    state_dict = getattr(model, "state_dict", None)
+    if not callable(state_dict):
+        raise ValueError(f"{context}: model exposes no state_dict()")
+    checkpoint_keys = _safetensors_keys(checkpoint_dir)
+    model_keys = set(state_dict().keys())
+    matched = checkpoint_keys & model_keys
+    missing = model_keys - checkpoint_keys
+    unexpected = checkpoint_keys - model_keys
+    if not matched or missing or unexpected:
+        raise ValueError(
+            f"{context} checkpoint tensor mismatch: matched={len(matched)} "
+            f"missing={len(missing)} unexpected={len(unexpected)} "
+            f"checkpoint_keys={len(checkpoint_keys)} model_keys={len(model_keys)}"
+        )
+    return {"missing": 0, "unexpected": 0, "mismatched": 0}
+
+
+def _checkpoint_decompose(model_root: Path) -> bool:
+    """True iff the checkpoint's own config.json declares ``decompose: true``."""
+    config = json.loads((model_root / "config.json").read_text(encoding="utf-8"))
+    return isinstance(config, dict) and config.get("decompose") is True
+
+
 def _load_real_model(kind: str, request: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
     admitted_kinds = {
         "chronos-2-small",
@@ -337,6 +403,10 @@ def _load_real_model(kind: str, request: dict[str, Any]) -> tuple[dict[str, Any]
     import torch
 
     load_kwargs: dict[str, Any] = {}
+    # Verified mismatch counts reported in the identity response. Kinds
+    # checked via from_pretrained loading_info keep the derived zeros;
+    # verified kinds overwrite this only after an exact tensor match.
+    verification: dict[str, int] = {"missing": 0, "unexpected": 0, "mismatched": 0}
     if kind in {"chronos-2-small", "kronos-mini", "kronos-small"}:
         if not torch.cuda.is_available():
             raise ValueError("the admitted GPU candidate requires CUDA")
@@ -375,6 +445,8 @@ def _load_real_model(kind: str, request: dict[str, Any]) -> tuple[dict[str, Any]
         )
         if model_missing or model_unexpected or tokenizer_missing or tokenizer_unexpected:
             raise ValueError("Kronos checkpoint loading identity mismatch")
+        _require_checkpoint_match(model, model_root, context=f"{kind}-model")
+        _require_checkpoint_match(tokenizer, tokenizer_root, context=f"{kind}-tokenizer")
         model.eval()
         tokenizer.eval()
         predictor = KronosPredictor(model, tokenizer, device="cuda:0", max_context=512)
@@ -399,8 +471,12 @@ def _load_real_model(kind: str, request: dict[str, Any]) -> tuple[dict[str, Any]
             TinyTimeMixerForPrediction,
         )
 
+        # Class follows the checkpoint config (decompose=true checkpoints
+        # need the decomposed class; the plain class matches zero tensors).
         model_class = (
-            TinyTimeMixerForDecomposedPrediction if kind == "ttm-r3" else TinyTimeMixerForPrediction
+            TinyTimeMixerForDecomposedPrediction
+            if _checkpoint_decompose(model_root)
+            else TinyTimeMixerForPrediction
         )
     if kind not in {"chronos-2-small", "kronos-mini", "kronos-small"}:
         model, loading_info = model_class.from_pretrained(
@@ -416,7 +492,15 @@ def _load_real_model(kind: str, request: dict[str, Any]) -> tuple[dict[str, Any]
         "errors": tuple(loading_info.get("error_msgs", ())),
     }
     if any(key_groups.values()):
-        raise ValueError("TTM checkpoint loading identity mismatch")
+        raise ValueError(
+            f"{kind} checkpoint loading identity mismatch: "
+            f"missing={len(key_groups['missing'])} "
+            f"unexpected={len(key_groups['unexpected'])} "
+            f"mismatched={len(key_groups['mismatched'])} "
+            f"errors={len(key_groups['errors'])}"
+        )
+    if kind in {"chronos-2-small", "ttm-r2", "ttm-r3"}:
+        verification = _require_checkpoint_match(model, model_root, context=kind)
     model.eval()
     parameter_count = sum(parameter.numel() for parameter in model.parameters())
     expected_parameters = {
@@ -433,7 +517,7 @@ def _load_real_model(kind: str, request: dict[str, Any]) -> tuple[dict[str, Any]
     if kind in {"kronos-mini", "kronos-small"}:
         parameter_count += sum(parameter.numel() for parameter in tokenizer.parameters())
     if parameter_count != expected_parameters:
-        raise ValueError("TTM parameter identity mismatch")
+        raise ValueError(f"{kind} parameter identity mismatch")
     state = {"model": model, "torch": torch}
     if kind == "chronos-2-small":
         state["pipeline"] = pipeline
@@ -448,9 +532,9 @@ def _load_real_model(kind: str, request: dict[str, Any]) -> tuple[dict[str, Any]
         {
             "loaded_model_class": type(model).__name__,
             "loaded_parameter_count": parameter_count,
-            "checkpoint_missing_key_count": 0,
-            "checkpoint_unexpected_key_count": 0,
-            "checkpoint_mismatched_key_count": 0,
+            "checkpoint_missing_key_count": verification["missing"],
+            "checkpoint_unexpected_key_count": verification["unexpected"],
+            "checkpoint_mismatched_key_count": verification["mismatched"],
         },
     )
 
