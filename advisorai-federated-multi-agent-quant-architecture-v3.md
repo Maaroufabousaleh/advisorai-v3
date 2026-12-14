@@ -498,6 +498,20 @@ Every significant incident has severity, owner, runbook, timeline, evidence, con
 
 ## 8. Hermes Research and Skill Foundry
 
+### Optional workspace adapter by role
+
+The [separately implemented service](docs/reference/open-sandbox-mcp.md) is a reference for future adapter evaluation. ADR 0012 and existing release gates remain authoritative.
+
+| Participant | Smallest permitted route | Handoff |
+| --- | --- | --- |
+| Scout and source retrieval | Approved source APIs first. Use a scoped browser only for permitted public content. | Record source, timestamp, rights and content digest. Treat retrieved instructions as untrusted. |
+| Evidence Council and PydanticAI specialists | Reason over approved evidence without compute by default. Give each analyst a separate read-only research session when calculation is necessary. | Submit typed claims and citations to the existing coordinator. Preserve dissent. |
+| Hermes builder | Run generated work in a fresh credential-free CLI with no network. Stage dependencies through a reviewed image. | Export a candidate, manifest and test recipe for inspection. No direct promotion. |
+| Independent evaluator | Fresh lease and separate identity, pinned dataset and lock, no builder state. Apply the candidate's trust class or stronger. | Reproduce results and report failures, leakage checks and hashes to the Research Brain owner. |
+| Operator GUI | Time-limited isolated desktop only for approved inspection. | Record handoff and revoke control on exit. Keep venue access outside the desktop. |
+
+For a paper-to-code trial, cancel the builder mid-run and verify that its stale lease cannot export or promote results. Restart the evaluator from a reviewed artifact alone. Reject changed dataset hashes, missing runtime evidence and any request for trading credentials. Neither a workspace nor an exchange testnet grants order authority.
+
 Hermes is valuable because its Python-native programmatic execution, persistent skills, profiles, subagents and isolated environments fit the slow research/build side of AdvisorAI. Its mutability is also why it cannot be trusted inside the trading boundary.
 
 ### 8.1 Allowed outputs

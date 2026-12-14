@@ -59,6 +59,8 @@ The diagram shows the currently implemented authority path, not a promise of a p
 
 ## Runtime boundaries
 
+**Proposed external execution option.** See the [OpenSandbox and MCP contract](../reference/open-sandbox-mcp.md) and ADR 0012. One logical Advisor can delegate to multiple agents. Give each a distinct workspace identity even when they contribute to the same hypothesis. Share only approved immutable artifacts. Keep model routing, GPU admission, Research Brain writes, RiskKernel, OMS and reconciliation in their existing owners.
+
 | Boundary | Responsibility | Explicitly not responsible for | Main implementation |
 | --- | --- | --- | --- |
 | Collectors | Acquire source payloads, identify origins, record retrieval and health metadata | Approving a trade or mutating the risk ledger | [`collectors/`](../../src/advisorai/collectors/) |
