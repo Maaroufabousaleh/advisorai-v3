@@ -15,8 +15,8 @@ import pytest
 
 from advisorai.gateway.adapters import TypedGatewayAdapter
 from advisorai.gateway.policy import (
-    GatewayPolicyError,
     GatewayPolicyConfig,
+    GatewayPolicyError,
     PolicyGateway,
     ProviderRoutePolicy,
     ProviderTerms,

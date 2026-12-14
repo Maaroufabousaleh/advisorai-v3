@@ -702,9 +702,7 @@ class ProviderRoutePolicy(BaseModel):
                     and response.requested_gateway != pinned_route.gateway
                 )
             ):
-                raise GatewayPolicyError(
-                    "provider response selector differs from its pinned route"
-                )
+                raise GatewayPolicyError("provider response selector differs from its pinned route")
             if actual_endpoint_variant == response.observed_provider_name:
                 raise GatewayPolicyError("provider display name cannot be an endpoint variant")
         if governed_identity:
