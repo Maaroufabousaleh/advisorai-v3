@@ -505,7 +505,7 @@ def run_chronos_worker(panels_path: Path, out_path: Path) -> dict[str, Any]:
     for panel in data["panels"]:
         assets = panel["assets"]
         # Chronos2Pipeline (chronos-forecasting) wants [n_series, 1, context].
-        tensor = torch.tensor([a["close"] for a in assets], dtype=torch.float32).unsqueeze(1).to("cuda")
+        tensor = torch.tensor([a["close"] for a in assets], dtype=torch.float32).unsqueeze(1)  # CPU: pipeline pins/moves internally
         t1 = time.monotonic()
         out = pipeline.predict_quantiles(
             tensor, prediction_length=HORIZON, quantile_levels=list(CHRONOS_QUANTILES),
