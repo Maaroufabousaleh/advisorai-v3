@@ -55,6 +55,13 @@ docs/evidence/kronos-real-bench-2026-12-13.{md,json}):
 - Latency/memory (per worker): load seconds, warm inference seconds per
   (origin) batch, peak VRAM (torch.cuda.max_memory_allocated), peak RAM
   delta (ru_maxrss). Chronos/Kronos on CUDA fp32.
+- Panel amendment (pre-run, after a timing smoke at batch 32/96 showed
+  ~0.4-0.6 s per asset-seed for Kronos-small batched): per origin the panel
+  is the top-48 eligible assets by trailing-63d dollar volume at the cutoff
+  (PIT, deterministic, computed from context only). The universe remains
+  the 105-sym provider; the cap is a disclosed compute budget choice, applied
+  identically to every model and baseline so comparisons stay paired.
+  Eligible counts before the cap are recorded in the evidence JSON.
 - VERDICT RULE (fixed now): a Kronos model is "superior" ONLY if it beats
   the statistical baseline (momentum-sign) on BOTH rank IC and net utility
   in a majority of origins (> n_origins/2) AND is seed-stable (per-seed IC
@@ -100,7 +107,8 @@ KRONOS_TOKENIZER_REVISION = "0e0117387f39004a9016484a186a908917e22426"
 CHRONOS_SMALL_REPO = "autogluon/chronos-2-small"
 CHRONOS_SMALL_REVISION = "ddec01313e50b6bc58ebaa92ede81bc24a3d9f9a"
 CHRONOS_QUANTILES = (0.1, 0.25, 0.5, 0.75, 0.9)
-KRONOS_BATCH = 32
+KRONOS_BATCH = 48
+PANEL_TOP_N = 48
 
 
 # ---------------------------------------------------------------------------
@@ -333,7 +341,12 @@ def load_panels(provider_root: Path, manifest_path: Path) -> dict[str, Any]:
                 "realized": row(bars.closes, fut_dates),
                 "realized_dates": fut_dates,
             })
-        panels.append({**origin, "assets": assets})
+        # Top-N PIT liquid by trailing-63d dollar volume (context only).
+        def trailing_dvol(a: dict[str, Any]) -> float:
+            return sum(c * v for c, v in zip(a["close"][-MOMENTUM_LOOKBACK:], a["volume"][-MOMENTUM_LOOKBACK:], strict=True))
+
+        assets_sorted = sorted(assets, key=trailing_dvol, reverse=True)
+        panels.append({**origin, "n_eligible": len(assets), "assets": assets_sorted[:PANEL_TOP_N]})
     return {
         "manifest_verified_files": len(manifest.get("provider_files") or {}),
         "manifest_dataset": manifest.get("dataset"),
@@ -363,8 +376,31 @@ def run_kronos_worker(model_repo: str, revision: str, panels_path: Path, out_pat
     import pandas as pd
     import torch
 
-    sys.path.insert(0, str(REPO_ROOT / "src"))
-    from advisorai.research.modelfabric import _load_kronos_modules
+    # Inline copy of modelfabric._load_kronos_modules (file-path loading):
+    # the GPU venv intentionally carries only the pinned bench deps, so the
+    # advisorai package import chain (duckdb etc.) must not be triggered.
+    import importlib.util
+    import types
+
+    def _load_kronos_modules(kronos_src: Path):
+        pkg_dir = kronos_src / "model"
+        def _load(name: str, path: Path) -> types.ModuleType:
+            spec = importlib.util.spec_from_file_location(name, path)
+            if spec is None or spec.loader is None:
+                raise ImportError(f"cannot load {name} from {path}")
+            module = importlib.util.module_from_spec(spec)
+            sys.modules[name] = module
+            spec.loader.exec_module(module)
+            return module
+
+        upstream = _load("advisorai_kronos_module", pkg_dir / "module.py")
+        stub = types.ModuleType("model")
+        stub.__path__ = [str(pkg_dir)]
+        stub.advisorai_kronos_src = str(pkg_dir)  # type: ignore[attr-defined]
+        sys.modules["model"] = stub
+        sys.modules["model.module"] = upstream
+        kronos_mod = _load("advisorai_kronos_upstream", pkg_dir / "kronos.py")
+        return kronos_mod.Kronos, kronos_mod.KronosTokenizer, kronos_mod.KronosPredictor
 
     import resource
 
@@ -436,7 +472,11 @@ def run_chronos_worker(panels_path: Path, out_path: Path) -> dict[str, Any]:
     import resource
 
     import torch
-    from transformers import Chronos2Pipeline
+
+    try:  # transformers first, chronos-forecasting second (modelfabric order)
+        from transformers import Chronos2Pipeline
+    except ImportError:
+        from chronos import Chronos2Pipeline  # type: ignore[import]
 
     rss0 = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
     t0 = time.monotonic()
@@ -445,7 +485,16 @@ def run_chronos_worker(panels_path: Path, out_path: Path) -> dict[str, Any]:
     torch.cuda.reset_peak_memory_stats()
     random.seed(SEEDS[0])
     torch.manual_seed(SEEDS[0])
-    pipeline = Chronos2Pipeline.from_pretrained(str(snap), local_files_only=True, dtype=torch.float32)
+    pipeline = None
+    _errors = []
+    for _extra in ({"dtype": torch.float32}, {"torch_dtype": torch.float32}, {}):
+        try:
+            pipeline = Chronos2Pipeline.from_pretrained(str(snap), local_files_only=True, **_extra)
+            break
+        except Exception as _exc:  # noqa: BLE001
+            _errors.append(f"{type(_exc).__name__}: {_exc}")
+    if pipeline is None:
+        raise RuntimeError(f"Chronos load failed: {_errors}")
     inner = getattr(pipeline, "model", pipeline)
     if hasattr(inner, "to"):
         inner.to(device="cuda", dtype=torch.float32)
@@ -455,23 +504,35 @@ def run_chronos_worker(panels_path: Path, out_path: Path) -> dict[str, Any]:
     infer_s_total = 0.0
     for panel in data["panels"]:
         assets = panel["assets"]
-        tensor = torch.tensor([a["close"] for a in assets], dtype=torch.float32).to("cuda")
+        # Chronos2Pipeline (chronos-forecasting) wants [n_series, 1, context].
+        tensor = torch.tensor([a["close"] for a in assets], dtype=torch.float32).unsqueeze(1).to("cuda")
         t1 = time.monotonic()
         out = pipeline.predict_quantiles(
             tensor, prediction_length=HORIZON, quantile_levels=list(CHRONOS_QUANTILES),
         )
         infer_s_total += time.monotonic() - t1
-        arr = out[0].detach().cpu().float() if isinstance(out, tuple) else out.detach().cpu().float()
-        # arr: [n_assets, horizon, n_quantiles] or [n_assets, n_quantiles, horizon]
-        if arr.ndim == 3 and arr.shape[1] == len(CHRONOS_QUANTILES) and arr.shape[2] == HORIZON:
-            arr = arr.permute(0, 2, 1)
         per_asset: dict[str, Any] = {}
-        for i, a in enumerate(assets):
-            cols = arr[i].tolist()
-            per_asset[a["symbol"]] = {
-                str(q): [float(cols[t][j]) for t in range(HORIZON)]
-                for j, q in enumerate(CHRONOS_QUANTILES)
-            }
+        if isinstance(out, tuple):  # chronos-forecasting: (list_of_series_tensors, means)
+            series_list = out[0]
+            for i, a in enumerate(assets):
+                t = series_list[i].detach().cpu().float()
+                if t.shape[0] == len(CHRONOS_QUANTILES) and t.shape[1] == HORIZON:
+                    t = t.t().contiguous()
+                cols = t.reshape(HORIZON, len(CHRONOS_QUANTILES)).tolist()
+                per_asset[a["symbol"]] = {
+                    str(q): [float(cols[tt][j]) for tt in range(HORIZON)]
+                    for j, q in enumerate(CHRONOS_QUANTILES)
+                }
+        else:
+            arr = out.detach().cpu().float()
+            if arr.ndim == 3 and arr.shape[1] == len(CHRONOS_QUANTILES) and arr.shape[2] == HORIZON:
+                arr = arr.permute(0, 2, 1)
+            for i, a in enumerate(assets):
+                cols = arr[i].tolist()
+                per_asset[a["symbol"]] = {
+                    str(q): [float(cols[tt][j]) for tt in range(HORIZON)]
+                    for j, q in enumerate(CHRONOS_QUANTILES)
+                }
         results[panel["cutoff_date"]] = {"quantiles_per_asset": per_asset}
     out = {
         "model_repo": CHRONOS_SMALL_REPO,
@@ -602,6 +663,8 @@ def main() -> int:
     ap.add_argument("--work-dir", type=Path, default=Path("/tmp/kronos-real-work"))
     ap.add_argument("--evidence-out", type=Path, default=REPO_ROOT / "docs/evidence/kronos-real-bench-2026-12-13.json")
     ap.add_argument("--skip-gpu", action="store_true", help="load+score baselines only (smoke)")
+    ap.add_argument("--gpu-python", type=Path, default=Path("/tmp/gpu-bench-venv/bin/python"),
+                    help="pinned GPU venv python for worker subprocesses (parent may run under project venv)")
     args = ap.parse_args()
 
     t_start = time.monotonic()
@@ -615,7 +678,7 @@ def main() -> int:
     kronos_results: dict[str, Any] = {}
     chronos_quantiles: dict[str, Any] = {}
     if not args.skip_gpu:
-        py = sys.executable
+        py = str(args.gpu_python)
         jobs = [
             ("kronos-small", [py, __file__, "--worker-kronos", KRONOS_SMALL_REPO, KRONOS_SMALL_REVISION,
                               str(panels_path), str(args.work_dir / "kronos-small.json"), str(args.kronos_src)]),
@@ -671,7 +734,7 @@ def main() -> int:
         "data": {k: loaded[k] for k in loaded},
         "origins": [
             {"target": p["target"], "cutoff_date": p["cutoff_date"],
-             "realized_end_date": p["realized_end_date"], "n_assets": len(p["assets"])}
+             "realized_end_date": p["realized_end_date"], "n_assets": len(p["assets"]), "n_eligible": p.get("n_eligible")}
             for p in panels
         ],
         "seeds": list(SEEDS),
