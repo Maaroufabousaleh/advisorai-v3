@@ -85,9 +85,7 @@ def _profile_route(model_id: str) -> GatewayRoute:
     )
 
 
-def _payload(
-    model_id: str, observed: str, resolved: str, **updates: object
-) -> dict[str, object]:
+def _payload(model_id: str, observed: str, resolved: str, **updates: object) -> dict[str, object]:
     """Transport payload in the pre-fix slug shape (route_* = requested slug).
 
     The routing metadata carries the selected endpoint the proof is computed

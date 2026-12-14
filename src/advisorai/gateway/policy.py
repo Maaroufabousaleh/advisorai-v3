@@ -280,9 +280,7 @@ def _selected_endpoint(
     if not isinstance(available, list):
         return None
     selected = [
-        item
-        for item in available
-        if isinstance(item, Mapping) and item.get("selected") is True
+        item for item in available if isinstance(item, Mapping) and item.get("selected") is True
     ]
     return selected[0] if len(selected) == 1 else None
 
@@ -312,9 +310,7 @@ def _validate_selected_endpoint_binding(response: GatewayResponse) -> None:
     """
     endpoint = _selected_endpoint(response.routing_metadata)
     if endpoint is None:
-        raise GatewayPolicyError(
-            "provider response omitted the selected endpoint routing metadata"
-        )
+        raise GatewayPolicyError("provider response omitted the selected endpoint routing metadata")
     selected_provider = endpoint.get("provider") or endpoint.get("provider_name")
     if selected_provider != response.observed_provider_name:
         raise GatewayPolicyError(
@@ -793,11 +789,8 @@ class ProviderRoutePolicy(BaseModel):
             # observed actual, which lives in a different namespace) must be
             # admitted; the actual identity is bound separately above.
             actual_admitted = (
-                not self.provider_only
-                or response.requested_provider_selector in self.provider_only
-            ) and (
-                not self.model_only or response.requested_model in self.model_only
-            )
+                not self.provider_only or response.requested_provider_selector in self.provider_only
+            ) and (not self.model_only or response.requested_model in self.model_only)
         else:
             actual_admitted = self.admits_route(actual, actual=True)
         if self.actual_identity_mode == "exact":
