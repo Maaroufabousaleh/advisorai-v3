@@ -9,6 +9,7 @@ from uuid import uuid4
 import pytest
 
 from advisorai.decision import (
+    PROBABILITY_SUM_TOLERANCE,
     DecisionModelArtifact,
     DecisionModelInput,
     DecisionProposal,
@@ -156,3 +157,123 @@ def test_non_loopback_base_url_refused_at_construction():
 def test_loopback_variants_accepted():
     for url in ("http://127.0.0.1:18765", "http://localhost:18765", "http://[::1]:18765"):
         assert LayaSidecarAdapter(_artifact(), base_url=url, transport=FakeTransport()) is not None
+
+
+# --- Round-2 tolerance arm (prereg 2026-12-13 §2) -----------------------------
+
+_TOLERANT = {"probability_sum_tolerance": PROBABILITY_SUM_TOLERANCE}
+
+
+def _tolerant_adapter(response):
+    return _adapter(FakeTransport(response), **_TOLERANT)
+
+
+def test_tolerance_constant_is_2e4():
+    assert PROBABILITY_SUM_TOLERANCE == Decimal("0.0002")
+
+
+@pytest.mark.parametrize(
+    "probabilities,expected_argmax",
+    [
+        # sum 0.9998 (residual +0.0002): repaired onto argmax long.
+        ({"long": 0.6998, "short": 0.1, "flat": 0.2}, "long"),
+        # sum 1.0002 (residual -0.0002): repaired onto argmax long.
+        ({"long": 0.7002, "short": 0.1, "flat": 0.2}, "long"),
+        # sum 0.9999 with argmax short: residual lands on short, not choice.
+        ({"long": 0.1, "short": 0.6999, "flat": 0.2}, "short"),
+    ],
+)
+def test_tolerance_repairs_rounding_residual_to_argmax(probabilities, expected_argmax):
+    proposal = _tolerant_adapter(_valid_response(probabilities=probabilities)).propose(_input(), now=NOW)
+    assert proposal.stance is DecisionStance.LONG
+    assert proposal.abstained is False
+    assert sum(proposal.probabilities.values(), Decimal("0")) == Decimal("1")
+    expected = {key: Decimal(str(value)) for key, value in probabilities.items()}
+    expected[expected_argmax] += Decimal("1") - sum(expected.values(), Decimal("0"))
+    assert proposal.probabilities == expected
+
+
+@pytest.mark.parametrize(
+    "probabilities",
+    [
+        {"long": 0.71, "short": 0.1, "flat": 0.2},  # sum 1.01: adversarial +0.01
+        {"long": 0.61, "short": 0.1, "flat": 0.2},  # sum 0.91: off by 0.09
+        {"long": 0.7, "short": 0.1, "flat": 0.1},  # sum 0.9: adversarial -0.1
+        {"long": 0.7103, "short": 0.1, "flat": 0.2},  # sum 1.0103: outside tolerance
+        {"long": 0.7003, "short": 0.1, "flat": 0.2},  # sum 1.0003: just outside ±2e-4
+        {"long": 0.6997, "short": 0.1, "flat": 0.2},  # sum 0.9997: just outside ±2e-4
+    ],
+)
+def test_tolerance_adversarial_sums_abstain(probabilities):
+    proposal = _tolerant_adapter(_valid_response(probabilities=probabilities)).propose(_input(), now=NOW)
+    assert proposal.stance is DecisionStance.ABSTAIN
+    assert proposal.fallback_used is True
+    assert "schema_invalid" in proposal.rationale
+
+
+def test_strict_mode_rejects_every_non_one_sum_including_tolerance_band():
+    for probabilities in (
+        {"long": 0.6998, "short": 0.1, "flat": 0.2},
+        {"long": 0.7002, "short": 0.1, "flat": 0.2},
+    ):
+        proposal = _adapter(FakeTransport(_valid_response(probabilities=probabilities))).propose(
+            _input(), now=NOW
+        )
+        assert proposal.stance is DecisionStance.ABSTAIN
+        assert "schema_invalid" in proposal.rationale
+
+
+def test_tolerance_repair_tie_breaks_to_long_first():
+    # long and short tie at the argmax; the residual lands on long (fixed
+    # long > short > flat order), deterministically.
+    response = _valid_response(
+        choice="short",
+        probabilities={"long": 0.4, "short": 0.4, "flat": 0.1998},
+    )
+    proposal = _tolerant_adapter(response).propose(_input(), now=NOW)
+    assert proposal.abstained is False
+    assert proposal.probabilities["long"] == Decimal("0.4002")
+    assert proposal.probabilities["short"] == Decimal("0.4")
+    assert sum(proposal.probabilities.values(), Decimal("0")) == Decimal("1")
+
+
+def test_negative_tolerance_refused_at_construction():
+    with pytest.raises(ValueError, match="probability_sum_tolerance"):
+        _adapter(FakeTransport(), probability_sum_tolerance=Decimal("-0.001"))
+
+
+def test_kev_shaped_response_validates_with_confidence_only():
+    # Upstream kev.serve: model "kev-latest", choice answers carry
+    # `confidence` and `probabilities` but no `answer_confidence`.
+    answer = {
+        "type": "choice",
+        "choice": "short",
+        "confidence": 0.44,
+        "probabilities": {"long": 0.2, "short": 0.55, "flat": 0.2498},
+    }
+    response = {"model": "kev-latest", "answers": {"stance": answer}, "usage": {"input_tokens": 40}}
+    adapter = _adapter(
+        FakeTransport(response),
+        model="kev-latest",
+        backend_label="kev sidecar",
+        **_TOLERANT,
+    )
+    proposal = adapter.propose(_input(), now=NOW)
+    assert proposal.stance is DecisionStance.SHORT
+    assert proposal.calibrated_confidence == Decimal("0.44")
+    assert sum(proposal.probabilities.values(), Decimal("0")) == Decimal("1")
+    assert proposal.probabilities["short"] == Decimal("0.5502")
+    assert proposal.rationale.startswith("kev sidecar:")
+
+
+def test_kev_shaped_response_rejected_under_wrong_pinned_model():
+    answer = {
+        "type": "choice",
+        "choice": "short",
+        "confidence": 0.44,
+        "probabilities": {"long": 0.2, "short": 0.55, "flat": 0.25},
+    }
+    response = {"model": "kev-latest", "answers": {"stance": answer}}
+    proposal = _adapter(FakeTransport(response), **_TOLERANT).propose(_input(), now=NOW)
+    assert proposal.stance is DecisionStance.ABSTAIN
+    assert "schema_invalid" in proposal.rationale

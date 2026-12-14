@@ -204,7 +204,7 @@ class ReferenceDecisionAdapter:
             else "reference adapter: deterministic test directional stance",
         )
 
-from .laya_sidecar import LayaCallRecord, LayaSidecarAdapter  # noqa: E402
+from .laya_sidecar import PROBABILITY_SUM_TOLERANCE, LayaCallRecord, LayaSidecarAdapter  # noqa: E402
 from .remote import (  # noqa: E402  (remote imports the types defined above)
     RemoteCallRecord,
     RemoteDecisionAdapter,
@@ -221,4 +221,5 @@ __all__ = [
     "RemoteDecisionAdapter",
     "LayaCallRecord",
     "LayaSidecarAdapter",
+    "PROBABILITY_SUM_TOLERANCE",
 ]

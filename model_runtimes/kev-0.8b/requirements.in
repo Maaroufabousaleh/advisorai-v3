@@ -1,0 +1,22 @@
+# AdvisorAI Kev-0.8B sidecar runtime (WSL/Linux x86_64, CPython 3.12).
+# ISOLATED venv only (/tmp/omp-kev-venv): Kev is NOT on PyPI (`pip install kev`
+# is an unrelated ORM package) and hard-depends on transformers>=5.17, which
+# conflicts with the repo pin transformers>=5.5,<5.6. Never install into the
+# repo environment.
+#
+# Source (pinned): https://github.com/jaredpalmer/kev @ 3293aa87b21a121ea36939f684e740e9d1de9cc6
+#   git clone https://github.com/jaredpalmer/kev.git /tmp/kev-src && cd /tmp/kev-src
+#   git checkout 3293aa87b21a121ea36939f684e740e9d1de9cc6
+#   UV_TORCH_BACKEND=cpu UV_PROJECT_ENVIRONMENT=/tmp/omp-kev-venv uv sync --extra serve --python 3.12
+# Checkpoints (pinned, fetched on first serve, HF cache):
+#   adapter  jaredpalmer/kev-0.8b @ bf75a6a8848ea6960ff2ed108d9ed44c2941174f (Apache-2.0)
+#   base     Qwen/Qwen3.5-0.8B-Base (Apache-2.0, via adapter_config.json)
+#
+# Serve (CPU only; upstream server, no AdvisorAI wrapper — /v1/models is the
+# readiness probe, there is no /health route):
+#   CUDA_VISIBLE_DEVICES= KEV_DTYPE=bf16 /tmp/omp-kev-venv/bin/python -m kev.serve \
+#       --run jaredpalmer/kev-0.8b@bf75a6a8848ea6960ff2ed108d9ed44c2941174f \
+#       --host 127.0.0.1 --port 18766 --device cpu
+# Wire model name served: "kev-latest" (also "jev-latest"). Choice answers
+# carry {choice, confidence, probabilities}; no answer_confidence field.
+# Round-2 entry: docs/plans/decision-models-round2-prereg-2026-12-13.md §1.

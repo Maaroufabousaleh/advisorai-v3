@@ -22,7 +22,13 @@ Fail-closed contract (mirrors :class:`RemoteDecisionAdapter`):
 * transport, malformed, or schema-invalid responses (wrong model,
   unknown choice, probability keys other than long/short/flat,
   probabilities not summing to one, confidence out of range) yield a
-  typed ABSTAIN, never a coerced or renormalised stance;
+  typed ABSTAIN, never a coerced or renormalised stance. The one
+  preregistered exception (round 2, opt-in per instance via
+  ``probability_sum_tolerance``) repairs a probability sum off by at
+  most the tolerance by adding the residual to the argmax probability
+  at this boundary, so the downstream sum-to-1 validator (1e-6) sees
+  an exact 1; anything outside the tolerance still abstains, and the
+  default tolerance 0 keeps the strict round-1 behaviour byte-identical;
 * identity fields (mission, snapshot, artifact, evidence ids, expiry)
   are always stamped by this adapter from the request, never taken from
   the sidecar response;
@@ -58,6 +64,9 @@ DEFAULT_MODEL = "convaiinnovations/laya-typed-decisions"
 DEFAULT_BASE_URL = "http://127.0.0.1:18765"
 _LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
 _PROBABILITY_KEYS = frozenset({"long", "short", "flat"})
+_PROBABILITY_ORDER = ("long", "short", "flat")
+# Round-2 tolerance arm (docs/plans/decision-models-round2-prereg-2026-12-13.md §2).
+PROBABILITY_SUM_TOLERANCE = Decimal("0.0002")
 
 # Transport: (url, payload, timeout_seconds, headers) -> parsed JSON dict.
 Transport = Callable[[str, dict[str, Any], float, dict[str, str]], dict[str, Any]]
@@ -132,12 +141,16 @@ class LayaSidecarAdapter:
         horizon_hours: int = 1,
         api_key: str | None = None,
         transport: Transport | None = None,
+        probability_sum_tolerance: Decimal = Decimal("0"),
+        backend_label: str = "laya sidecar",
     ) -> None:
         parsed_url = urlparse(base_url)
         if parsed_url.scheme not in ("http", "https") or (parsed_url.hostname or "").lower() not in _LOOPBACK_HOSTS:
             raise ValueError("laya sidecar base_url must be a loopback HTTP(S) URL")
         if timeout_seconds <= 0 or horizon_hours < 1:
             raise ValueError("laya sidecar limits must be positive")
+        if not (Decimal("0") <= probability_sum_tolerance < Decimal("1")):
+            raise ValueError("probability_sum_tolerance must be in [0, 1)")
         self._artifact = artifact
         self._base_url = base_url.rstrip("/")
         self._model = model
@@ -146,6 +159,8 @@ class LayaSidecarAdapter:
         self._timeout_seconds = float(timeout_seconds)
         self._horizon = timedelta(hours=int(horizon_hours))
         self._api_key = api_key
+        self._probability_sum_tolerance = probability_sum_tolerance
+        self._backend_label = backend_label
         self._transport: Transport = transport or _urllib_transport
         self.calls: list[LayaCallRecord] = []
 
@@ -176,7 +191,7 @@ class LayaSidecarAdapter:
             expires_at=now + self._horizon,
             abstained=True,
             fallback_used=fallback,
-            rationale=f"laya sidecar adapter abstained: {reason}",
+            rationale=f"{self._backend_label} adapter abstained: {reason}",
         )
 
     def _state(self, request: DecisionModelInput) -> str:
@@ -215,8 +230,18 @@ class LayaSidecarAdapter:
         probabilities = {key: _decimal(value) for key, value in probabilities_raw.items()}
         if any(not (Decimal("0") <= value <= Decimal("1")) for value in probabilities.values()):
             raise ValueError("probability out of range")
-        if sum(probabilities.values(), Decimal("0")) != Decimal("1"):
-            raise ValueError("probabilities must sum to one")
+        total = sum(probabilities.values(), Decimal("0"))
+        if total != Decimal("1"):
+            if self._probability_sum_tolerance == 0 or abs(total - Decimal("1")) > self._probability_sum_tolerance:
+                raise ValueError("probabilities must sum to one")
+            # Tolerance mode: move the rounding residual onto the argmax
+            # probability (ties: first in long/short/flat order), making
+            # the sum exactly 1 for the downstream 1e-6 validator.
+            argmax_key = max(_PROBABILITY_ORDER, key=lambda key: probabilities[key])
+            repaired = probabilities[argmax_key] + (Decimal("1") - total)
+            if not (Decimal("0") <= repaired <= Decimal("1")):
+                raise ValueError("probability out of range after tolerance repair")
+            probabilities[argmax_key] = repaired
         # `answer_confidence` is Laya's calibrated confidence; `confidence`
         # is its entropy-based companion. Prefer the calibrated field and
         # validate whichever is present; never invent one.
@@ -249,7 +274,7 @@ class LayaSidecarAdapter:
             expires_at=now + self._horizon,
             abstained=False,
             fallback_used=False,
-            rationale="laya sidecar: typed choice over the evidence packet",
+            rationale=f"{self._backend_label}: typed choice over the evidence packet",
         )
 
     def propose(self, request: DecisionModelInput, *, now: datetime) -> DecisionProposal:
