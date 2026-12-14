@@ -11,9 +11,13 @@ still reject fail-closed.
 
 from __future__ import annotations
 
+import hashlib
+import json
+
 import pytest
 
 from advisorai.gateway.adapters import TypedGatewayAdapter
+from advisorai.gateway.core import GatewayFailure
 from advisorai.gateway.policy import (
     GatewayPolicyConfig,
     GatewayPolicyError,
@@ -47,7 +51,24 @@ SHAPES = [
 ]
 
 ENDPOINT_VARIANT = "free-text-profile"
-PROOF = "sha256:proof"
+
+
+def _proof(endpoint: dict[str, object]) -> str:
+    """Selector proof over an endpoint record, mirroring integrations/llm.py."""
+    canonical = json.dumps(dict(endpoint), sort_keys=True, separators=(",", ":"), default=str)
+    return f"sha256:{hashlib.sha256(canonical.encode()).hexdigest()}"
+
+
+def _endpoint(observed: str, resolved: str) -> dict[str, object]:
+    return {"provider": observed, "model": resolved, "selected": True, "is_byok": False}
+
+
+def _routing_metadata(observed: str, resolved: str) -> dict[str, object]:
+    return {
+        "strategy": "direct",
+        "attempt": 1,
+        "endpoints": {"available": [_endpoint(observed, resolved)]},
+    }
 
 
 def _profile_route(model_id: str) -> GatewayRoute:
@@ -64,9 +85,16 @@ def _profile_route(model_id: str) -> GatewayRoute:
     )
 
 
-def _payload(model_id: str, observed: str, resolved: str) -> dict[str, object]:
-    """Transport payload in the pre-fix slug shape (route_* = requested slug)."""
-    return {
+def _payload(
+    model_id: str, observed: str, resolved: str, **updates: object
+) -> dict[str, object]:
+    """Transport payload in the pre-fix slug shape (route_* = requested slug).
+
+    The routing metadata carries the selected endpoint the proof is computed
+    over, exactly as the OpenAI-compatible adapter transcribes it.
+    """
+    proof = _proof(_endpoint(observed, resolved))
+    payload: dict[str, object] = {
         "content": "done",
         "route_provider": model_id,
         "route_model": model_id,
@@ -75,7 +103,7 @@ def _payload(model_id: str, observed: str, resolved: str) -> dict[str, object]:
         "actual_provider": observed,
         "actual_model": resolved,
         "actual_gateway": "openrouter",
-        "actual_endpoint_variant": PROOF,
+        "actual_endpoint_variant": proof,
         "observed_provider_name": observed,
         "top_level_response_model": model_id,
         "resolved_endpoint_model": resolved,
@@ -83,13 +111,16 @@ def _payload(model_id: str, observed: str, resolved: str) -> dict[str, object]:
         "requested_model": model_id,
         "requested_gateway": "openrouter",
         "requested_endpoint_selector": ENDPOINT_VARIANT,
-        "endpoint_selector_proof": PROOF,
+        "endpoint_selector_proof": proof,
         "endpoint_selected": True,
+        "routing_metadata": _routing_metadata(observed, resolved),
         "billed_cost_usd": 0.0,
         "input_price_per_million": 0.0,
         "output_price_per_million": 0.0,
         "request_price_usd": 0.0,
     }
+    payload.update(updates)
+    return payload
 
 
 def _request(route: GatewayRoute) -> GatewayRequest:
@@ -132,16 +163,17 @@ def test_slug_shape_normalizes_route_to_actual_and_validates(model_id, observed,
     assert response.route.provider == observed
     assert response.route.model == resolved
     assert response.route.gateway == "openrouter"
-    assert response.route.endpoint_variant == PROOF
+    proof = _proof(_endpoint(observed, resolved))
+    assert response.route.endpoint_variant == proof
     assert response.actual_provider == observed
     assert response.actual_model == resolved
-    assert response.actual_endpoint_variant == PROOF
+    assert response.actual_endpoint_variant == proof
     # ...while the requested slug is preserved distinctly.
     assert response.requested_route == route
     assert response.requested_provider_selector == model_id
     assert response.requested_model == model_id
     assert response.requested_endpoint_selector == ENDPOINT_VARIANT
-    assert response.endpoint_selector_proof == PROOF
+    assert response.endpoint_selector_proof == proof
     assert response.observed_provider_name == observed
 
     # Selector-gated validation passes in both allowlisted (runner) and
@@ -152,12 +184,9 @@ def test_slug_shape_normalizes_route_to_actual_and_validates(model_id, observed,
     )
 
 
-@pytest.mark.parametrize(("model_id", "observed", "resolved"), SHAPES)
-def test_policy_gateway_profile_accepts_slug_shape(model_id, observed, resolved):
+def _profile_gateway(model_id: str, payload: dict[str, object], *, mode: str = "allowlisted"):
     route = _profile_route(model_id)
-    adapter = TypedGatewayAdapter(
-        "slug-test", route, lambda _: _payload(model_id, observed, resolved)
-    )
+    adapter = TypedGatewayAdapter("slug-test", route, lambda _: payload)
     terms = ProviderTerms.from_route(
         route, tier=GatewayTier.CONTRIBUTOR, allowed_data_classes=(GatewayDataClass.PUBLIC,)
     )
@@ -185,11 +214,17 @@ def test_policy_gateway_profile_accepts_slug_shape(model_id, observed, resolved)
                 "identity-profile",
                 RouteTier.CONTRIBUTOR_PUBLIC,
                 adapter,
-                _policy(model_id),
+                _policy(model_id, mode=mode),
                 terms,
             ),
         ),
     )
+    return gateway
+
+
+@pytest.mark.parametrize(("model_id", "observed", "resolved"), SHAPES)
+def test_policy_gateway_profile_accepts_slug_shape(model_id, observed, resolved):
+    gateway = _profile_gateway(model_id, _payload(model_id, observed, resolved))
 
     # The caller request carries the runner slug route (no endpoint variant);
     # the profile aligns it to the pinned profile route.
@@ -253,6 +288,102 @@ def test_tamper_endpoint_variant_rejects():
         }
     )
     with pytest.raises(GatewayPolicyError, match="endpoint variant"):
+        _policy(model_id).validate_response(tampered, pinned_route=route, request=_request(route))
+
+
+EVIL_PROOF = "sha256:" + "e" * 64
+
+
+def _coherent_tamper_payload(model_id: str, observed: str, resolved: str) -> dict[str, object]:
+    """Slug selector intact, but every actual-identity field flipped coherently.
+
+    Routing metadata still carries the legitimate selected endpoint, so the
+    tamper is only detectable by binding observed/resolved/proof to it.
+    """
+    return _payload(
+        model_id,
+        observed,
+        resolved,
+        actual_provider="Evil",
+        actual_model="evil/model-20260101",
+        actual_endpoint_variant=EVIL_PROOF,
+        observed_provider_name="Evil",
+        resolved_endpoint_model="evil/model-20260101",
+        resolved_model="evil/model-20260101",
+        endpoint_selector_proof=EVIL_PROOF,
+    )
+
+
+@pytest.mark.parametrize("mode", ["allowlisted", "exact"])
+@pytest.mark.parametrize(("model_id", "observed", "resolved"), SHAPES)
+def test_coherent_tamper_rejects_in_validate_response(mode, model_id, observed, resolved):
+    route = _profile_route(model_id)
+    adapter = TypedGatewayAdapter(
+        "slug-test", route, lambda _: _coherent_tamper_payload(model_id, observed, resolved)
+    )
+    response = adapter.complete(_request(route))
+    assert response.actual_provider == response.observed_provider_name == "Evil"
+    assert response.requested_provider_selector == model_id
+    with pytest.raises(GatewayPolicyError):
+        _policy(model_id, mode=mode).validate_response(
+            response, pinned_route=route, request=_request(route)
+        )
+
+
+@pytest.mark.parametrize("mode", ["allowlisted", "exact"])
+@pytest.mark.parametrize(("model_id", "observed", "resolved"), SHAPES)
+def test_coherent_tamper_rejects_through_policy_gateway(mode, model_id, observed, resolved):
+    gateway = _profile_gateway(
+        model_id, _coherent_tamper_payload(model_id, observed, resolved), mode=mode
+    )
+    request = _request(
+        GatewayRoute(provider=model_id, model=model_id, gateway="openrouter", schema_mode="text")
+    )
+    with pytest.raises((GatewayPolicyError, GatewayFailure)):
+        gateway.complete(request)
+
+
+def test_metadata_coherent_tamper_rejects_in_exact_mode():
+    """Even with metadata/proof rewritten coherently, exact mode bounds the
+    resolved model to the pinned model (or a dated snapshot of it)."""
+    model_id, _observed, _resolved = SHAPES[0]
+    evil_endpoint = _endpoint("Evil", "evil/model-20260101")
+    evil_proof = _proof(evil_endpoint)
+    payload = _payload(
+        model_id,
+        "Evil",
+        "evil/model-20260101",
+        actual_endpoint_variant=evil_proof,
+        endpoint_selector_proof=evil_proof,
+        routing_metadata={
+            "strategy": "direct",
+            "attempt": 1,
+            "endpoints": {"available": [evil_endpoint]},
+        },
+    )
+    route = _profile_route(model_id)
+    # top_level must stay the requested model for the binding to reach exact.
+    adapter = TypedGatewayAdapter("slug-test", route, lambda _: payload)
+    response = adapter.complete(_request(route))
+    with pytest.raises(GatewayPolicyError, match="different from its pinned route"):
+        _policy(model_id, mode="exact").validate_response(
+            response, pinned_route=route, request=_request(route)
+        )
+
+
+def test_tamper_top_level_model_rejects():
+    model_id, observed, resolved = SHAPES[0]
+    route, response = _slug_response(model_id, observed, resolved)
+    tampered = response.model_copy(update={"top_level_response_model": "evil/model"})
+    with pytest.raises(GatewayPolicyError, match="top-level model"):
+        _policy(model_id).validate_response(tampered, pinned_route=route, request=_request(route))
+
+
+def test_governed_missing_requested_gateway_rejects():
+    model_id, observed, resolved = SHAPES[0]
+    route, response = _slug_response(model_id, observed, resolved)
+    tampered = response.model_copy(update={"requested_gateway": None})
+    with pytest.raises(GatewayPolicyError, match="selector differs"):
         _policy(model_id).validate_response(tampered, pinned_route=route, request=_request(route))
 
 
