@@ -651,6 +651,7 @@ def evaluate_scores(
             "comp_net_pct": float(fm["comp_net_pct"]),
             "ew_universe_net_pct": float(few["comp_net_pct"]),
             "spy_net_pct": float(fspy["comp_net_pct"]),
+            "max_drawdown_pct": fm.get("max_drawdown_pct"),
             "beat_ew": beat,
         }
     mean_ic = float(np.mean(all_ics)) if all_ics else None
@@ -658,6 +659,7 @@ def evaluate_scores(
         "mean_ic": mean_ic,
         "pooled_net_pct": float(pooled["comp_net_pct"]),
         "pooled_gross_pct": pooled.get("comp_gross_pct"),
+        "pooled_max_drawdown_pct": pooled.get("max_drawdown_pct"),
         "ew_net_pct": float(pooled_ew["comp_net_pct"]),
         "spy_net_pct": float(pooled_spy["comp_net_pct"]),
         "one_way_turnover": pooled.get("one_way_turnover"),
@@ -1281,15 +1283,41 @@ def evaluate_candidate_code(
     validate_candidate_code(code)
 
     if spec.feature_contract_version == FEATURE_CONTRACT_VERSION:
-        # v2: same AST policy, no widened imports. The demonstrator bwrap
-        # runner speaks only the legacy closes contract, so fail closed
-        # rather than silently feeding a v2 candidate legacy arguments.
-        if sandbox_mode == "bwrap":
-            raise SandboxUnavailable(
-                "sandbox_unavailable:v2 FeatureFrame bwrap runner not wired; "
-                "refusing legacy-closes fallback for v2 candidates"
-            )
+        # v2: same AST policy, no widened imports. The demonstrator now
+        # has a real v2 bwrap runner (FeatureFrame payload, PIT-sliced
+        # inside bwrap); missing bwrap deps still fail closed with typed
+        # SandboxUnavailable — never a subprocess or legacy-closes
+        # fallback for live candidates.
         frame = build_feature_frame(dev)
+        if sandbox_mode == "bwrap":
+            if hermes_venv is None or hermes_clone is None or work is None:
+                raise SandboxUnavailable(
+                    "sandbox_unavailable:v2 bwrap runner requires "
+                    "hermes_venv, hermes_clone and work; refusing "
+                    "subprocess fallback for v2 candidates"
+                )
+            demo = _load_demonstrator()
+            try:
+                record = demo.run_sandbox_evaluation_v2(
+                    candidate_source=code,
+                    frame_payload=frame.to_candidate_payload(),
+                    signals=signals,
+                    hermes_venv=hermes_venv,
+                    hermes_clone=hermes_clone,
+                    work=work,
+                )
+            except RuntimeError as exc:
+                if "sandbox_unavailable" in str(exc) or "bwrap" in str(exc):
+                    raise SandboxUnavailable(str(exc)) from exc
+                raise
+            if record.get("status") != "completed":
+                if "timeout" in str(record.get("failure")):
+                    raise CandidateTimeout(str(record.get("failure")))
+                raise RuntimeError(f"sandbox_eval_failed:{record.get('failure')}")
+            return {
+                sym: {sig: row.get(sig) for sig in signals}
+                for sym, row in (record.get("scores") or {}).items()
+            }
         return _evaluate_v2_via_subprocess(
             code,
             frame.to_candidate_payload(),
