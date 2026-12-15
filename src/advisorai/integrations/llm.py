@@ -790,6 +790,20 @@ class OpenAICompatibleGatewayAdapter(TypedGatewayAdapter):
         if cached_tokens is not None:
             cost_metadata["cached_tokens"] = cached_tokens
         estimated_cost = billed_cost if billed_cost is not None else expected_cost
+        # Observed (actual) endpoint variant: the selector proof when the
+        # provider served a different identity than the requested slug,
+        # otherwise the requested endpoint variant.  response.route must
+        # carry this actual identity; the requested slug stays in the
+        # requested_* fields below.
+        actual_endpoint_variant = (
+            identity["endpoint_selector_proof"]
+            if request.route.gateway.lower() == "openrouter"
+            and (
+                identity["observed_provider_name"] != request.route.provider
+                or identity["resolved_endpoint_model"] != request.route.model
+            )
+            else request.route.endpoint_variant
+        )
         return {
             "content": content,
             "typed_payload": typed_payload,
@@ -809,10 +823,10 @@ class OpenAICompatibleGatewayAdapter(TypedGatewayAdapter):
             "provider_request_id": str(decoded["id"]) if decoded.get("id") is not None else None,
             **(
                 {
-                    "route_provider": request.route.provider,
-                    "route_model": request.route.model,
-                    "route_gateway": request.route.gateway,
-                    "route_endpoint_variant": request.route.endpoint_variant,
+                    "route_provider": identity["observed_provider_name"],
+                    "route_model": identity["resolved_endpoint_model"],
+                    "route_gateway": identity["actual_gateway"],
+                    "route_endpoint_variant": actual_endpoint_variant,
                 }
                 if request.route.gateway.lower() == "openrouter"
                 else {}
@@ -820,15 +834,7 @@ class OpenAICompatibleGatewayAdapter(TypedGatewayAdapter):
             "actual_provider": identity["observed_provider_name"],
             "actual_model": identity["resolved_endpoint_model"],
             "actual_gateway": identity["actual_gateway"],
-            "actual_endpoint_variant": (
-                identity["endpoint_selector_proof"]
-                if request.route.gateway.lower() == "openrouter"
-                and (
-                    identity["observed_provider_name"] != request.route.provider
-                    or identity["resolved_endpoint_model"] != request.route.model
-                )
-                else request.route.endpoint_variant
-            ),
+            "actual_endpoint_variant": actual_endpoint_variant,
             "requested_provider_selector": request.route.provider,
             "requested_model": request.route.model,
             "requested_gateway": request.route.gateway,
