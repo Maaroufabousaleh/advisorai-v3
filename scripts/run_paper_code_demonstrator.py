@@ -127,6 +127,65 @@ json.dump({"scores": out, "failures": failures, "started_at": t0},
 print("ok")
 """
 
+# v2 counterpart: candidate receives a PIT-sliced FeatureFrame payload
+# (plain dict of tuples under MappingProxyType, no row beyond the signal
+# idx), exactly as the spawn-subprocess v2 child builds it host-side.
+_SANDBOX_EVAL_CODE_V2 = """
+import json, math, sys
+sys.path.insert(0, "/sandbox")
+from candidate import score
+from datetime import datetime, timezone
+from types import MappingProxyType
+t0 = datetime.now(timezone.utc).isoformat()
+data = json.loads(open("/sandbox/input.json", encoding="utf-8").read())
+frame = data["frame"]
+calendar = frame["calendar"]
+idx_of = {d: i for i, d in enumerate(calendar)}
+symbols = frame["symbols"]
+fields = ("open", "high", "low", "close", "volume", "dollar_volume",
+          "log_return", "realized_vol_20", "liquidity_20")
+out = {s: {} for s in symbols}
+failures = 0
+for sig in data["signals"]:
+    idx = idx_of[sig]
+    payload = {
+        "version": frame["version"],
+        "calendar": tuple(calendar[: idx + 1]),
+        "asof": tuple(frame["asof"][: idx + 1]),
+        "symbols": tuple(symbols),
+        "decision_idx": idx,
+    }
+    for name in fields:
+        payload[name] = MappingProxyType(
+            {s: tuple(row[: idx + 1]) for s, row in frame[name].items()}
+        )
+    payload["ranks"] = MappingProxyType(
+        {f: MappingProxyType({s: tuple(row[: idx + 1]) for s, row in rows.items()})
+         for f, rows in frame["ranks"].items()}
+    )
+    assert payload["asof"][-1] == sig  # PIT: no row after decision idx
+    fr = MappingProxyType(payload)
+    for sym in symbols:
+        try:
+            v = score(fr, sym, idx)
+        except Exception:
+            failures += 1
+            continue
+        if v is None:
+            continue
+        if isinstance(v, bool) or not isinstance(v, (int, float)):
+            failures += 1
+            continue
+        fv = float(v)
+        if math.isfinite(fv):
+            out[sym][sig] = fv
+        else:
+            failures += 1
+json.dump({"scores": out, "failures": failures, "started_at": t0},
+          open("/sandbox/scores.json", "w", encoding="utf-8"))
+print("ok")
+"""
+
 
 def _uid(kind: str) -> UUID:
     return uuid5(NAMESPACE_URL, f"{_NS}:{kind}")
@@ -673,6 +732,70 @@ def run_sandbox_evaluation(
         "unshare_flags": [a for a in cmd if a.startswith("--unshare")],
         "cap_drop_all": "--cap-drop" in cmd,
         "clearenv": "--clearenv" in cmd,
+    }
+    try:
+        done = subprocess.run(cmd, capture_output=True, text=True, timeout=EVAL_WALL_SECONDS)
+        record["exit_code"] = done.returncode
+        record["stdout_tail"] = (done.stdout or "")[-400:]
+        record["stderr_tail"] = (done.stderr or "")[-800:]
+        scores_path = sandbox_dir / "scores.json"
+        if done.returncode != 0 or not scores_path.is_file():
+            raise RuntimeError(f"sandbox_eval_failed:exit={done.returncode}")
+        data = json.loads(scores_path.read_text(encoding="utf-8"))
+        record["status"] = "completed"
+        record["sandbox_failures"] = data.get("failures")
+        record["scores"] = data.get("scores", {})
+    except subprocess.TimeoutExpired:
+        record["status"] = "failed"
+        record["failure"] = "sandbox_eval_timeout"
+    except Exception as exc:
+        record["status"] = "failed"
+        record["failure"] = f"{type(exc).__name__}: {exc}"[:500]
+    return record
+
+
+def run_sandbox_evaluation_v2(
+    *,
+    candidate_source: str,
+    frame_payload: dict,
+    signals: list[str],
+    hermes_venv: Path,
+    hermes_clone: Path,
+    work: Path,
+) -> dict:
+    """v2 candidate executes ONLY here: bwrap, no network, timeout-bounded.
+
+    ``frame_payload`` is ``FeatureFrame.to_candidate_payload()`` (tuples
+    become JSON lists); the child re-slices it per signal so no row
+    beyond the decision idx exists for the candidate, mirroring the
+    spawn-subprocess v2 child in ``autoresearch``.
+    """
+    sandbox_dir = work / "eval-sandbox-v2"
+    sandbox_dir.mkdir(parents=True, exist_ok=True)
+    (sandbox_dir / "candidate.py").write_text(candidate_source)
+    (sandbox_dir / "eval_runner.py").write_text(_SANDBOX_EVAL_CODE_V2)
+    payload = {"frame": frame_payload, "signals": signals}
+    (sandbox_dir / "input.json").write_text(json.dumps(payload))
+    child_env = {
+        "HOME": "/sandbox",
+        "TMPDIR": "/sandbox",
+        "PATH": f"{hermes_venv}/bin:/usr/bin:/bin",
+        "PYTHONUNBUFFERED": "1",
+    }
+    cmd = build_bwrap_command(
+        hermes_venv=hermes_venv,
+        hermes_clone=hermes_clone,
+        sandbox_dir=sandbox_dir,
+        child_env=child_env,
+        inner_argv=[str(hermes_venv / "bin" / "python"), "/sandbox/eval_runner.py"],
+        share_net=False,
+    )
+    record: dict[str, object] = {
+        "share_net": "--share-net" in cmd,
+        "unshare_flags": [a for a in cmd if a.startswith("--unshare")],
+        "cap_drop_all": "--cap-drop" in cmd,
+        "clearenv": "--clearenv" in cmd,
+        "feature_contract_version": 2,
     }
     try:
         done = subprocess.run(cmd, capture_output=True, text=True, timeout=EVAL_WALL_SECONDS)
