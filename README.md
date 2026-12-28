@@ -71,6 +71,8 @@ research and model evidence, and a dedicated Markets & OpenBB workspace.
 
 ## Architecture at a glance
 
+The [OpenSandbox and MCP workspace design](docs/reference/open-sandbox-mcp.md) is an external service proposal for on-demand agent sessions. Implementation and deployment are separate from both product roadmaps.
+
 ```mermaid
 flowchart TD
     OP[Operator or local script] --> API[Dashboard API / Python services]
