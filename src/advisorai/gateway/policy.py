@@ -269,6 +269,79 @@ def _hash_json(value: object) -> str:
     return sha256(payload.encode("utf-8")).hexdigest()
 
 
+def _selected_endpoint(
+    metadata: Mapping[str, object] | None,
+) -> Mapping[str, object] | None:
+    """The single routing-metadata endpoint marked selected, if exactly one."""
+    if not isinstance(metadata, Mapping):
+        return None
+    endpoints = metadata.get("endpoints")
+    available = endpoints.get("available") if isinstance(endpoints, Mapping) else None
+    if not isinstance(available, list):
+        return None
+    selected = [
+        item for item in available if isinstance(item, Mapping) and item.get("selected") is True
+    ]
+    return selected[0] if len(selected) == 1 else None
+
+
+def _endpoint_proof(endpoint: Mapping[str, object]) -> str:
+    """Recompute the selector proof over a selected endpoint record.
+
+    Mirrors ``OpenAICompatibleGatewayAdapter._endpoint_proof`` in
+    ``integrations/llm.py``: the proof is bound to the observed endpoint
+    record carried in routing metadata, never trusted as a self-asserted
+    payload copy.
+    """
+    canonical = json.dumps(dict(endpoint), sort_keys=True, separators=(",", ":"), default=str)
+    return f"sha256:{sha256(canonical.encode()).hexdigest()}"
+
+
+def _validate_selected_endpoint_binding(response: GatewayResponse) -> None:
+    """Bind observed/resolved/proof identity to the selected endpoint.
+
+    The selected endpoint in routing metadata is the only source of truth
+    for who served the request: the observed provider and resolved model
+    must equal it, and a present selector proof must recompute from it.
+    A coherent payload tamper (actual == observed == some other provider,
+    with a self-asserted proof) fails here unless it also rewrites the
+    routing metadata -- and exact-mode validation further bounds the
+    resolved model to the pinned model (or its dated snapshot).
+    """
+    endpoint = _selected_endpoint(response.routing_metadata)
+    if endpoint is None:
+        raise GatewayPolicyError("provider response omitted the selected endpoint routing metadata")
+    selected_provider = endpoint.get("provider") or endpoint.get("provider_name")
+    if selected_provider != response.observed_provider_name:
+        raise GatewayPolicyError(
+            "provider response observed provider does not match the selected endpoint"
+        )
+    selected_model = endpoint.get("model") or endpoint.get("resolved_model")
+    resolved_model = response.resolved_endpoint_model or response.resolved_model
+    expected_model = resolved_model or response.actual_model
+    if expected_model is not None and selected_model != expected_model:
+        raise GatewayPolicyError(
+            "provider response resolved model does not match the selected endpoint"
+        )
+    if (
+        response.endpoint_selector_proof is not None
+        and response.endpoint_selector_proof != _endpoint_proof(endpoint)
+    ):
+        raise GatewayPolicyError(
+            "provider response endpoint selector proof does not match the selected endpoint"
+        )
+
+
+_DATED_SNAPSHOT = re.compile(r"^(?P<base>.+)-\d{8}(?P<tag>:[a-z0-9_-]+)?$", re.I)
+
+
+def _is_same_or_dated_snapshot(resolved: str, requested: str) -> bool:
+    if resolved == requested:
+        return True
+    match = _DATED_SNAPSHOT.match(resolved)
+    return bool(match) and f"{match.group('base')}{match.group('tag') or ''}" == requested
+
+
 class ProviderEndpointAdmission(BaseModel):
     """Frozen admission for one reviewed provider endpoint inventory entry.
 
@@ -668,8 +741,72 @@ class ProviderRoutePolicy(BaseModel):
             raise GatewayPolicyError(
                 "provider response endpoint fields do not match its actual route"
             )
-        if self.actual_identity_mode == "exact":
+        # Governed slug shape: the REQUESTED selector (pinned route provider,
+        # e.g. a model-id slug) and the OBSERVED actual provider (a display
+        # name, with a dated resolved model) live in different namespaces and
+        # are recorded distinctly -- requested_* vs actual_*/observed_*.
+        # Validation is AND-semantics, never selector-OR-actual: the
+        # requested selector must match the pinned route and the allowlist,
+        # AND the observed actual identity must be proven against the
+        # selected endpoint in routing metadata (provider/model match and
+        # the selector proof recomputes from that endpoint record), instead
+        # of requiring slug == display name.  A coherent payload tamper --
+        # actual == observed == some other provider with a self-asserted
+        # proof but an intact selector -- rejects here fail-closed.
+        governed_identity = (
+            response.requested_provider_selector is not None
+            and response.observed_provider_name is not None
+            and response.requested_model is not None
+        )
+        if governed_identity:
+            if response.actual_provider != response.observed_provider_name:
+                raise GatewayPolicyError(
+                    "provider response actual provider does not match its observed provider"
+                )
+            resolved_model = response.resolved_endpoint_model or response.resolved_model
+            if resolved_model is not None and response.actual_model != resolved_model:
+                raise GatewayPolicyError(
+                    "provider response actual model does not match its resolved model"
+                )
             if (
+                response.requested_provider_selector != pinned_route.provider
+                or response.requested_model != pinned_route.model
+                or response.requested_gateway != pinned_route.gateway
+            ):
+                raise GatewayPolicyError("provider response selector differs from its pinned route")
+            if (
+                response.top_level_response_model is not None
+                and response.top_level_response_model != response.requested_model
+            ):
+                raise GatewayPolicyError(
+                    "provider response top-level model does not match its requested model"
+                )
+            _validate_selected_endpoint_binding(response)
+            if actual_endpoint_variant == response.observed_provider_name:
+                raise GatewayPolicyError("provider display name cannot be an endpoint variant")
+        if governed_identity:
+            # Selector AND allowlist: the requested selector (not the
+            # observed actual, which lives in a different namespace) must be
+            # admitted; the actual identity is bound separately above.
+            actual_admitted = (
+                not self.provider_only or response.requested_provider_selector in self.provider_only
+            ) and (not self.model_only or response.requested_model in self.model_only)
+        else:
+            actual_admitted = self.admits_route(actual, actual=True)
+        if self.actual_identity_mode == "exact":
+            if governed_identity:
+                resolved_for_exact = (
+                    response.resolved_endpoint_model
+                    or response.resolved_model
+                    or response.actual_model
+                )
+                if actual.gateway != pinned_route.gateway or not _is_same_or_dated_snapshot(
+                    resolved_for_exact, pinned_route.model
+                ):
+                    raise GatewayPolicyError(
+                        "provider returned an identity different from its pinned route"
+                    )
+            elif (
                 actual.provider != pinned_route.provider
                 or actual.model != pinned_route.model
                 or actual.gateway != pinned_route.gateway
@@ -677,23 +814,35 @@ class ProviderRoutePolicy(BaseModel):
                 raise GatewayPolicyError(
                     "provider returned an identity different from its pinned route"
                 )
-        elif self.actual_identity_mode == "allowlisted" and not self.admits_route(
-            actual, actual=True
-        ):
+        elif self.actual_identity_mode == "allowlisted" and not actual_admitted:
             raise GatewayPolicyError("provider returned an identity outside the reviewed allowlist")
         elif (
             self.actual_identity_mode == "dynamic"
             and self.route_tier is not RouteTier.CONTRIBUTOR_PUBLIC
         ):
             raise GatewayPolicyError("dynamic provider identities are public-only")
-        if (
+        if governed_identity and response.endpoint_selector_proof is not None:
+            if pinned_route.endpoint_variant and (
+                response.requested_endpoint_selector != pinned_route.endpoint_variant
+            ):
+                raise GatewayPolicyError(
+                    "provider response endpoint selector differs from its pinned route"
+                )
+            if pinned_route.endpoint_variant and actual_endpoint_variant not in (
+                pinned_route.endpoint_variant,
+                response.endpoint_selector_proof,
+            ):
+                raise GatewayPolicyError(
+                    "provider returned an endpoint variant different from its pinned route"
+                )
+        elif (
             pinned_route.endpoint_variant
             and actual_endpoint_variant != pinned_route.endpoint_variant
         ):
             raise GatewayPolicyError(
                 "provider returned an endpoint variant different from its pinned route"
             )
-        if not self.admits_route(actual, actual=True):
+        if not actual_admitted:
             raise GatewayPolicyError("provider returned an identity outside the route policy")
         if self.require_parameters and (
             response.input_price_per_million is None
@@ -809,6 +958,10 @@ class ProviderRoutePolicy(BaseModel):
             if selected_model != (response.resolved_endpoint_model or response.resolved_model):
                 raise GatewayPolicyError(
                     "OpenRouter selected model metadata does not match observation"
+                )
+            if response.endpoint_selector_proof != _endpoint_proof(selected[0]):
+                raise GatewayPolicyError(
+                    "provider response endpoint selector proof does not match the selected endpoint"
                 )
         if self.allow_fallbacks is not False:
             raise GatewayPolicyError("admitted pinned routes cannot allow fallback")
@@ -1909,10 +2062,31 @@ class PolicyGateway:
                 raise GatewayPolicyError("provider response omitted resolved endpoint model")
             if not response.actual_gateway:
                 raise GatewayPolicyError("provider response omitted actual gateway identity")
+            if (
+                response.actual_provider is not None
+                and response.actual_provider != response.observed_provider_name
+            ):
+                raise GatewayPolicyError(
+                    "provider response actual provider does not match its observed provider"
+                )
             if response.actual_endpoint_variant == response.observed_provider_name:
                 raise GatewayPolicyError("provider display name cannot be an endpoint variant")
             if response.endpoint_selector_proof is None:
                 raise GatewayPolicyError("provider response omitted endpoint selector proof")
+            if (
+                response.top_level_response_model is not None
+                and response.requested_model is not None
+                and response.top_level_response_model != response.requested_model
+            ):
+                raise GatewayPolicyError(
+                    "provider response top-level model does not match its requested model"
+                )
+            # Bind identity to the selected endpoint whenever routing
+            # metadata carries one (the OpenRouter adapter always does);
+            # ProviderRoutePolicy.validate_response additionally requires
+            # that metadata on the profile path.
+            if _selected_endpoint(response.routing_metadata) is not None:
+                _validate_selected_endpoint_binding(response)
         else:
             actual_endpoint_variant = response.actual_endpoint_variant
             if (
