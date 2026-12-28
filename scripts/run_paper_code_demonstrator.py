@@ -442,6 +442,44 @@ def _http_get_json(url: str, api_key: str, timeout: float = 10.0) -> dict:
     return payload
 
 
+def _bind_ro_once(command: list[str], bound_roots: list[Path], candidate: Path | None) -> None:
+    if candidate is None or not candidate.is_dir():
+        return
+    if any(candidate == r or r in candidate.parents for r in bound_roots):
+        return
+    command.extend(["--ro-bind", str(candidate), str(candidate)])
+    bound_roots.append(candidate)
+
+
+def _interpreter_prefix_candidates(exe: Path) -> list[Path]:
+    """Prefixes to bind so ``exe`` resolves inside bwrap.
+
+    uv-managed venvs symlink bin/python to a CPython tree outside the
+    venv, and that tree's own path contains symlink components
+    (``cpython-3.13-linux-...`` -> ``cpython-3.13.13-linux-...``), so
+    both the lexical symlink target prefix and the fully resolved
+    prefix must be bound at their own paths (CI: execvp ENOENT).
+    """
+    out: list[Path] = []
+    cur = exe
+    for _ in range(6):
+        try:
+            if not cur.is_symlink():
+                break
+            target = Path(os.readlink(cur))
+        except OSError:
+            break
+        if not target.is_absolute():
+            target = cur.parent / target
+        if len(target.parents) > 1:
+            out.append(target.parents[1])
+        cur = target
+    resolved = exe.resolve()
+    if len(resolved.parents) > 1:
+        out.append(resolved.parents[1])
+    return out
+
+
 def build_bwrap_command(
     *,
     hermes_venv: Path,
@@ -474,11 +512,23 @@ def build_bwrap_command(
         "--tmpfs",
         "/hermes-tmp",
     ]
+    bound_roots: list[Path] = []
     for root in (Path("/usr"), Path("/lib"), Path("/lib64"), Path("/etc")):
         if root.is_dir():
             command.extend(["--ro-bind", str(root), str(root)])
-    command.extend(["--ro-bind", str(hermes_venv), str(hermes_venv)])
-    command.extend(["--ro-bind", str(hermes_clone), str(hermes_clone)])
+            bound_roots.append(root)
+
+    _bind_ro_once(command, bound_roots, hermes_venv)
+    _bind_ro_once(command, bound_roots, hermes_venv.resolve())
+    _bind_ro_once(command, bound_roots, hermes_clone)
+    _bind_ro_once(command, bound_roots, hermes_clone.resolve())
+    for _exe_raw in (inner_argv[:1], [hermes_venv / "bin" / "python"]):
+        if not _exe_raw:
+            continue
+        exe = Path(str(_exe_raw[0]))
+        if exe.is_absolute():
+            for prefix in _interpreter_prefix_candidates(exe):
+                _bind_ro_once(command, bound_roots, prefix)
     command.extend(["--bind", str(sandbox_dir), "/sandbox", "--chdir", "/sandbox", "--clearenv"])
     for name, value in child_env.items():
         command.extend(["--setenv", name, value])
@@ -740,7 +790,11 @@ def run_sandbox_evaluation(
         record["stderr_tail"] = (done.stderr or "")[-800:]
         scores_path = sandbox_dir / "scores.json"
         if done.returncode != 0 or not scores_path.is_file():
-            raise RuntimeError(f"sandbox_eval_failed:exit={done.returncode}")
+            raise RuntimeError(
+                f"sandbox_eval_failed:exit={done.returncode}"
+                f" stderr_tail={(done.stderr or '')[-300:]!r}"
+                f" stdout_tail={(done.stdout or '')[-200:]!r}"
+            )
         data = json.loads(scores_path.read_text(encoding="utf-8"))
         record["status"] = "completed"
         record["sandbox_failures"] = data.get("failures")
@@ -804,7 +858,11 @@ def run_sandbox_evaluation_v2(
         record["stderr_tail"] = (done.stderr or "")[-800:]
         scores_path = sandbox_dir / "scores.json"
         if done.returncode != 0 or not scores_path.is_file():
-            raise RuntimeError(f"sandbox_eval_failed:exit={done.returncode}")
+            raise RuntimeError(
+                f"sandbox_eval_failed:exit={done.returncode}"
+                f" stderr_tail={(done.stderr or '')[-300:]!r}"
+                f" stdout_tail={(done.stdout or '')[-200:]!r}"
+            )
         data = json.loads(scores_path.read_text(encoding="utf-8"))
         record["status"] = "completed"
         record["sandbox_failures"] = data.get("failures")

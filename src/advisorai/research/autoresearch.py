@@ -1251,6 +1251,21 @@ def _evaluate_v2_via_subprocess(
     )
 
 
+def _sandbox_failure_message(record: dict[str, Any]) -> str:
+    """Surface the bwrap child's captured tails; never double-wrap."""
+    failure = str(record.get("failure"))
+    detail = (
+        failure if failure.startswith("sandbox_eval_failed") else f"sandbox_eval_failed:{failure}"
+    )
+    stderr_tail = str(record.get("stderr_tail") or "")[-400:]
+    stdout_tail = str(record.get("stdout_tail") or "")[-200:]
+    if stderr_tail and "stderr_tail=" not in detail:
+        detail += f" stderr_tail={stderr_tail!r}"
+    if stdout_tail and "stdout_tail=" not in detail:
+        detail += f" stdout_tail={stdout_tail!r}"
+    return detail
+
+
 def evaluate_candidate_code(
     code: str,
     bars: BarsData,
@@ -1313,7 +1328,7 @@ def evaluate_candidate_code(
             if record.get("status") != "completed":
                 if "timeout" in str(record.get("failure")):
                     raise CandidateTimeout(str(record.get("failure")))
-                raise RuntimeError(f"sandbox_eval_failed:{record.get('failure')}")
+                raise RuntimeError(_sandbox_failure_message(record))
             return {
                 sym: {sig: row.get(sig) for sig in signals}
                 for sym, row in (record.get("scores") or {}).items()
@@ -1349,7 +1364,7 @@ def evaluate_candidate_code(
         if record.get("status") != "completed":
             if "timeout" in str(record.get("failure")):
                 raise CandidateTimeout(str(record.get("failure")))
-            raise RuntimeError(f"sandbox_eval_failed:{record.get('failure')}")
+            raise RuntimeError(_sandbox_failure_message(record))
         return {
             sym: {sig: row.get(sig) for sig in signals}
             for sym, row in (record.get("scores") or {}).items()
