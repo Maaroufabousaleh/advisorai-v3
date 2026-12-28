@@ -1,0 +1,16 @@
+{
+  "schema": "advisorai.research.kronos-real-bench.v1",
+  "status": "blocked_gpu_safety_hold",
+  "blocked_reason": "Owner safety hold: laptop unexpectedly powered off multiple times coinciding with GPU benchmarks (documented 2026-12-16 in AGENTS.md + docs/plans/native-first-integration-roadmap.md). GPU bench aborted before completion; no further GPU workloads run.",
+  "results": null,
+  "fabricated_numbers": false,
+  "partial_output_disposition": "discarded",
+  "code_fix_commit": "45ba72a",
+  "verdict_rule": "superior iff joint dual-win origins (rank-IC win AND net-utility win vs momentum-sign in same origin) > n_origins/2 AND seed-stable origins >= ceil(0.75*n_origins), per-origin seed agreement >= ceil(0.75*n_seeds) derived from scored seed lists; no Chronos seed auto-credit",
+  "design": "8 origins x 8 seeds, ctx512/h64, top-48 PIT-liquid panel, Kronos-small/base, Chronos-2-small ref, flat/drift/momentum-sign baselines; see scripts/run_kronos_real_bench.py header",
+  "prerequisites_staged": {
+    "gpu_venv": "/tmp/gpu-bench-venv torch 2.10.0+cu128, transformers 5.5.4, chronos-forecasting 3.0.0, pandas 2.2.2 (wiped with /tmp; recreate before rerun)",
+    "kronos_src": "shiyu-coder/Kronos@67b630e",
+    "provider": "rebuilt via scripts/build_qlib_universe.py, 105 symbols, manifest-verified fail-closed; CPU skip-gpu smoke scored 8 origins x 48 assets (baselines only)"
+  }
+}
