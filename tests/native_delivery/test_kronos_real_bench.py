@@ -124,3 +124,76 @@ def test_verdict_rule_majority_and_seed_stability() -> None:
     assert len(bench.SEEDS) == 8
     assert len(bench.ORIGIN_TARGETS) >= 6
     assert bench.HORIZON == 64 and bench.CONTEXT_BARS == 512
+
+
+def test_verdict_requires_joint_dual_wins_not_separate_majorities() -> None:
+    """IC wins origins 0-4, utility wins 3-7: separate 5/8 majorities on
+    both metrics, but joint dual-wins only 2/8 (origins 3,4) -> NOT superior,
+    even with perfect seed agreement. (PR #340 regression probe.)"""
+    def row(ic_k: float, util_k: float):
+        pm = {
+            "momentum-sign": {"rank_ic": 0.0, "utility": {"net_return": 0.0}},
+            "kronos-small": {"rank_ic": ic_k, "utility": {"net_return": util_k}},
+            "kronos-base": {"rank_ic": ic_k, "utility": {"net_return": util_k}},
+            "chronos-2-small": {"rank_ic": ic_k, "utility": {"net_return": util_k}},
+        }
+        for k in ("kronos-small", "kronos-base"):
+            pm[k]["seed_rank_ics"] = [ic_k] * 8
+            pm[k]["seed_net_utilities"] = [util_k] * 8
+        return {"per_model": pm}
+
+    # Origins 0-4: IC win only. Origins 5-7: utility win only.
+    # Origin 3-4 overlap handled below by construction: indices 0..7.
+    rows = []
+    for i in range(8):
+        ic_win = i <= 4
+        util_win = i >= 3
+        rows.append(row(0.2 if ic_win else -0.1, 0.01 if util_win else -0.01))
+    v = bench.build_verdict(rows)
+    for model in ("kronos-small", "kronos-base", "chronos-2-small"):
+        m = v["per_model"][model]
+        assert m["rank_ic_wins_vs_momentum"] == 5
+        assert m["utility_wins_vs_momentum"] == 5
+        assert m["joint_dual_wins_vs_momentum"] == 2
+        assert m["superior"] is False
+
+
+def test_verdict_chronos_gets_no_seed_auto_credit() -> None:
+    """Joint-win majority without seed data must not be auto-credited
+    seed agreement: superior stays False and seed counts stay 0."""
+    def row():
+        return {"per_model": {
+            "momentum-sign": {"rank_ic": 0.0, "utility": {"net_return": 0.0}},
+            "chronos-2-small": {"rank_ic": 0.2, "utility": {"net_return": 0.01}},
+        }}
+
+    v = bench.build_verdict([row() for _ in range(8)])
+    m = v["per_model"]["chronos-2-small"]
+    assert m["joint_dual_wins_vs_momentum"] == 8
+    assert m["ic_seed_sign_agree_origins"] == 0
+    assert m["utility_seed_sign_agree_origins"] == 0
+    assert m["seed_stable_origins"] == 0
+    assert m["superior"] is False
+
+
+def test_verdict_seed_thresholds_derived_from_actual_seed_count() -> None:
+    """4 seeds (not the config 8): 3/4 agreement is stable, 2/4 is not.
+    Threshold must derive from the scored list length, not a hardcoded 6."""
+    def row(n_agree: int):
+        seed_ics = [0.2] * n_agree + [-0.2] * (4 - n_agree)
+        seed_utils = [0.01] * n_agree + [-0.01] * (4 - n_agree)
+        return {"per_model": {
+            "momentum-sign": {"rank_ic": 0.0, "utility": {"net_return": 0.0}},
+            "kronos-small": {
+                "rank_ic": 0.2, "utility": {"net_return": 0.01},
+                "seed_rank_ics": seed_ics, "seed_net_utilities": seed_utils,
+            },
+        }}
+
+    v = bench.build_verdict([row(3) for _ in range(8)])
+    m = v["per_model"]["kronos-small"]
+    assert m["seed_agree_threshold_per_origin"] == 3
+    assert m["superior"] is True
+    v2 = bench.build_verdict([row(2) for _ in range(8)])
+    assert v2["per_model"]["kronos-small"]["seed_stable_origins"] == 0
+    assert v2["per_model"]["kronos-small"]["superior"] is False

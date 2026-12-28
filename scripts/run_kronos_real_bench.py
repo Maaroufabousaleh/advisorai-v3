@@ -64,10 +64,17 @@ docs/evidence/kronos-real-bench-2026-12-13.{md,json}):
   Eligible counts before the cap are recorded in the evidence JSON.
 - VERDICT RULE (fixed now): a Kronos model is "superior" ONLY if it beats
   the statistical baseline (momentum-sign) on BOTH rank IC and net utility
-  in a majority of origins (> n_origins/2) AND is seed-stable (per-seed IC
-  sign agrees with the sample-averaged IC in >= 6/8 origins, and per-seed
-  utility sign agrees in >= 6/8 origins). Anything else is a valid negative
-  result. No roster flips are made by this bench; evidence only.
+  in the SAME origin (joint dual-win) in a majority of origins
+  (> n_origins/2) AND is seed-stable. Separate IC-majority and
+  utility-majority wins on disjoint origins do NOT count. Seed stability:
+  per origin, per-seed IC sign and per-seed utility sign must each agree
+  with the sample-averaged sign in >= ceil(SEED_STABILITY_FRACTION *
+  n_seeds) seeds (n_seeds derived from the scored seed lists / SEEDS
+  config, never hardcoded), and the seed-stable origins must number
+  >= ceil(SEED_STABILITY_FRACTION * n_origins). Models without seed
+  data (Chronos reference) get NO seed-agreement credit. Anything else
+  is a valid negative result. No roster flips are made by this bench;
+  evidence only.
 
 CPU-safe: pure metric/origin/utility functions imported by
 tests/native_delivery/test_kronos_real_bench.py without torch/GPU.
@@ -78,7 +85,6 @@ from __future__ import annotations
 import argparse
 import json
 import math
-import os
 import statistics
 import subprocess
 import sys
@@ -109,6 +115,15 @@ CHRONOS_SMALL_REVISION = "ddec01313e50b6bc58ebaa92ede81bc24a3d9f9a"
 CHRONOS_QUANTILES = (0.1, 0.25, 0.5, 0.75, 0.9)
 KRONOS_BATCH = 48
 PANEL_TOP_N = 48
+# Fraction of seeds (per origin) and of origins that must show seed-sign
+# agreement for a model to count as seed-stable. Thresholds are derived
+# from this fraction x the actual seed/origin counts (ceil), never as
+# hardcoded integers tied to the current 8x8 design.
+SEED_STABILITY_FRACTION = 0.75
+
+
+def _ceil_fraction(frac: float, n: int) -> int:
+    return math.ceil(frac * n) if n > 0 else 0
 
 
 # ---------------------------------------------------------------------------
@@ -326,8 +341,8 @@ def load_panels(provider_root: Path, manifest_path: Path) -> dict[str, Any]:
         fut_dates = calendar[idx + 1 : idx + HORIZON + 1]
         assets = []
         for sym in eligible_assets(bars, idx):
-            def row(field: dict[str, dict[str, float]], dates: list[str]) -> list[float]:
-                return [float(field[sym][d]) for d in dates]
+            def row(field: dict[str, dict[str, float]], dates: list[str], _sym: str = sym) -> list[float]:
+                return [float(field[_sym][d]) for d in dates]
 
             assets.append({
                 "symbol": sym,
@@ -371,16 +386,15 @@ def _hf_snapshot_dir(repo: str, revision: str) -> Path:
 
 
 def run_kronos_worker(model_repo: str, revision: str, panels_path: Path, out_path: Path, kronos_src: Path) -> dict[str, Any]:
-    import random
-
-    import pandas as pd
-    import torch
-
     # Inline copy of modelfabric._load_kronos_modules (file-path loading):
     # the GPU venv intentionally carries only the pinned bench deps, so the
     # advisorai package import chain (duckdb etc.) must not be triggered.
     import importlib.util
+    import random
     import types
+
+    import pandas as pd
+    import torch
 
     def _load_kronos_modules(kronos_src: Path):
         pkg_dir = kronos_src / "model"
@@ -468,7 +482,6 @@ def run_kronos_worker(model_repo: str, revision: str, panels_path: Path, out_pat
 
 def run_chronos_worker(panels_path: Path, out_path: Path) -> dict[str, Any]:
     import random
-
     import resource
 
     import torch
@@ -554,8 +567,6 @@ def run_chronos_worker(panels_path: Path, out_path: Path) -> dict[str, Any]:
 def score_panel(panel: dict[str, Any], forecasts: dict[str, dict[str, Any]]) -> dict[str, Any]:
     """forecasts: name -> {symbol: {path?, seed_paths?, quantiles?}}"""
     assets = panel["assets"]
-    realized = {a["symbol"]: a["realized"] for a in assets}
-    cutoffs = {a["symbol"]: a["cutoff_close"] for a in assets}
     per_model: dict[str, Any] = {}
     for name, fc in forecasts.items():
         maes, dirs = [], []
@@ -614,42 +625,76 @@ def score_panel(panel: dict[str, Any], forecasts: dict[str, dict[str, Any]]) -> 
 
 
 def build_verdict(scored: list[dict[str, Any]]) -> dict[str, Any]:
+    """Superiority = JOINT dual-win majority + derived seed stability.
+
+    An origin is a joint dual-win only when the model beats the baseline
+    on rank IC *and* net utility in that same origin. Separate IC/utility
+    majorities on disjoint origins do not combine. Seed thresholds are
+    derived: per origin, agreement counts must reach
+    ceil(SEED_STABILITY_FRACTION * n_seeds) (n_seeds from the scored
+    seed lists); across origins, seed-stable origins must reach
+    ceil(SEED_STABILITY_FRACTION * n_origins). Models without seed data
+    (e.g. the deterministic Chronos reference) receive no seed-agreement
+    credit and therefore cannot be declared seed-stable/superior.
+    """
     baseline = "momentum-sign"
     verdicts: dict[str, Any] = {}
     for model in ("kronos-small", "kronos-base", "chronos-2-small"):
-        ic_wins = util_wins = ic_sign_seed_agree = util_sign_seed_agree = 0
+        ic_wins = util_wins = joint_wins = 0
+        ic_sign_seed_agree = util_sign_seed_agree = seed_stable_origins = 0
+        n = 0
+        seed_threshold = 0
         for row in scored:
             pm = row["per_model"]
             if model not in pm or baseline not in pm:
                 continue
+            n += 1
             mic, bic = pm[model]["rank_ic"], pm[baseline]["rank_ic"]
             mutil = pm[model]["utility"]["net_return"]
             butil = pm[baseline]["utility"]["net_return"]
-            if mic is not None and bic is not None and mic > bic:
+            ic_win = mic is not None and bic is not None and mic > bic
+            util_win = mutil > butil
+            if ic_win:
                 ic_wins += 1
-            if mutil > butil:
+            if util_win:
                 util_wins += 1
+            if ic_win and util_win:
+                joint_wins += 1
             if "seed_rank_ics" in pm[model] and mic is not None:
-                agree = sum(1 for v in pm[model]["seed_rank_ics"] if v is not None and _sign(v) == _sign(mic))
-                if agree >= 6:
+                seed_ics = pm[model]["seed_rank_ics"]
+                seed_utils = pm[model].get("seed_net_utilities") or []
+                # Derive from the actual scored seed lists (config SEEDS
+                # is the fallback), never a hardcoded count.
+                n_seeds = len(seed_ics) or len(SEEDS)
+                seed_threshold = _ceil_fraction(SEED_STABILITY_FRACTION, n_seeds)
+                agree = sum(1 for v in seed_ics if v is not None and _sign(v) == _sign(mic))
+                ic_stable = agree >= seed_threshold
+                if ic_stable:
                     ic_sign_seed_agree += 1
-                uagree = sum(1 for v in pm[model]["seed_net_utilities"] if _sign(v) == _sign(mutil))
-                if uagree >= 6:
+                uagree = sum(1 for v in seed_utils if _sign(v) == _sign(mutil))
+                util_stable = bool(seed_utils) and uagree >= seed_threshold
+                if util_stable:
                     util_sign_seed_agree += 1
-            elif model == "chronos-2-small":
-                ic_sign_seed_agree += 1
-                util_sign_seed_agree += 1
-        n = len(scored)
-        superior = (
-            ic_wins > n / 2 and util_wins > n / 2
-            and ic_sign_seed_agree >= 6 and util_sign_seed_agree >= 6
+                if ic_stable and util_stable:
+                    seed_stable_origins += 1
+            # No seed data: no agreement credit (no Chronos auto-credit).
+        stable_threshold = _ceil_fraction(SEED_STABILITY_FRACTION, n)
+        superior = bool(
+            n > 0
+            and joint_wins > n / 2
+            and seed_stable_origins >= stable_threshold
         )
         verdicts[model] = {
             "rank_ic_wins_vs_momentum": ic_wins,
             "utility_wins_vs_momentum": util_wins,
+            "joint_dual_wins_vs_momentum": joint_wins,
             "origins": n,
             "ic_seed_sign_agree_origins": ic_sign_seed_agree,
             "utility_seed_sign_agree_origins": util_sign_seed_agree,
+            "seed_stable_origins": seed_stable_origins,
+            "seed_agree_threshold_per_origin": seed_threshold,
+            "seed_stable_origins_threshold": stable_threshold,
+            "seed_stability_fraction": SEED_STABILITY_FRACTION,
             "superior": superior,
         }
     return {"baseline": baseline, "per_model": verdicts}
