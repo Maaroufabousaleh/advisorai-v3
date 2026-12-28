@@ -363,3 +363,44 @@ diagnosability as the binding infra item — not the generator.
 Reopen trigger: new preregistration with hardened/diagnosable relay
 startup; do not weaken the keep criteria to accommodate either
 result.
+
+## NR-2026-12-13-14 — Autoresearch campaign 3: Arm A frozen v2 specs rejected at gate; Arm B blocked by retired free upstream slug (2026-12-13)
+
+Evidence: `../evidence/autoresearch-campaign3-2026-12-13.md` (+
+same-name JSON). Preregistered before any trial (commit `c5cb770`),
+dual-arm matched comparison on the v2 FeatureFrame contract with
+identical gates both arms (adjusted IC ≥ 0.03 + 0.001×trial,
+≥ incumbent `mom12_1` + 0.005, net > EW, folds ≥ 4/7; dev 2016–2022,
+2023+ sealed). One bounded run (head `1e518dd`, total wall 404.6 s,
+$0, promoted=false, registry factor/experiment 0→14, promotion 0→0;
+per-trial records in registry/JSONL only, this single campaign-level
+entry per preregistration):
+
+- **Arm A (deterministic, 6 frozen specs, 6/6 evaluated, 0 keeps):**
+  standalone low-volatility IC −0.01026; liquidity-conditioned
+  mom63-5 (×0.25 bottom tercile) 0.00222; tercile ladder 0.00387;
+  mom63-5 × liquidity rank 0.00024; mom12_1/vol 0.01584 (best;
+  net/folds legs pass, both IC legs fail vs 0.0340 adjusted floor and
+  incumbent+0.005=0.02285); mom63-5/vol 0.00596. Incumbent re-evaluated
+  IC 0.01785 / +417.42% / 5-of-7, unchanged. **All six specs REJECTED
+  FOR PROMOTION at their registered definitions** on this viewed,
+  survivorship-biased window; only mom12_1/vol has positive IC in
+  every regime split (≤2019/2020/≥2021), and it still dilutes IC
+  below the incumbent it scales.
+- **Arm B (Hermes v2, 8 trials, 0 evaluated):** the #332-hardened
+  isolated relay worked every generation (both relay sides
+  listening, netns unshared, proxy ready), but upstream returned
+  HTTP 404 on all 8 generations: `openrouter/meta/muse-ember-1.1:free`
+  is no longer available for free (paid slug suggested). The
+  preregistration pins the muse free tier and $0, so no paid-model
+  substitution was made. Loop calls 40/40 at dispatch (8×5 expected),
+  observed 16, wall 108.3 s loop. **Arm B is an upstream-availability
+  finding, not a model/prompt/signal result** — no candidate was ever
+  generated, so Arm B neither passes nor fails any signal gate.
+
+Reopen triggers: Arm A definitions only under a new preregistration
+on PIT constituents with forward (post-2025) evidence — do not tune
+on this viewed window or weaken the keep criteria. Arm B only under
+a new preregistration naming a currently-available $0 model (or an
+owner-funded paid budget decision); a silent slug swap inside a
+preregistered campaign is not a reopen.
