@@ -313,15 +313,11 @@ def _chronos_infer(case: Case, snapshot_root: Path) -> tuple[Any, Any, float, di
 
 def _ttm_infer(case: Case, snapshot_root: Path) -> tuple[Any, Any, float, dict]:
     import torch
-
-    from advisorai.research.modelfabric import _ttm_model_class
-
-    model_cls = _ttm_model_class()
-    if model_cls is None:
-        raise RuntimeError("tsfm_public TinyTimeMixerForPrediction unavailable")
     from tsfm_public.models.tinytimemixer.configuration_tinytimemixer import (
         TinyTimeMixerConfig,
     )
+
+    from advisorai.research.modelfabric import _ttm_model_class, verify_loaded_checkpoint
 
     win = window(snapshot_root)
     snap_dir = hf_snapshot_dir(case.repo, case.revision)
@@ -331,7 +327,12 @@ def _ttm_infer(case: Case, snapshot_root: Path) -> tuple[Any, Any, float, dict]:
     device = "cuda" if case.device == "cuda" else "cpu"
     started = time.perf_counter()
     config = TinyTimeMixerConfig.from_pretrained(str(snap_dir), local_files_only=True)
+    decompose = getattr(config, "decompose", False) is True
+    model_cls = _ttm_model_class(decompose=decompose)
+    if model_cls is None:
+        raise RuntimeError(f"tsfm_public TTM class for decompose={decompose} unavailable")
     model = model_cls.from_pretrained(str(snap_dir), config=config, local_files_only=True)
+    verify_loaded_checkpoint(model, snap_dir, context="ttm")
     model.eval()
     if hasattr(model, "to"):
         model = model.to(device=device, dtype=dtype)
