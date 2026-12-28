@@ -1,0 +1,1925 @@
+{
+  "arms": {
+    "armA": {
+      "final_dev_incumbent": {
+        "ew_net_pct": 281.3631924957098,
+        "fold_wins_vs_ew": 5,
+        "folds": {
+          "2016": {
+            "beat_ew": false,
+            "comp_net_pct": 24.0325642872693,
+            "ew_universe_net_pct": 31.054479250447507,
+            "max_drawdown_pct": -17.814974851304257,
+            "mean_ic": -0.023361999040409802,
+            "spy_net_pct": 20.02837492057601
+          },
+          "2017": {
+            "beat_ew": true,
+            "comp_net_pct": 48.48753862607038,
+            "ew_universe_net_pct": 36.10810866740084,
+            "max_drawdown_pct": -9.28520636373349,
+            "mean_ic": 0.06574021233525713,
+            "spy_net_pct": 22.728865660970076
+          },
+          "2018": {
+            "beat_ew": true,
+            "comp_net_pct": 4.696928949749513,
+            "ew_universe_net_pct": 1.9993454409593214,
+            "max_drawdown_pct": -24.661167263139717,
+            "mean_ic": 0.024957573798501522,
+            "spy_net_pct": -5.835454754445369
+          },
+          "2019": {
+            "beat_ew": true,
+            "comp_net_pct": 40.34527149309795,
+            "ew_universe_net_pct": 37.84442220888886,
+            "max_drawdown_pct": -10.387302183379177,
+            "mean_ic": 0.006531486964447596,
+            "spy_net_pct": 29.168337943287238
+          },
+          "2020": {
+            "beat_ew": true,
+            "comp_net_pct": 64.53977847891146,
+            "ew_universe_net_pct": 46.60748965601012,
+            "max_drawdown_pct": -34.840407510765935,
+            "mean_ic": 0.022981056596174405,
+            "spy_net_pct": 20.03925605753196
+          },
+          "2021": {
+            "beat_ew": false,
+            "comp_net_pct": 2.9102933969581857,
+            "ew_universe_net_pct": 26.236323004224495,
+            "max_drawdown_pct": -19.579486541677294,
+            "mean_ic": -0.03320658023828669,
+            "spy_net_pct": 24.026268536214058
+          },
+          "2022": {
+            "beat_ew": true,
+            "comp_net_pct": 12.644823130172833,
+            "ew_universe_net_pct": -14.394275064392447,
+            "max_drawdown_pct": -17.588691666359267,
+            "mean_ic": 0.06293945676964545,
+            "spy_net_pct": -15.970245754848001
+          }
+        },
+        "max_date_used": "2022-12-30",
+        "max_interval_end": "2022-12-27",
+        "mean_eligible": 98.25619834710744,
+        "mean_ic": 0.017849379935796203,
+        "n_folds": 7,
+        "n_ic_signals": 363,
+        "n_intervals": 363,
+        "one_way_turnover": 42.10000000000003,
+        "pooled_gross_pct": 439.6674813213712,
+        "pooled_max_drawdown_pct": -34.8404075107659,
+        "pooled_net_pct": 417.4174104823662,
+        "span": [
+          "2016-01-11",
+          "2022-12-27"
+        ],
+        "spy_net_pct": 124.82645190602418,
+        "window_end": "2022-12-31"
+      },
+      "loop_total_calls": 0,
+      "measurement": {
+        "best_ic": 0.015840279981981373,
+        "best_trial_index": 4,
+        "codes_by_trial_sha256": {
+          "0": "7937123747c4245e5fd3e07372384a9900dc1c9f36e6ab26d5d694934abaf77b",
+          "1": "e090bcbe7a113a61bfaaa5e5cbb7e5be28030cfb4c319bff240d7ea152c9fbe6",
+          "2": "7a8e230db463cb169ed81c12d4ea7d5d926626ec6cae178239dacf7307afeb6e",
+          "3": "0228ab9300da1df982842b282bd7a6f5ff977546b1107c7241cd06afa54aac39",
+          "4": "dd57de36e1c11cd22820724cc125a690f8ba9938dd6627c23fe0b8ab537ab92e",
+          "5": "ffc6d7faca785377ec12890ffdb30b10c8da6bac381c06ffb5b24bbb4910d266"
+        },
+        "distinct_candidate_code_sha256": 6,
+        "distinct_hypotheses": 6,
+        "evaluated_rate": 1.0,
+        "evaluated_trials": 6,
+        "failure_taxonomy_counts": {
+          "evaluated": 6
+        },
+        "keeps": 0,
+        "mean_one_way_turnover_evaluated": 76.15833333333337,
+        "per_trial_taxonomy": [
+          {
+            "category": "evaluated",
+            "trial_index": 0
+          },
+          {
+            "category": "evaluated",
+            "trial_index": 1
+          },
+          {
+            "category": "evaluated",
+            "trial_index": 2
+          },
+          {
+            "category": "evaluated",
+            "trial_index": 3
+          },
+          {
+            "category": "evaluated",
+            "trial_index": 4
+          },
+          {
+            "category": "evaluated",
+            "trial_index": 5
+          }
+        ],
+        "trials_attempted": 6,
+        "worst_max_drawdown_pct_evaluated": -38.407819525945264
+      },
+      "observed_upstream_calls": 0,
+      "promoted": false,
+      "stop_reason": "trial_budget",
+      "trials": [
+        {
+          "adjusted_ic_min": 0.03,
+          "calls_used": 0,
+          "campaign_id": "campaign3-armA-2026-12-13",
+          "code_sha256": "7937123747c4245e5fd3e07372384a9900dc1c9f36e6ab26d5d694934abaf77b",
+          "family": "low-volatility",
+          "hypothesis_summary": "rank by negative realized_vol_20 (low-volatility)",
+          "incumbent_mean_ic": 0.017849379935796203,
+          "metrics": {
+            "ew_net_pct": 281.3631924957098,
+            "fold_wins_vs_ew": 1,
+            "folds": {
+              "2016": {
+                "beat_ew": false,
+                "comp_net_pct": 20.58069653149788,
+                "ew_universe_net_pct": 31.054479250447507,
+                "max_drawdown_pct": -4.437569904243876,
+                "mean_ic": -0.03429855069342751,
+                "spy_net_pct": 20.02837492057601
+              },
+              "2017": {
+                "beat_ew": false,
+                "comp_net_pct": 25.38427964302141,
+                "ew_universe_net_pct": 36.10810866740084,
+                "max_drawdown_pct": -1.6987423851874572,
+                "mean_ic": -0.01709530321302438,
+                "spy_net_pct": 22.728865660970076
+              },
+              "2018": {
+                "beat_ew": false,
+                "comp_net_pct": -1.2421437113203093,
+                "ew_universe_net_pct": 1.9993454409593214,
+                "max_drawdown_pct": -14.059059358617422,
+                "mean_ic": 0.000473214871323554,
+                "spy_net_pct": -5.835454754445369
+              },
+              "2019": {
+                "beat_ew": false,
+                "comp_net_pct": 16.912406886207098,
+                "ew_universe_net_pct": 37.84442220888886,
+                "max_drawdown_pct": -5.08569834019702,
+                "mean_ic": -0.044456336214803334,
+                "spy_net_pct": 29.168337943287238
+              },
+              "2020": {
+                "beat_ew": false,
+                "comp_net_pct": 18.59191101661304,
+                "ew_universe_net_pct": 46.60748965601012,
+                "max_drawdown_pct": -22.34983298044586,
+                "mean_ic": -0.030355684290944568,
+                "spy_net_pct": 20.03925605753196
+              },
+              "2021": {
+                "beat_ew": false,
+                "comp_net_pct": 18.610353349398935,
+                "ew_universe_net_pct": 26.236323004224495,
+                "max_drawdown_pct": -4.802932926003645,
+                "mean_ic": 0.0026151800627965574,
+                "spy_net_pct": 24.026268536214058
+              },
+              "2022": {
+                "beat_ew": true,
+                "comp_net_pct": -0.3807036500346084,
+                "ew_universe_net_pct": -14.394275064392447,
+                "max_drawdown_pct": -17.551032293066193,
+                "mean_ic": 0.05414451586149699,
+                "spy_net_pct": -15.970245754848001
+              }
+            },
+            "max_date_used": "2022-12-30",
+            "max_interval_end": "2022-12-27",
+            "mean_eligible": 99.8374655647383,
+            "mean_ic": -0.01026236590654611,
+            "n_folds": 7,
+            "n_ic_signals": 363,
+            "n_intervals": 363,
+            "one_way_turnover": 74.05000000000001,
+            "pooled_gross_pct": 163.92758891976106,
+            "pooled_max_drawdown_pct": -22.34983298044584,
+            "pooled_net_pct": 145.08764732999038,
+            "span": [
+              "2016-01-11",
+              "2022-12-27"
+            ],
+            "spy_net_pct": 124.82645190602418,
+            "window_end": "2022-12-31"
+          },
+          "promoted": false,
+          "reasons": [
+            "ic_below_adjusted_min:-0.01026236590654611<0.0300",
+            "ic_below_incumbent_plus_min_delta:-0.01026236590654611<0.0228",
+            "pooled_net_not_above_ew:145.08764732999038!>281.3631924957098",
+            "fold_wins_below_min:1<4"
+          ],
+          "trial_id": "4c31e1e4-36f8-5eba-9acf-da5f51191bb4",
+          "trial_index": 0,
+          "verdict": "discard",
+          "wall_seconds": 42.09786245400005
+        },
+        {
+          "adjusted_ic_min": 0.031,
+          "calls_used": 0,
+          "campaign_id": "campaign3-armA-2026-12-13",
+          "code_sha256": "e090bcbe7a113a61bfaaa5e5cbb7e5be28030cfb4c319bff240d7ea152c9fbe6",
+          "family": "liquidity-conditioned momentum",
+          "hypothesis_summary": "mom63-5 shrunk x0.25 in bottom dollar-volume tercile",
+          "incumbent_mean_ic": 0.017849379935796203,
+          "metrics": {
+            "ew_net_pct": 281.3631924957098,
+            "fold_wins_vs_ew": 2,
+            "folds": {
+              "2016": {
+                "beat_ew": false,
+                "comp_net_pct": 30.10376929817504,
+                "ew_universe_net_pct": 31.054479250447507,
+                "max_drawdown_pct": -9.11279650661314,
+                "mean_ic": -0.03933243881971441,
+                "spy_net_pct": 20.02837492057601
+              },
+              "2017": {
+                "beat_ew": false,
+                "comp_net_pct": 29.63690637478047,
+                "ew_universe_net_pct": 36.10810866740084,
+                "max_drawdown_pct": -6.00011381676212,
+                "mean_ic": 0.03987504307003187,
+                "spy_net_pct": 22.728865660970076
+              },
+              "2018": {
+                "beat_ew": true,
+                "comp_net_pct": 5.2494809264626685,
+                "ew_universe_net_pct": 1.9993454409593214,
+                "max_drawdown_pct": -13.949654056152772,
+                "mean_ic": 0.024656357407194587,
+                "spy_net_pct": -5.835454754445369
+              },
+              "2019": {
+                "beat_ew": false,
+                "comp_net_pct": 31.149380937159776,
+                "ew_universe_net_pct": 37.84442220888886,
+                "max_drawdown_pct": -8.961533916870668,
+                "mean_ic": -0.006159657637143434,
+                "spy_net_pct": 29.168337943287238
+              },
+              "2020": {
+                "beat_ew": true,
+                "comp_net_pct": 60.2805313756001,
+                "ew_universe_net_pct": 46.60748965601012,
+                "max_drawdown_pct": -27.12452582023026,
+                "mean_ic": 0.03146233904668438,
+                "spy_net_pct": 20.03925605753196
+              },
+              "2021": {
+                "beat_ew": false,
+                "comp_net_pct": 10.286834353464403,
+                "ew_universe_net_pct": 26.236323004224495,
+                "max_drawdown_pct": -12.962022473374347,
+                "mean_ic": -0.02983196647505411,
+                "spy_net_pct": 24.026268536214058
+              },
+              "2022": {
+                "beat_ew": false,
+                "comp_net_pct": -20.16507645491108,
+                "ew_universe_net_pct": -14.394275064392447,
+                "max_drawdown_pct": -31.817892178305197,
+                "mean_ic": -0.005976985278872075,
+                "spy_net_pct": -15.970245754848001
+              }
+            },
+            "max_date_used": "2022-12-30",
+            "max_interval_end": "2022-12-27",
+            "mean_eligible": 99.56473829201101,
+            "mean_ic": 0.002224342308228719,
+            "n_folds": 7,
+            "n_ic_signals": 363,
+            "n_intervals": 363,
+            "one_way_turnover": 80.30000000000008,
+            "pooled_gross_pct": 256.82718242878104,
+            "pooled_max_drawdown_pct": -36.78714543846597,
+            "pooled_net_pct": 229.29077654045943,
+            "span": [
+              "2016-01-11",
+              "2022-12-27"
+            ],
+            "spy_net_pct": 124.82645190602418,
+            "window_end": "2022-12-31"
+          },
+          "promoted": false,
+          "reasons": [
+            "ic_below_adjusted_min:0.002224342308228719<0.0310",
+            "ic_below_incumbent_plus_min_delta:0.002224342308228719<0.0228",
+            "pooled_net_not_above_ew:229.29077654045943!>281.3631924957098",
+            "fold_wins_below_min:2<4"
+          ],
+          "trial_id": "28021b10-df36-56f0-8221-52ad337411e4",
+          "trial_index": 1,
+          "verdict": "discard",
+          "wall_seconds": 34.421580633000076
+        },
+        {
+          "adjusted_ic_min": 0.032,
+          "calls_used": 0,
+          "campaign_id": "campaign3-armA-2026-12-13",
+          "code_sha256": "7a8e230db463cb169ed81c12d4ea7d5d926626ec6cae178239dacf7307afeb6e",
+          "family": "liquidity-conditioned momentum",
+          "hypothesis_summary": "mom63-5 with tercile ladder x0.25/x0.5/x1.0 by liquidity_20 rank",
+          "incumbent_mean_ic": 0.017849379935796203,
+          "metrics": {
+            "ew_net_pct": 281.3631924957098,
+            "fold_wins_vs_ew": 2,
+            "folds": {
+              "2016": {
+                "beat_ew": false,
+                "comp_net_pct": 27.24966898930885,
+                "ew_universe_net_pct": 31.054479250447507,
+                "max_drawdown_pct": -10.105494262927106,
+                "mean_ic": -0.03716738820548018,
+                "spy_net_pct": 20.02837492057601
+              },
+              "2017": {
+                "beat_ew": false,
+                "comp_net_pct": 30.907181553910522,
+                "ew_universe_net_pct": 36.10810866740084,
+                "max_drawdown_pct": -7.142180381547492,
+                "mean_ic": 0.040678299164441364,
+                "spy_net_pct": 22.728865660970076
+              },
+              "2018": {
+                "beat_ew": true,
+                "comp_net_pct": 6.443804775478079,
+                "ew_universe_net_pct": 1.9993454409593214,
+                "max_drawdown_pct": -17.05658612196912,
+                "mean_ic": 0.02499992626080699,
+                "spy_net_pct": -5.835454754445369
+              },
+              "2019": {
+                "beat_ew": false,
+                "comp_net_pct": 37.59665363004314,
+                "ew_universe_net_pct": 37.84442220888886,
+                "max_drawdown_pct": -9.970419664039298,
+                "mean_ic": -0.004552090647896318,
+                "spy_net_pct": 29.168337943287238
+              },
+              "2020": {
+                "beat_ew": true,
+                "comp_net_pct": 61.928175375009964,
+                "ew_universe_net_pct": 46.60748965601012,
+                "max_drawdown_pct": -28.46958778847273,
+                "mean_ic": 0.03551520677931216,
+                "spy_net_pct": 20.03925605753196
+              },
+              "2021": {
+                "beat_ew": false,
+                "comp_net_pct": 10.826458157131347,
+                "ew_universe_net_pct": 26.236323004224495,
+                "max_drawdown_pct": -12.439385290989824,
+                "mean_ic": -0.029405624917447318,
+                "spy_net_pct": 24.026268536214058
+              },
+              "2022": {
+                "beat_ew": false,
+                "comp_net_pct": -17.788976849656812,
+                "ew_universe_net_pct": -14.394275064392447,
+                "max_drawdown_pct": -29.78752143785559,
+                "mean_ic": -0.0038917686087497384,
+                "spy_net_pct": -15.970245754848001
+              }
+            },
+            "max_date_used": "2022-12-30",
+            "max_interval_end": "2022-12-27",
+            "mean_eligible": 99.56473829201101,
+            "mean_ic": 0.0038690905093557446,
+            "n_folds": 7,
+            "n_ic_signals": 363,
+            "n_intervals": 363,
+            "one_way_turnover": 78.40000000000009,
+            "pooled_gross_pct": 290.2082502170384,
+            "pooled_max_drawdown_pct": -35.256266054286414,
+            "pooled_net_pct": 260.7808741351934,
+            "span": [
+              "2016-01-11",
+              "2022-12-27"
+            ],
+            "spy_net_pct": 124.82645190602418,
+            "window_end": "2022-12-31"
+          },
+          "promoted": false,
+          "reasons": [
+            "ic_below_adjusted_min:0.0038690905093557446<0.0320",
+            "ic_below_incumbent_plus_min_delta:0.0038690905093557446<0.0228",
+            "pooled_net_not_above_ew:260.7808741351934!>281.3631924957098",
+            "fold_wins_below_min:2<4"
+          ],
+          "trial_id": "388a999e-3ceb-5f36-9486-ff2ebe4b3bcf",
+          "trial_index": 2,
+          "verdict": "discard",
+          "wall_seconds": 35.53555525300021
+        },
+        {
+          "adjusted_ic_min": 0.033,
+          "calls_used": 0,
+          "campaign_id": "campaign3-armA-2026-12-13",
+          "code_sha256": "0228ab9300da1df982842b282bd7a6f5ff977546b1107c7241cd06afa54aac39",
+          "family": "volume-momentum interaction",
+          "hypothesis_summary": "mom63-5 interacted with liquidity_20 pct rank",
+          "incumbent_mean_ic": 0.017849379935796203,
+          "metrics": {
+            "ew_net_pct": 281.3631924957098,
+            "fold_wins_vs_ew": 3,
+            "folds": {
+              "2016": {
+                "beat_ew": true,
+                "comp_net_pct": 31.27391724672397,
+                "ew_universe_net_pct": 31.054479250447507,
+                "max_drawdown_pct": -7.063959139772669,
+                "mean_ic": -0.038945007238778556,
+                "spy_net_pct": 20.02837492057601
+              },
+              "2017": {
+                "beat_ew": false,
+                "comp_net_pct": 31.146303008464173,
+                "ew_universe_net_pct": 36.10810866740084,
+                "max_drawdown_pct": -6.669972422954862,
+                "mean_ic": 0.03842156762027831,
+                "spy_net_pct": 22.728865660970076
+              },
+              "2018": {
+                "beat_ew": true,
+                "comp_net_pct": 6.095889889730022,
+                "ew_universe_net_pct": 1.9993454409593214,
+                "max_drawdown_pct": -14.574894726753495,
+                "mean_ic": 0.017869519204784943,
+                "spy_net_pct": -5.835454754445369
+              },
+              "2019": {
+                "beat_ew": false,
+                "comp_net_pct": 32.238948422807276,
+                "ew_universe_net_pct": 37.84442220888886,
+                "max_drawdown_pct": -8.924665286809697,
+                "mean_ic": -0.004172695974310724,
+                "spy_net_pct": 29.168337943287238
+              },
+              "2020": {
+                "beat_ew": true,
+                "comp_net_pct": 59.742992095373125,
+                "ew_universe_net_pct": 46.60748965601012,
+                "max_drawdown_pct": -28.860820472271232,
+                "mean_ic": 0.029217959769461725,
+                "spy_net_pct": 20.03925605753196
+              },
+              "2021": {
+                "beat_ew": false,
+                "comp_net_pct": 11.243321952738183,
+                "ew_universe_net_pct": 26.236323004224495,
+                "max_drawdown_pct": -12.219238249321695,
+                "mean_ic": -0.03767133214834259,
+                "spy_net_pct": 24.026268536214058
+              },
+              "2022": {
+                "beat_ew": false,
+                "comp_net_pct": -22.2974380942112,
+                "ew_universe_net_pct": -14.394275064392447,
+                "max_drawdown_pct": -33.4846046601814,
+                "mean_ic": -0.003759071117561683,
+                "spy_net_pct": -15.970245754848001
+              }
+            },
+            "max_date_used": "2022-12-30",
+            "max_interval_end": "2022-12-27",
+            "mean_eligible": 99.56473829201101,
+            "mean_ic": 0.0002388567162871005,
+            "n_folds": 7,
+            "n_ic_signals": 363,
+            "n_intervals": 363,
+            "one_way_turnover": 74.75000000000001,
+            "pooled_gross_pct": 260.2746027968723,
+            "pooled_max_drawdown_pct": -38.407819525945264,
+            "pooled_net_pct": 234.32293036186627,
+            "span": [
+              "2016-01-11",
+              "2022-12-27"
+            ],
+            "spy_net_pct": 124.82645190602418,
+            "window_end": "2022-12-31"
+          },
+          "promoted": false,
+          "reasons": [
+            "ic_below_adjusted_min:0.0002388567162871005<0.0330",
+            "ic_below_incumbent_plus_min_delta:0.0002388567162871005<0.0228",
+            "pooled_net_not_above_ew:234.32293036186627!>281.3631924957098",
+            "fold_wins_below_min:3<4"
+          ],
+          "trial_id": "257f1702-e51a-5024-a847-c2180c9fa10f",
+          "trial_index": 3,
+          "verdict": "discard",
+          "wall_seconds": 32.49135712600014
+        },
+        {
+          "adjusted_ic_min": 0.034,
+          "calls_used": 0,
+          "campaign_id": "campaign3-armA-2026-12-13",
+          "code_sha256": "dd57de36e1c11cd22820724cc125a690f8ba9938dd6627c23fe0b8ab537ab92e",
+          "family": "vol-scaled momentum refinement",
+          "hypothesis_summary": "mom12_1 divided by realized_vol_20",
+          "incumbent_mean_ic": 0.017849379935796203,
+          "metrics": {
+            "ew_net_pct": 281.3631924957098,
+            "fold_wins_vs_ew": 4,
+            "folds": {
+              "2016": {
+                "beat_ew": false,
+                "comp_net_pct": 18.22863613709098,
+                "ew_universe_net_pct": 31.054479250447507,
+                "max_drawdown_pct": -15.792734828117606,
+                "mean_ic": -0.028144541463687563,
+                "spy_net_pct": 20.02837492057601
+              },
+              "2017": {
+                "beat_ew": true,
+                "comp_net_pct": 41.80137780081537,
+                "ew_universe_net_pct": 36.10810866740084,
+                "max_drawdown_pct": -5.704645821035681,
+                "mean_ic": 0.0598164678266862,
+                "spy_net_pct": 22.728865660970076
+              },
+              "2018": {
+                "beat_ew": true,
+                "comp_net_pct": 6.526176745483148,
+                "ew_universe_net_pct": 1.9993454409593214,
+                "max_drawdown_pct": -22.703012945718235,
+                "mean_ic": 0.030245177821508904,
+                "spy_net_pct": -5.835454754445369
+              },
+              "2019": {
+                "beat_ew": false,
+                "comp_net_pct": 35.76123390392474,
+                "ew_universe_net_pct": 37.84442220888886,
+                "max_drawdown_pct": -8.69777197047087,
+                "mean_ic": 0.0035648254640483885,
+                "spy_net_pct": 29.168337943287238
+              },
+              "2020": {
+                "beat_ew": true,
+                "comp_net_pct": 50.46255939530471,
+                "ew_universe_net_pct": 46.60748965601012,
+                "max_drawdown_pct": -29.297084461070032,
+                "mean_ic": 0.013755429656924546,
+                "spy_net_pct": 20.03925605753196
+              },
+              "2021": {
+                "beat_ew": false,
+                "comp_net_pct": 20.452283135936167,
+                "ew_universe_net_pct": 26.236323004224495,
+                "max_drawdown_pct": -18.89233562124123,
+                "mean_ic": -0.027268779659319578,
+                "spy_net_pct": 24.026268536214058
+              },
+              "2022": {
+                "beat_ew": true,
+                "comp_net_pct": 13.198719184082574,
+                "ew_universe_net_pct": -14.394275064392447,
+                "max_drawdown_pct": -13.16555715293709,
+                "mean_ic": 0.06067800124403895,
+                "spy_net_pct": -15.970245754848001
+              }
+            },
+            "max_date_used": "2022-12-30",
+            "max_interval_end": "2022-12-27",
+            "mean_eligible": 98.25619834710744,
+            "mean_ic": 0.015840279981981373,
+            "n_folds": 7,
+            "n_ic_signals": 363,
+            "n_intervals": 363,
+            "one_way_turnover": 62.69999999999997,
+            "pooled_gross_pct": 430.64060241632785,
+            "pooled_max_drawdown_pct": -29.29708446106999,
+            "pooled_net_pct": 398.3877878396705,
+            "span": [
+              "2016-01-11",
+              "2022-12-27"
+            ],
+            "spy_net_pct": 124.82645190602418,
+            "window_end": "2022-12-31"
+          },
+          "promoted": false,
+          "reasons": [
+            "ic_below_adjusted_min:0.015840279981981373<0.0340",
+            "ic_below_incumbent_plus_min_delta:0.015840279981981373<0.0228"
+          ],
+          "trial_id": "896cc0b1-0c9e-51d2-b4a7-3c954976f594",
+          "trial_index": 4,
+          "verdict": "discard",
+          "wall_seconds": 31.263873740999998
+        },
+        {
+          "adjusted_ic_min": 0.034999999999999996,
+          "calls_used": 0,
+          "campaign_id": "campaign3-armA-2026-12-13",
+          "code_sha256": "ffc6d7faca785377ec12890ffdb30b10c8da6bac381c06ffb5b24bbb4910d266",
+          "family": "vol-scaled momentum refinement",
+          "hypothesis_summary": "mom63-5 divided by realized_vol_20",
+          "incumbent_mean_ic": 0.017849379935796203,
+          "metrics": {
+            "ew_net_pct": 281.3631924957098,
+            "fold_wins_vs_ew": 3,
+            "folds": {
+              "2016": {
+                "beat_ew": false,
+                "comp_net_pct": 22.92200305731864,
+                "ew_universe_net_pct": 31.054479250447507,
+                "max_drawdown_pct": -10.58618868990614,
+                "mean_ic": -0.041313660285818295,
+                "spy_net_pct": 20.02837492057601
+              },
+              "2017": {
+                "beat_ew": false,
+                "comp_net_pct": 30.352374858088595,
+                "ew_universe_net_pct": 36.10810866740084,
+                "max_drawdown_pct": -4.79541307254665,
+                "mean_ic": 0.03246565164958222,
+                "spy_net_pct": 22.728865660970076
+              },
+              "2018": {
+                "beat_ew": true,
+                "comp_net_pct": 12.50184409182964,
+                "ew_universe_net_pct": 1.9993454409593214,
+                "max_drawdown_pct": -16.021353686353134,
+                "mean_ic": 0.03982838547350493,
+                "spy_net_pct": -5.835454754445369
+              },
+              "2019": {
+                "beat_ew": false,
+                "comp_net_pct": 35.06400904052713,
+                "ew_universe_net_pct": 37.84442220888886,
+                "max_drawdown_pct": -6.9324262862632935,
+                "mean_ic": -0.003978062930261278,
+                "spy_net_pct": 29.168337943287238
+              },
+              "2020": {
+                "beat_ew": true,
+                "comp_net_pct": 65.01654294079162,
+                "ew_universe_net_pct": 46.60748965601012,
+                "max_drawdown_pct": -29.629160888099236,
+                "mean_ic": 0.040214084145586866,
+                "spy_net_pct": 20.03925605753196
+              },
+              "2021": {
+                "beat_ew": false,
+                "comp_net_pct": 19.23215255676012,
+                "ew_universe_net_pct": 26.236323004224495,
+                "max_drawdown_pct": -11.86271512465491,
+                "mean_ic": -0.023063863687146344,
+                "spy_net_pct": 24.026268536214058
+              },
+              "2022": {
+                "beat_ew": true,
+                "comp_net_pct": -10.583307856494962,
+                "ew_universe_net_pct": -14.394275064392447,
+                "max_drawdown_pct": -26.732555007376767,
+                "mean_ic": -0.003430644826871241,
+                "spy_net_pct": -15.970245754848001
+              }
+            },
+            "max_date_used": "2022-12-30",
+            "max_interval_end": "2022-12-27",
+            "mean_eligible": 99.56473829201101,
+            "mean_ic": 0.005963122947122111,
+            "n_folds": 7,
+            "n_ic_signals": 363,
+            "n_intervals": 363,
+            "one_way_turnover": 86.75000000000009,
+            "pooled_gross_pct": 368.0273072870001,
+            "pooled_max_drawdown_pct": -29.629160888099214,
+            "pooled_net_pct": 329.1321343599661,
+            "span": [
+              "2016-01-11",
+              "2022-12-27"
+            ],
+            "spy_net_pct": 124.82645190602418,
+            "window_end": "2022-12-31"
+          },
+          "promoted": false,
+          "reasons": [
+            "ic_below_adjusted_min:0.005963122947122111<0.0350",
+            "ic_below_incumbent_plus_min_delta:0.005963122947122111<0.0228",
+            "fold_wins_below_min:3<4"
+          ],
+          "trial_id": "94b32c7f-813a-536d-b3df-9527ac7bf308",
+          "trial_index": 5,
+          "verdict": "discard",
+          "wall_seconds": 32.2641397970001
+        }
+      ],
+      "wall_seconds_loop": 210.108
+    },
+    "armB": {
+      "final_dev_incumbent": {
+        "ew_net_pct": 281.3631924957098,
+        "fold_wins_vs_ew": 5,
+        "folds": {
+          "2016": {
+            "beat_ew": false,
+            "comp_net_pct": 24.0325642872693,
+            "ew_universe_net_pct": 31.054479250447507,
+            "max_drawdown_pct": -17.814974851304257,
+            "mean_ic": -0.023361999040409802,
+            "spy_net_pct": 20.02837492057601
+          },
+          "2017": {
+            "beat_ew": true,
+            "comp_net_pct": 48.48753862607038,
+            "ew_universe_net_pct": 36.10810866740084,
+            "max_drawdown_pct": -9.28520636373349,
+            "mean_ic": 0.06574021233525713,
+            "spy_net_pct": 22.728865660970076
+          },
+          "2018": {
+            "beat_ew": true,
+            "comp_net_pct": 4.696928949749513,
+            "ew_universe_net_pct": 1.9993454409593214,
+            "max_drawdown_pct": -24.661167263139717,
+            "mean_ic": 0.024957573798501522,
+            "spy_net_pct": -5.835454754445369
+          },
+          "2019": {
+            "beat_ew": true,
+            "comp_net_pct": 40.34527149309795,
+            "ew_universe_net_pct": 37.84442220888886,
+            "max_drawdown_pct": -10.387302183379177,
+            "mean_ic": 0.006531486964447596,
+            "spy_net_pct": 29.168337943287238
+          },
+          "2020": {
+            "beat_ew": true,
+            "comp_net_pct": 64.53977847891146,
+            "ew_universe_net_pct": 46.60748965601012,
+            "max_drawdown_pct": -34.840407510765935,
+            "mean_ic": 0.022981056596174405,
+            "spy_net_pct": 20.03925605753196
+          },
+          "2021": {
+            "beat_ew": false,
+            "comp_net_pct": 2.9102933969581857,
+            "ew_universe_net_pct": 26.236323004224495,
+            "max_drawdown_pct": -19.579486541677294,
+            "mean_ic": -0.03320658023828669,
+            "spy_net_pct": 24.026268536214058
+          },
+          "2022": {
+            "beat_ew": true,
+            "comp_net_pct": 12.644823130172833,
+            "ew_universe_net_pct": -14.394275064392447,
+            "max_drawdown_pct": -17.588691666359267,
+            "mean_ic": 0.06293945676964545,
+            "spy_net_pct": -15.970245754848001
+          }
+        },
+        "max_date_used": "2022-12-30",
+        "max_interval_end": "2022-12-27",
+        "mean_eligible": 98.25619834710744,
+        "mean_ic": 0.017849379935796203,
+        "n_folds": 7,
+        "n_ic_signals": 363,
+        "n_intervals": 363,
+        "one_way_turnover": 42.10000000000003,
+        "pooled_gross_pct": 439.6674813213712,
+        "pooled_max_drawdown_pct": -34.8404075107659,
+        "pooled_net_pct": 417.4174104823662,
+        "span": [
+          "2016-01-11",
+          "2022-12-27"
+        ],
+        "spy_net_pct": 124.82645190602418,
+        "window_end": "2022-12-31"
+      },
+      "generation": {
+        "candidate_eval": "loop bwrap v2 no-network runner (fail-closed)",
+        "cost_statuses": [
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        "estimated_cost_usd_numeric_sum": null,
+        "models_reported": [
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        "network_mode": "isolated",
+        "per_generation_call_cap": 5,
+        "upstream_model": "openrouter/meta/muse-ember-1.1:free",
+        "valid_generations": 0
+      },
+      "infra_stop_detail": null,
+      "loop_total_calls": 40,
+      "measurement": {
+        "best_ic": null,
+        "best_trial_index": null,
+        "codes_by_trial_sha256": {},
+        "distinct_candidate_code_sha256": 0,
+        "distinct_hypotheses": 0,
+        "evaluated_rate": 0.0,
+        "evaluated_trials": 0,
+        "failure_taxonomy_counts": {
+          "prompt": 8
+        },
+        "keeps": 0,
+        "mean_one_way_turnover_evaluated": null,
+        "per_trial_taxonomy": [
+          {
+            "category": "prompt",
+            "trial_index": 0
+          },
+          {
+            "category": "prompt",
+            "trial_index": 1
+          },
+          {
+            "category": "prompt",
+            "trial_index": 2
+          },
+          {
+            "category": "prompt",
+            "trial_index": 3
+          },
+          {
+            "category": "prompt",
+            "trial_index": 4
+          },
+          {
+            "category": "prompt",
+            "trial_index": 5
+          },
+          {
+            "category": "prompt",
+            "trial_index": 6
+          },
+          {
+            "category": "prompt",
+            "trial_index": 7
+          }
+        ],
+        "trials_attempted": 8,
+        "valid_generation_rate": 0.0,
+        "valid_generations": 0,
+        "worst_max_drawdown_pct_evaluated": null
+      },
+      "observed_calls_by_trial": [
+        2,
+        2,
+        2,
+        2,
+        2,
+        2,
+        2,
+        2
+      ],
+      "observed_upstream_calls": 16,
+      "promoted": false,
+      "stop_reason": "call_budget",
+      "trials": [
+        {
+          "adjusted_ic_min": 0.03,
+          "calls_used": 5,
+          "campaign_id": "campaign3-armB-2026-12-13",
+          "code_sha256": "0cfdd78ab230a10a702bc3871892219b9dc5ac124e851b70536b71b6b67e1adc",
+          "family": "generator_error",
+          "generation_detail": {
+            "bwrap": {
+              "cap_drop_all": true,
+              "clearenv": true,
+              "net_unshared": true,
+              "network_mode": "isolated",
+              "unshare_flags": [
+                "--unshare-all"
+              ]
+            },
+            "credential_source_name": "OPENROUTER_API_KEY",
+            "failure_message": "artifact_missing:missing=candidate_file;exit=0;completed=False",
+            "failure_type": "ArtifactMissingError",
+            "hermes_elapsed_seconds": 6.514,
+            "hermes_exit_code": 0,
+            "hermes_stderr_tail": "",
+            "hermes_stdout_tail": "loopback_relay_starting:mode=sandbox uds=/tmp/rly-9sr_c5ob/p.sock tcp_host=127.0.0.1 tcp_port=None tcp_listen=127.0.0.1:56883\nloopback_relay_listening:mode=sandbox uds=/tmp/rly-9sr_c5ob/p.sock\nAPI call failed after 1 retries: HTTP 404: litellm.NotFoundError: NotFoundError: OpenrouterException - This model is unavailable for free. The paid version is available now - use this slug instead: meta/muse-ember-1.1\n\nLiteLLM: model group 'hermes-smoke-free' failed with the error above. No fallback was attempted.\n",
+            "hermes_timed_out": false,
+            "observed_upstream_calls": 2,
+            "per_generation_cap": 5,
+            "prompt_sha256": "e63a12097b73808c261e91a39e665c64379623d7d9426bdf11d3b363d8a23890",
+            "proxy_alias": "hermes-smoke-free",
+            "proxy_model_ids": [
+              "hermes-smoke-free"
+            ],
+            "relay_log_tail": "loopback_relay_starting:mode=host uds=/tmp/rly-9sr_c5ob/p.sock tcp_host=127.0.0.1 tcp_port=56883 tcp_listen=127.0.0.1:None\nloopback_relay_listening:mode=host uds=/tmp/rly-9sr_c5ob/p.sock\n",
+            "status": "failed",
+            "trial_index": 0,
+            "uds_relay": {
+              "socket_name": "p.sock",
+              "socket_path_bytes": 24,
+              "via_unix_socket": true
+            },
+            "upstream_cap_breached": false,
+            "upstream_model": "openrouter/meta/muse-ember-1.1:free",
+            "usage": {
+              "api_calls": 1,
+              "completed": false,
+              "cost_status": null,
+              "estimated_cost_usd": null,
+              "failed": true,
+              "input_tokens": null,
+              "model": null,
+              "output_tokens": null,
+              "total_tokens": null
+            }
+          },
+          "hypothesis_summary": "generator_failed",
+          "incumbent_mean_ic": 0.017849379935796203,
+          "metrics": null,
+          "promoted": false,
+          "reasons": [
+            "artifact_missing:missing=candidate_file;exit=0;completed=False"
+          ],
+          "trial_id": "e1b417cb-7e2e-53d4-b5e0-9a6f3a13ab80",
+          "trial_index": 0,
+          "verdict": "crash",
+          "wall_seconds": 16.041921554999817
+        },
+        {
+          "adjusted_ic_min": 0.031,
+          "calls_used": 5,
+          "campaign_id": "campaign3-armB-2026-12-13",
+          "code_sha256": "0cfdd78ab230a10a702bc3871892219b9dc5ac124e851b70536b71b6b67e1adc",
+          "family": "generator_error",
+          "generation_detail": {
+            "bwrap": {
+              "cap_drop_all": true,
+              "clearenv": true,
+              "net_unshared": true,
+              "network_mode": "isolated",
+              "unshare_flags": [
+                "--unshare-all"
+              ]
+            },
+            "credential_source_name": "OPENROUTER_API_KEY",
+            "failure_message": "artifact_missing:missing=candidate_file;exit=0;completed=False",
+            "failure_type": "ArtifactMissingError",
+            "hermes_elapsed_seconds": 5.511,
+            "hermes_exit_code": 0,
+            "hermes_stderr_tail": "",
+            "hermes_stdout_tail": "loopback_relay_starting:mode=sandbox uds=/tmp/rly-uhzgk61x/p.sock tcp_host=127.0.0.1 tcp_port=None tcp_listen=127.0.0.1:60387\nloopback_relay_listening:mode=sandbox uds=/tmp/rly-uhzgk61x/p.sock\nAPI call failed after 1 retries: HTTP 404: litellm.NotFoundError: NotFoundError: OpenrouterException - This model is unavailable for free. The paid version is available now - use this slug instead: meta/muse-ember-1.1\n\nLiteLLM: model group 'hermes-smoke-free' failed with the error above. No fallback was attempted.\n",
+            "hermes_timed_out": false,
+            "observed_upstream_calls": 2,
+            "per_generation_cap": 5,
+            "prompt_sha256": "8e7a716e0d2c15cf5c27580fa2967e339a8cae194c8594590b1141eb8a9e0298",
+            "proxy_alias": "hermes-smoke-free",
+            "proxy_model_ids": [
+              "hermes-smoke-free"
+            ],
+            "relay_log_tail": "loopback_relay_starting:mode=host uds=/tmp/rly-uhzgk61x/p.sock tcp_host=127.0.0.1 tcp_port=60387 tcp_listen=127.0.0.1:None\nloopback_relay_listening:mode=host uds=/tmp/rly-uhzgk61x/p.sock\n",
+            "status": "failed",
+            "trial_index": 1,
+            "uds_relay": {
+              "socket_name": "p.sock",
+              "socket_path_bytes": 24,
+              "via_unix_socket": true
+            },
+            "upstream_cap_breached": false,
+            "upstream_model": "openrouter/meta/muse-ember-1.1:free",
+            "usage": {
+              "api_calls": 1,
+              "completed": false,
+              "cost_status": null,
+              "estimated_cost_usd": null,
+              "failed": true,
+              "input_tokens": null,
+              "model": null,
+              "output_tokens": null,
+              "total_tokens": null
+            }
+          },
+          "hypothesis_summary": "generator_failed",
+          "incumbent_mean_ic": 0.017849379935796203,
+          "metrics": null,
+          "promoted": false,
+          "reasons": [
+            "artifact_missing:missing=candidate_file;exit=0;completed=False"
+          ],
+          "trial_id": "8bd14837-d3e8-5f30-b5ec-c748fba32ec4",
+          "trial_index": 1,
+          "verdict": "crash",
+          "wall_seconds": 11.908078754999906
+        },
+        {
+          "adjusted_ic_min": 0.032,
+          "calls_used": 5,
+          "campaign_id": "campaign3-armB-2026-12-13",
+          "code_sha256": "0cfdd78ab230a10a702bc3871892219b9dc5ac124e851b70536b71b6b67e1adc",
+          "family": "generator_error",
+          "generation_detail": {
+            "bwrap": {
+              "cap_drop_all": true,
+              "clearenv": true,
+              "net_unshared": true,
+              "network_mode": "isolated",
+              "unshare_flags": [
+                "--unshare-all"
+              ]
+            },
+            "credential_source_name": "OPENROUTER_API_KEY",
+            "failure_message": "artifact_missing:missing=candidate_file;exit=0;completed=False",
+            "failure_type": "ArtifactMissingError",
+            "hermes_elapsed_seconds": 5.006,
+            "hermes_exit_code": 0,
+            "hermes_stderr_tail": "",
+            "hermes_stdout_tail": "loopback_relay_starting:mode=sandbox uds=/tmp/rly-cdbaombh/p.sock tcp_host=127.0.0.1 tcp_port=None tcp_listen=127.0.0.1:43461\nloopback_relay_listening:mode=sandbox uds=/tmp/rly-cdbaombh/p.sock\nAPI call failed after 1 retries: HTTP 404: litellm.NotFoundError: NotFoundError: OpenrouterException - This model is unavailable for free. The paid version is available now - use this slug instead: meta/muse-ember-1.1\n\nLiteLLM: model group 'hermes-smoke-free' failed with the error above. No fallback was attempted.\n",
+            "hermes_timed_out": false,
+            "observed_upstream_calls": 2,
+            "per_generation_cap": 5,
+            "prompt_sha256": "bb804b0916b990881b839fd0e0d4746efe2e6ba718e057438aea7508e5cf3f37",
+            "proxy_alias": "hermes-smoke-free",
+            "proxy_model_ids": [
+              "hermes-smoke-free"
+            ],
+            "relay_log_tail": "loopback_relay_starting:mode=host uds=/tmp/rly-cdbaombh/p.sock tcp_host=127.0.0.1 tcp_port=43461 tcp_listen=127.0.0.1:None\nloopback_relay_listening:mode=host uds=/tmp/rly-cdbaombh/p.sock\n",
+            "status": "failed",
+            "trial_index": 2,
+            "uds_relay": {
+              "socket_name": "p.sock",
+              "socket_path_bytes": 24,
+              "via_unix_socket": true
+            },
+            "upstream_cap_breached": false,
+            "upstream_model": "openrouter/meta/muse-ember-1.1:free",
+            "usage": {
+              "api_calls": 1,
+              "completed": false,
+              "cost_status": null,
+              "estimated_cost_usd": null,
+              "failed": true,
+              "input_tokens": null,
+              "model": null,
+              "output_tokens": null,
+              "total_tokens": null
+            }
+          },
+          "hypothesis_summary": "generator_failed",
+          "incumbent_mean_ic": 0.017849379935796203,
+          "metrics": null,
+          "promoted": false,
+          "reasons": [
+            "artifact_missing:missing=candidate_file;exit=0;completed=False"
+          ],
+          "trial_id": "f925a4c2-57f3-5839-8944-294bdd339cc3",
+          "trial_index": 2,
+          "verdict": "crash",
+          "wall_seconds": 11.515326791000007
+        },
+        {
+          "adjusted_ic_min": 0.033,
+          "calls_used": 5,
+          "campaign_id": "campaign3-armB-2026-12-13",
+          "code_sha256": "0cfdd78ab230a10a702bc3871892219b9dc5ac124e851b70536b71b6b67e1adc",
+          "family": "generator_error",
+          "generation_detail": {
+            "bwrap": {
+              "cap_drop_all": true,
+              "clearenv": true,
+              "net_unshared": true,
+              "network_mode": "isolated",
+              "unshare_flags": [
+                "--unshare-all"
+              ]
+            },
+            "credential_source_name": "OPENROUTER_API_KEY",
+            "failure_message": "artifact_missing:missing=candidate_file;exit=0;completed=False",
+            "failure_type": "ArtifactMissingError",
+            "hermes_elapsed_seconds": 6.513,
+            "hermes_exit_code": 0,
+            "hermes_stderr_tail": "",
+            "hermes_stdout_tail": "loopback_relay_starting:mode=sandbox uds=/tmp/rly-tc2vexzm/p.sock tcp_host=127.0.0.1 tcp_port=None tcp_listen=127.0.0.1:39273\nloopback_relay_listening:mode=sandbox uds=/tmp/rly-tc2vexzm/p.sock\nAPI call failed after 1 retries: HTTP 404: litellm.NotFoundError: NotFoundError: OpenrouterException - This model is unavailable for free. The paid version is available now - use this slug instead: meta/muse-ember-1.1\n\nLiteLLM: model group 'hermes-smoke-free' failed with the error above. No fallback was attempted.\n",
+            "hermes_timed_out": false,
+            "observed_upstream_calls": 2,
+            "per_generation_cap": 5,
+            "prompt_sha256": "2eb8315bc2434118aaedff23d3b316d23f2a0d8e834b01bba8a313fee768b4d0",
+            "proxy_alias": "hermes-smoke-free",
+            "proxy_model_ids": [
+              "hermes-smoke-free"
+            ],
+            "relay_log_tail": "loopback_relay_starting:mode=host uds=/tmp/rly-tc2vexzm/p.sock tcp_host=127.0.0.1 tcp_port=39273 tcp_listen=127.0.0.1:None\nloopback_relay_listening:mode=host uds=/tmp/rly-tc2vexzm/p.sock\n",
+            "status": "failed",
+            "trial_index": 3,
+            "uds_relay": {
+              "socket_name": "p.sock",
+              "socket_path_bytes": 24,
+              "via_unix_socket": true
+            },
+            "upstream_cap_breached": false,
+            "upstream_model": "openrouter/meta/muse-ember-1.1:free",
+            "usage": {
+              "api_calls": 1,
+              "completed": false,
+              "cost_status": null,
+              "estimated_cost_usd": null,
+              "failed": true,
+              "input_tokens": null,
+              "model": null,
+              "output_tokens": null,
+              "total_tokens": null
+            }
+          },
+          "hypothesis_summary": "generator_failed",
+          "incumbent_mean_ic": 0.017849379935796203,
+          "metrics": null,
+          "promoted": false,
+          "reasons": [
+            "artifact_missing:missing=candidate_file;exit=0;completed=False"
+          ],
+          "trial_id": "2c6a8640-9b3b-58e5-a9fd-34c72be90aa6",
+          "trial_index": 3,
+          "verdict": "crash",
+          "wall_seconds": 14.097794152999995
+        },
+        {
+          "adjusted_ic_min": 0.034,
+          "calls_used": 5,
+          "campaign_id": "campaign3-armB-2026-12-13",
+          "code_sha256": "0cfdd78ab230a10a702bc3871892219b9dc5ac124e851b70536b71b6b67e1adc",
+          "family": "generator_error",
+          "generation_detail": {
+            "bwrap": {
+              "cap_drop_all": true,
+              "clearenv": true,
+              "net_unshared": true,
+              "network_mode": "isolated",
+              "unshare_flags": [
+                "--unshare-all"
+              ]
+            },
+            "credential_source_name": "OPENROUTER_API_KEY",
+            "failure_message": "artifact_missing:missing=candidate_file;exit=0;completed=False",
+            "failure_type": "ArtifactMissingError",
+            "hermes_elapsed_seconds": 8.522,
+            "hermes_exit_code": 0,
+            "hermes_stderr_tail": "",
+            "hermes_stdout_tail": "loopback_relay_starting:mode=sandbox uds=/tmp/rly-jv3qajnh/p.sock tcp_host=127.0.0.1 tcp_port=None tcp_listen=127.0.0.1:58243\nloopback_relay_listening:mode=sandbox uds=/tmp/rly-jv3qajnh/p.sock\nAPI call failed after 1 retries: HTTP 404: litellm.NotFoundError: NotFoundError: OpenrouterException - This model is unavailable for free. The paid version is available now - use this slug instead: meta/muse-ember-1.1\n\nLiteLLM: model group 'hermes-smoke-free' failed with the error above. No fallback was attempted.\n",
+            "hermes_timed_out": false,
+            "observed_upstream_calls": 2,
+            "per_generation_cap": 5,
+            "prompt_sha256": "bf70cc62b5492e754004b4f2853cc3d405fd6f399e4e44f51de04624472ecfa6",
+            "proxy_alias": "hermes-smoke-free",
+            "proxy_model_ids": [
+              "hermes-smoke-free"
+            ],
+            "relay_log_tail": "loopback_relay_starting:mode=host uds=/tmp/rly-jv3qajnh/p.sock tcp_host=127.0.0.1 tcp_port=58243 tcp_listen=127.0.0.1:None\nloopback_relay_listening:mode=host uds=/tmp/rly-jv3qajnh/p.sock\n",
+            "status": "failed",
+            "trial_index": 4,
+            "uds_relay": {
+              "socket_name": "p.sock",
+              "socket_path_bytes": 24,
+              "via_unix_socket": true
+            },
+            "upstream_cap_breached": false,
+            "upstream_model": "openrouter/meta/muse-ember-1.1:free",
+            "usage": {
+              "api_calls": 1,
+              "completed": false,
+              "cost_status": null,
+              "estimated_cost_usd": null,
+              "failed": true,
+              "input_tokens": null,
+              "model": null,
+              "output_tokens": null,
+              "total_tokens": null
+            }
+          },
+          "hypothesis_summary": "generator_failed",
+          "incumbent_mean_ic": 0.017849379935796203,
+          "metrics": null,
+          "promoted": false,
+          "reasons": [
+            "artifact_missing:missing=candidate_file;exit=0;completed=False"
+          ],
+          "trial_id": "cf8e9142-16f6-57dd-b097-3e11335a3197",
+          "trial_index": 4,
+          "verdict": "crash",
+          "wall_seconds": 18.231764014999953
+        },
+        {
+          "adjusted_ic_min": 0.034999999999999996,
+          "calls_used": 5,
+          "campaign_id": "campaign3-armB-2026-12-13",
+          "code_sha256": "0cfdd78ab230a10a702bc3871892219b9dc5ac124e851b70536b71b6b67e1adc",
+          "family": "generator_error",
+          "generation_detail": {
+            "bwrap": {
+              "cap_drop_all": true,
+              "clearenv": true,
+              "net_unshared": true,
+              "network_mode": "isolated",
+              "unshare_flags": [
+                "--unshare-all"
+              ]
+            },
+            "credential_source_name": "OPENROUTER_API_KEY",
+            "failure_message": "artifact_missing:missing=candidate_file;exit=0;completed=False",
+            "failure_type": "ArtifactMissingError",
+            "hermes_elapsed_seconds": 5.513,
+            "hermes_exit_code": 0,
+            "hermes_stderr_tail": "",
+            "hermes_stdout_tail": "loopback_relay_starting:mode=sandbox uds=/tmp/rly-9d0vpun5/p.sock tcp_host=127.0.0.1 tcp_port=None tcp_listen=127.0.0.1:37435\nloopback_relay_listening:mode=sandbox uds=/tmp/rly-9d0vpun5/p.sock\nAPI call failed after 1 retries: HTTP 404: litellm.NotFoundError: NotFoundError: OpenrouterException - This model is unavailable for free. The paid version is available now - use this slug instead: meta/muse-ember-1.1\n\nLiteLLM: model group 'hermes-smoke-free' failed with the error above. No fallback was attempted.\n",
+            "hermes_timed_out": false,
+            "observed_upstream_calls": 2,
+            "per_generation_cap": 5,
+            "prompt_sha256": "b03965c9297761da35f879fa7f635bb73b5f21a57b4b88feb6b113c35ada3257",
+            "proxy_alias": "hermes-smoke-free",
+            "proxy_model_ids": [
+              "hermes-smoke-free"
+            ],
+            "relay_log_tail": "loopback_relay_starting:mode=host uds=/tmp/rly-9d0vpun5/p.sock tcp_host=127.0.0.1 tcp_port=37435 tcp_listen=127.0.0.1:None\nloopback_relay_listening:mode=host uds=/tmp/rly-9d0vpun5/p.sock\n",
+            "status": "failed",
+            "trial_index": 5,
+            "uds_relay": {
+              "socket_name": "p.sock",
+              "socket_path_bytes": 24,
+              "via_unix_socket": true
+            },
+            "upstream_cap_breached": false,
+            "upstream_model": "openrouter/meta/muse-ember-1.1:free",
+            "usage": {
+              "api_calls": 1,
+              "completed": false,
+              "cost_status": null,
+              "estimated_cost_usd": null,
+              "failed": true,
+              "input_tokens": null,
+              "model": null,
+              "output_tokens": null,
+              "total_tokens": null
+            }
+          },
+          "hypothesis_summary": "generator_failed",
+          "incumbent_mean_ic": 0.017849379935796203,
+          "metrics": null,
+          "promoted": false,
+          "reasons": [
+            "artifact_missing:missing=candidate_file;exit=0;completed=False"
+          ],
+          "trial_id": "2fa4a5f2-5576-57cc-919d-e935b8cc814f",
+          "trial_index": 5,
+          "verdict": "crash",
+          "wall_seconds": 12.933112966999943
+        },
+        {
+          "adjusted_ic_min": 0.036,
+          "calls_used": 5,
+          "campaign_id": "campaign3-armB-2026-12-13",
+          "code_sha256": "0cfdd78ab230a10a702bc3871892219b9dc5ac124e851b70536b71b6b67e1adc",
+          "family": "generator_error",
+          "generation_detail": {
+            "bwrap": {
+              "cap_drop_all": true,
+              "clearenv": true,
+              "net_unshared": true,
+              "network_mode": "isolated",
+              "unshare_flags": [
+                "--unshare-all"
+              ]
+            },
+            "credential_source_name": "OPENROUTER_API_KEY",
+            "failure_message": "artifact_missing:missing=candidate_file;exit=0;completed=False",
+            "failure_type": "ArtifactMissingError",
+            "hermes_elapsed_seconds": 5.509,
+            "hermes_exit_code": 0,
+            "hermes_stderr_tail": "",
+            "hermes_stdout_tail": "loopback_relay_starting:mode=sandbox uds=/tmp/rly-gtbddsqw/p.sock tcp_host=127.0.0.1 tcp_port=None tcp_listen=127.0.0.1:47795\nloopback_relay_listening:mode=sandbox uds=/tmp/rly-gtbddsqw/p.sock\nAPI call failed after 1 retries: HTTP 404: litellm.NotFoundError: NotFoundError: OpenrouterException - This model is unavailable for free. The paid version is available now - use this slug instead: meta/muse-ember-1.1\n\nLiteLLM: model group 'hermes-smoke-free' failed with the error above. No fallback was attempted.\n",
+            "hermes_timed_out": false,
+            "observed_upstream_calls": 2,
+            "per_generation_cap": 5,
+            "prompt_sha256": "d852056b533de9a0274d862ff28c092e03e08b7ea817bd9fd8c338f71053ee91",
+            "proxy_alias": "hermes-smoke-free",
+            "proxy_model_ids": [
+              "hermes-smoke-free"
+            ],
+            "relay_log_tail": "loopback_relay_starting:mode=host uds=/tmp/rly-gtbddsqw/p.sock tcp_host=127.0.0.1 tcp_port=47795 tcp_listen=127.0.0.1:None\nloopback_relay_listening:mode=host uds=/tmp/rly-gtbddsqw/p.sock\n",
+            "status": "failed",
+            "trial_index": 6,
+            "uds_relay": {
+              "socket_name": "p.sock",
+              "socket_path_bytes": 24,
+              "via_unix_socket": true
+            },
+            "upstream_cap_breached": false,
+            "upstream_model": "openrouter/meta/muse-ember-1.1:free",
+            "usage": {
+              "api_calls": 1,
+              "completed": false,
+              "cost_status": null,
+              "estimated_cost_usd": null,
+              "failed": true,
+              "input_tokens": null,
+              "model": null,
+              "output_tokens": null,
+              "total_tokens": null
+            }
+          },
+          "hypothesis_summary": "generator_failed",
+          "incumbent_mean_ic": 0.017849379935796203,
+          "metrics": null,
+          "promoted": false,
+          "reasons": [
+            "artifact_missing:missing=candidate_file;exit=0;completed=False"
+          ],
+          "trial_id": "9c0f009c-58fb-5ad0-9afd-593c0bff5218",
+          "trial_index": 6,
+          "verdict": "crash",
+          "wall_seconds": 11.96192664399996
+        },
+        {
+          "adjusted_ic_min": 0.037,
+          "calls_used": 5,
+          "campaign_id": "campaign3-armB-2026-12-13",
+          "code_sha256": "0cfdd78ab230a10a702bc3871892219b9dc5ac124e851b70536b71b6b67e1adc",
+          "family": "generator_error",
+          "generation_detail": {
+            "bwrap": {
+              "cap_drop_all": true,
+              "clearenv": true,
+              "net_unshared": true,
+              "network_mode": "isolated",
+              "unshare_flags": [
+                "--unshare-all"
+              ]
+            },
+            "credential_source_name": "OPENROUTER_API_KEY",
+            "failure_message": "artifact_missing:missing=candidate_file;exit=0;completed=False",
+            "failure_type": "ArtifactMissingError",
+            "hermes_elapsed_seconds": 5.007,
+            "hermes_exit_code": 0,
+            "hermes_stderr_tail": "",
+            "hermes_stdout_tail": "loopback_relay_starting:mode=sandbox uds=/tmp/rly-m3zhcl13/p.sock tcp_host=127.0.0.1 tcp_port=None tcp_listen=127.0.0.1:46043\nloopback_relay_listening:mode=sandbox uds=/tmp/rly-m3zhcl13/p.sock\nAPI call failed after 1 retries: HTTP 404: litellm.NotFoundError: NotFoundError: OpenrouterException - This model is unavailable for free. The paid version is available now - use this slug instead: meta/muse-ember-1.1\n\nLiteLLM: model group 'hermes-smoke-free' failed with the error above. No fallback was attempted.\n",
+            "hermes_timed_out": false,
+            "observed_upstream_calls": 2,
+            "per_generation_cap": 5,
+            "prompt_sha256": "36ad61ef0e1b4dd870ca2ce2d8c43ccd922f57b182cf9d5626c16a721ebf489b",
+            "proxy_alias": "hermes-smoke-free",
+            "proxy_model_ids": [
+              "hermes-smoke-free"
+            ],
+            "relay_log_tail": "loopback_relay_starting:mode=host uds=/tmp/rly-m3zhcl13/p.sock tcp_host=127.0.0.1 tcp_port=46043 tcp_listen=127.0.0.1:None\nloopback_relay_listening:mode=host uds=/tmp/rly-m3zhcl13/p.sock\n",
+            "status": "failed",
+            "trial_index": 7,
+            "uds_relay": {
+              "socket_name": "p.sock",
+              "socket_path_bytes": 24,
+              "via_unix_socket": true
+            },
+            "upstream_cap_breached": false,
+            "upstream_model": "openrouter/meta/muse-ember-1.1:free",
+            "usage": {
+              "api_calls": 1,
+              "completed": false,
+              "cost_status": null,
+              "estimated_cost_usd": null,
+              "failed": true,
+              "input_tokens": null,
+              "model": null,
+              "output_tokens": null,
+              "total_tokens": null
+            }
+          },
+          "hypothesis_summary": "generator_failed",
+          "incumbent_mean_ic": 0.017849379935796203,
+          "metrics": null,
+          "promoted": false,
+          "reasons": [
+            "artifact_missing:missing=candidate_file;exit=0;completed=False"
+          ],
+          "trial_id": "01217b18-f010-5c57-987b-5c0b606c284c",
+          "trial_index": 7,
+          "verdict": "crash",
+          "wall_seconds": 11.449982749000128
+        }
+      ],
+      "wall_seconds_loop": 108.348
+    }
+  },
+  "comparison": {
+    "armA_best_ic": 0.015840279981981373,
+    "armA_evaluated_rate": 1.0,
+    "armA_keeps": 0,
+    "armB_best_ic": null,
+    "armB_evaluated_rate": 0.0,
+    "armB_keeps": 0
+  },
+  "finished_at": "2026-12-28T20:24:44.173477+00:00",
+  "head_at_run_start": "1e518dd6c0d33fd708ed64ac9d75c731bbc7c3aa",
+  "incumbent_reevaluated": {
+    "ew_net_pct": 281.3631924957098,
+    "fold_wins_vs_ew": 5,
+    "folds": {
+      "2016": {
+        "beat_ew": false,
+        "comp_net_pct": 24.0325642872693,
+        "ew_universe_net_pct": 31.054479250447507,
+        "max_drawdown_pct": -17.814974851304257,
+        "mean_ic": -0.023361999040409802,
+        "spy_net_pct": 20.02837492057601
+      },
+      "2017": {
+        "beat_ew": true,
+        "comp_net_pct": 48.48753862607038,
+        "ew_universe_net_pct": 36.10810866740084,
+        "max_drawdown_pct": -9.28520636373349,
+        "mean_ic": 0.06574021233525713,
+        "spy_net_pct": 22.728865660970076
+      },
+      "2018": {
+        "beat_ew": true,
+        "comp_net_pct": 4.696928949749513,
+        "ew_universe_net_pct": 1.9993454409593214,
+        "max_drawdown_pct": -24.661167263139717,
+        "mean_ic": 0.024957573798501522,
+        "spy_net_pct": -5.835454754445369
+      },
+      "2019": {
+        "beat_ew": true,
+        "comp_net_pct": 40.34527149309795,
+        "ew_universe_net_pct": 37.84442220888886,
+        "max_drawdown_pct": -10.387302183379177,
+        "mean_ic": 0.006531486964447596,
+        "spy_net_pct": 29.168337943287238
+      },
+      "2020": {
+        "beat_ew": true,
+        "comp_net_pct": 64.53977847891146,
+        "ew_universe_net_pct": 46.60748965601012,
+        "max_drawdown_pct": -34.840407510765935,
+        "mean_ic": 0.022981056596174405,
+        "spy_net_pct": 20.03925605753196
+      },
+      "2021": {
+        "beat_ew": false,
+        "comp_net_pct": 2.9102933969581857,
+        "ew_universe_net_pct": 26.236323004224495,
+        "max_drawdown_pct": -19.579486541677294,
+        "mean_ic": -0.03320658023828669,
+        "spy_net_pct": 24.026268536214058
+      },
+      "2022": {
+        "beat_ew": true,
+        "comp_net_pct": 12.644823130172833,
+        "ew_universe_net_pct": -14.394275064392447,
+        "max_drawdown_pct": -17.588691666359267,
+        "mean_ic": 0.06293945676964545,
+        "spy_net_pct": -15.970245754848001
+      }
+    },
+    "max_date_used": "2022-12-30",
+    "max_interval_end": "2022-12-27",
+    "mean_eligible": 98.25619834710744,
+    "mean_ic": 0.017849379935796203,
+    "n_folds": 7,
+    "n_ic_signals": 363,
+    "n_intervals": 363,
+    "one_way_turnover": 42.10000000000003,
+    "pooled_gross_pct": 439.6674813213712,
+    "pooled_max_drawdown_pct": -34.8404075107659,
+    "pooled_net_pct": 417.4174104823662,
+    "span": [
+      "2016-01-11",
+      "2022-12-27"
+    ],
+    "spy_net_pct": 124.82645190602418,
+    "window_end": "2022-12-31"
+  },
+  "persistence": {
+    "jsonl_lines_armA": 6,
+    "jsonl_lines_armB": 8,
+    "jsonl_matches_trials_armA": true,
+    "jsonl_matches_trials_armB": true,
+    "registry_counts_after_armA": {
+      "experiment": 6,
+      "factor": 6,
+      "promotion": 0,
+      "validation": 0
+    },
+    "registry_counts_after_armB": {
+      "experiment": 14,
+      "factor": 14,
+      "promotion": 0,
+      "validation": 0
+    },
+    "registry_counts_before": {
+      "experiment": 0,
+      "factor": 0,
+      "promotion": 0,
+      "validation": 0
+    }
+  },
+  "preregistration": "docs/plans/autoresearch-campaign3-preregistration-2026-12-13.md",
+  "preregistration_in_head_before_trials": true,
+  "provider": {
+    "bars_calendar_days": 3272,
+    "bars_max_date": "2022-12-30",
+    "bars_n_symbols": 105,
+    "bars_n_volume_symbols": 105,
+    "manifest": "/tmp/omp-campaign3/docs/evidence/qlib-universe-manifest-rebuilt-2026-12-13.json",
+    "manifest_sha256": "0523650c62ce8fdd7616341a301c026308f53a045739b425f16ebb10d08d90bd",
+    "manifest_verified_files": 632,
+    "root": "/home/maaro/omp-campaign3-data/qlib-universe",
+    "sealed_2023plus": true
+  },
+  "reevaluation_and_regimes": {
+    "armA": {
+      "0": {
+        "full_reevaluated_mean_ic": -0.01026236590654611,
+        "full_reevaluated_pooled_net_pct": 145.08764732999038,
+        "reeval_matches_recorded": true,
+        "regimes": {
+          "2020": {
+            "ew_net_pct": 44.696129061458414,
+            "fold_wins_vs_ew": 0,
+            "mean_ic": -0.024859175966828292,
+            "n_folds": 1,
+            "n_intervals": 52,
+            "one_way_turnover": 11.100000000000001,
+            "pooled_max_drawdown_pct": -22.34983298044586,
+            "pooled_net_pct": 19.4724340068587,
+            "years": [
+              2020
+            ]
+          },
+          "ge2021": {
+            "ew_net_pct": 8.11957922943618,
+            "fold_wins_vs_ew": 1,
+            "mean_ic": 0.027874658395492854,
+            "n_folds": 2,
+            "n_intervals": 102,
+            "one_way_turnover": 18.349999999999998,
+            "pooled_max_drawdown_pct": -17.551032293066136,
+            "pooled_net_pct": 18.206086568222513,
+            "years": [
+              2021,
+              2022
+            ]
+          },
+          "le2019": {
+            "ew_net_pct": 147.38549058832967,
+            "fold_wins_vs_ew": 0,
+            "mean_ic": -0.02320329044142087,
+            "n_folds": 4,
+            "n_intervals": 207,
+            "one_way_turnover": 44.949999999999996,
+            "pooled_max_drawdown_pct": -14.059059358617464,
+            "pooled_net_pct": 76.11916478522025,
+            "years": [
+              2016,
+              2017,
+              2018,
+              2019
+            ]
+          }
+        }
+      },
+      "1": {
+        "full_reevaluated_mean_ic": 0.002224342308228719,
+        "full_reevaluated_pooled_net_pct": 229.29077654045943,
+        "reeval_matches_recorded": true,
+        "regimes": {
+          "2020": {
+            "ew_net_pct": 44.696129061458414,
+            "fold_wins_vs_ew": 1,
+            "mean_ic": 0.0279064963723181,
+            "n_folds": 1,
+            "n_intervals": 52,
+            "one_way_turnover": 11.549999999999999,
+            "pooled_max_drawdown_pct": -27.12452582023026,
+            "pooled_net_pct": 55.216357734065326,
+            "years": [
+              2020
+            ]
+          },
+          "ge2021": {
+            "ew_net_pct": 8.11957922943618,
+            "fold_wins_vs_ew": 0,
+            "mean_ic": -0.01813834824163153,
+            "n_folds": 2,
+            "n_intervals": 102,
+            "one_way_turnover": 22.65,
+            "pooled_max_drawdown_pct": -36.78714543846587,
+            "pooled_net_pct": -11.912948958586378,
+            "years": [
+              2021,
+              2022
+            ]
+          },
+          "le2019": {
+            "ew_net_pct": 147.38549058832967,
+            "fold_wins_vs_ew": 1,
+            "mean_ic": 0.006108563118212232,
+            "n_folds": 4,
+            "n_intervals": 207,
+            "one_way_turnover": 46.45000000000001,
+            "pooled_max_drawdown_pct": -13.949654056152793,
+            "pooled_net_pct": 134.8655117390883,
+            "years": [
+              2016,
+              2017,
+              2018,
+              2019
+            ]
+          }
+        }
+      },
+      "2": {
+        "full_reevaluated_mean_ic": 0.0038690905093557446,
+        "full_reevaluated_pooled_net_pct": 260.7808741351934,
+        "reeval_matches_recorded": true,
+        "regimes": {
+          "2020": {
+            "ew_net_pct": 44.696129061458414,
+            "fold_wins_vs_ew": 1,
+            "mean_ic": 0.031483955052056485,
+            "n_folds": 1,
+            "n_intervals": 52,
+            "one_way_turnover": 11.249999999999998,
+            "pooled_max_drawdown_pct": -28.46958778847273,
+            "pooled_net_pct": 56.59792519013336,
+            "years": [
+              2020
+            ]
+          },
+          "ge2021": {
+            "ew_net_pct": 8.11957922943618,
+            "fold_wins_vs_ew": 0,
+            "mean_ic": -0.016898832609262227,
+            "n_folds": 2,
+            "n_intervals": 102,
+            "one_way_turnover": 21.750000000000004,
+            "pooled_max_drawdown_pct": -35.25626605428632,
+            "pooled_net_pct": -8.847414113050444,
+            "years": [
+              2021,
+              2022
+            ]
+          },
+          "le2019": {
+            "ew_net_pct": 147.38549058832967,
+            "fold_wins_vs_ew": 2,
+            "mean_ic": 0.0073628309417234465,
+            "n_folds": 4,
+            "n_intervals": 207,
+            "one_way_turnover": 45.850000000000016,
+            "pooled_max_drawdown_pct": -17.056586121969065,
+            "pooled_net_pct": 146.99451301949037,
+            "years": [
+              2016,
+              2017,
+              2018,
+              2019
+            ]
+          }
+        }
+      },
+      "3": {
+        "full_reevaluated_mean_ic": 0.0002388567162871005,
+        "full_reevaluated_pooled_net_pct": 234.32293036186627,
+        "reeval_matches_recorded": true,
+        "regimes": {
+          "2020": {
+            "ew_net_pct": 44.696129061458414,
+            "fold_wins_vs_ew": 1,
+            "mean_ic": 0.024747590576688627,
+            "n_folds": 1,
+            "n_intervals": 52,
+            "one_way_turnover": 10.450000000000003,
+            "pooled_max_drawdown_pct": -28.860820472271232,
+            "pooled_net_pct": 53.90863510915369,
+            "years": [
+              2020
+            ]
+          },
+          "ge2021": {
+            "ew_net_pct": 8.11957922943618,
+            "fold_wins_vs_ew": 0,
+            "mean_ic": -0.021047674780312737,
+            "n_folds": 2,
+            "n_intervals": 102,
+            "one_way_turnover": 21.750000000000004,
+            "pooled_max_drawdown_pct": -38.40781952594532,
+            "pooled_net_pct": -13.522171925135618,
+            "years": [
+              2021,
+              2022
+            ]
+          },
+          "le2019": {
+            "ew_net_pct": 147.38549058832967,
+            "fold_wins_vs_ew": 2,
+            "mean_ic": 0.004670236619351873,
+            "n_folds": 4,
+            "n_intervals": 207,
+            "one_way_turnover": 43.050000000000026,
+            "pooled_max_drawdown_pct": -14.574894726753396,
+            "pooled_net_pct": 143.5555070746461,
+            "years": [
+              2016,
+              2017,
+              2018,
+              2019
+            ]
+          }
+        }
+      },
+      "4": {
+        "full_reevaluated_mean_ic": 0.015840279981981373,
+        "full_reevaluated_pooled_net_pct": 398.3877878396705,
+        "reeval_matches_recorded": true,
+        "regimes": {
+          "2020": {
+            "ew_net_pct": 44.696129061458414,
+            "fold_wins_vs_ew": 1,
+            "mean_ic": 0.015573089883096768,
+            "n_folds": 1,
+            "n_intervals": 52,
+            "one_way_turnover": 9.000000000000002,
+            "pooled_max_drawdown_pct": -29.297084461070032,
+            "pooled_net_pct": 48.62290167457879,
+            "years": [
+              2020
+            ]
+          },
+          "ge2021": {
+            "ew_net_pct": 8.11957922943618,
+            "fold_wins_vs_ew": 1,
+            "mean_ic": 0.015842387450169908,
+            "n_folds": 2,
+            "n_intervals": 102,
+            "one_way_turnover": 16.00000000000001,
+            "pooled_max_drawdown_pct": -18.89233562124123,
+            "pooled_net_pct": 36.38454640063058,
+            "years": [
+              2021,
+              2022
+            ]
+          },
+          "le2019": {
+            "ew_net_pct": 147.38549058832967,
+            "fold_wins_vs_ew": 2,
+            "mean_ic": 0.0171371724095269,
+            "n_folds": 4,
+            "n_intervals": 207,
+            "one_way_turnover": 38.249999999999964,
+            "pooled_max_drawdown_pct": -22.703012945718225,
+            "pooled_net_pct": 143.84756015831806,
+            "years": [
+              2016,
+              2017,
+              2018,
+              2019
+            ]
+          }
+        }
+      },
+      "5": {
+        "full_reevaluated_mean_ic": 0.005963122947122111,
+        "full_reevaluated_pooled_net_pct": 329.1321343599661,
+        "reeval_matches_recorded": true,
+        "regimes": {
+          "2020": {
+            "ew_net_pct": 44.696129061458414,
+            "fold_wins_vs_ew": 1,
+            "mean_ic": 0.03685629419798078,
+            "n_folds": 1,
+            "n_intervals": 52,
+            "one_way_turnover": 13.0,
+            "pooled_max_drawdown_pct": -29.629160888099236,
+            "pooled_net_pct": 61.06685448369025,
+            "years": [
+              2020
+            ]
+          },
+          "ge2021": {
+            "ew_net_pct": 8.11957922943618,
+            "fold_wins_vs_ew": 1,
+            "mean_ic": -0.013439736794854636,
+            "n_folds": 2,
+            "n_intervals": 102,
+            "one_way_turnover": 23.449999999999992,
+            "pooled_max_drawdown_pct": -26.732555007376924,
+            "pooled_net_pct": 6.650780160814551,
+            "years": [
+              2021,
+              2022
+            ]
+          },
+          "le2019": {
+            "ew_net_pct": 147.38549058832967,
+            "fold_wins_vs_ew": 1,
+            "mean_ic": 0.007948203545782054,
+            "n_folds": 4,
+            "n_intervals": 207,
+            "one_way_turnover": 50.25000000000004,
+            "pooled_max_drawdown_pct": -16.02135368635309,
+            "pooled_net_pct": 145.6580747415414,
+            "years": [
+              2016,
+              2017,
+              2018,
+              2019
+            ]
+          }
+        }
+      }
+    },
+    "armB": {}
+  },
+  "schema": "advisorai.autoresearch-campaign3/v1",
+  "secret_values_absent_from_records": true,
+  "specs": {
+    "armA": {
+      "call_budget": 40,
+      "campaign_id": "campaign3-armA-2026-12-13",
+      "dev_years": [
+        2016,
+        2017,
+        2018,
+        2019,
+        2020,
+        2021,
+        2022
+      ],
+      "feature_contract_version": 2,
+      "hypothesis_families": [
+        "low-volatility",
+        "liquidity-conditioned momentum",
+        "volume-momentum interaction",
+        "vol-scaled momentum refinement"
+      ],
+      "ic_min": 0.03,
+      "ic_tightening_per_trial": 0.001,
+      "incumbent_name": "mom12_1",
+      "min_delta": 0.005,
+      "min_fold_wins": 4,
+      "trial_budget": 6,
+      "trial_timeout_seconds": 300.0,
+      "wall_budget_seconds": 1800.0,
+      "window_end": "2022-12-31"
+    },
+    "armB": {
+      "call_budget": 40,
+      "campaign_id": "campaign3-armB-2026-12-13",
+      "dev_years": [
+        2016,
+        2017,
+        2018,
+        2019,
+        2020,
+        2021,
+        2022
+      ],
+      "feature_contract_version": 2,
+      "hypothesis_families": [
+        "low-volatility (rank by -realized_vol_20 / reward-to-vol)",
+        "liquidity-conditioned momentum (mom63-5 within dollar-volume terciles)",
+        "volume-momentum interaction",
+        "reversal-refinement (campaign-2 T0 lineage)"
+      ],
+      "ic_min": 0.03,
+      "ic_tightening_per_trial": 0.001,
+      "incumbent_name": "mom12_1",
+      "min_delta": 0.005,
+      "min_fold_wins": 4,
+      "trial_budget": 12,
+      "trial_timeout_seconds": 300.0,
+      "wall_budget_seconds": 1800.0,
+      "window_end": "2022-12-31"
+    }
+  },
+  "started_at": "2026-12-28T20:17:59.621909+00:00"
+}
