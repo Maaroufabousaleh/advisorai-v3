@@ -867,3 +867,50 @@ Credentials and raw private data never enter this log.
   true-streaming delegate only if ever needed (buffered SSE proven);
   (4) provider-key owner actions per #324 (Google optional key; OpenCode
   registry-first sequencing); (5) P06 / IBKR / BEA unchanged owner blockers.
+
+## ATT13 wave (#329-#340) + laptop safety incident — 2026-12-28
+
+Merges verified via gh: #329 `0953f20`, #330 `a1df639`, #331 `5923ec6`,
+#332 `1fa4ed1`, #333 `fbf3cd9`, #334 `d05b3c0`, #335 `e870607`,
+#336 `d7f99c1`, #338 `61a11b1`, #339 `51c3d1d`, #340 `d18d044`.
+#337 (Kev/Laya round 2) still open: implementation pushed, bench
+evidence rerun pending (see safety hold below); its only CI failure
+is one I001 import-sort lint error.
+
+Delivered: feature interface v2 (PIT-safe, backward compatible, #330);
+relay UDS root-cause fixed — slow package import vs readiness window
+(#332); OpenCode credential registry scope `OPENCODE_CONSOLE` (#329,
+owner may now store `OPENCODE_API_KEY`); TTM decomposed-class loader
+fix + fail-closed checkpoint tensor-match for TTM/Kronos/Chronos
+(#335); gateway multi-turn tool-pairing preservation — root cause of
+the #327 turn-2 failure was ours (stripped tool_calls/tool_call_id),
+fixed + wire-proven (#333); lifecycle v2 per-task screening + bounded
+qualification runner, no auto-promotion (#331); prompt A/B partial:
+provider tokens -52% on super-vl pairs, muse cells unmeasured (#334);
+gateway identity normalization hardened to selector-AND-actual with
+selected-endpoint proof binding after coherent-tamper blocker (#339).
+
+Campaign 3 (#338, prereg `c5cb770`): Arm A deterministic 6/6 evaluated,
+0 keeps (best IC 0.01584); Arm B Hermes v2 8 trials, 0 evaluated —
+relay healthy, upstream retired `meta/muse-ember-1.1:free` (HTTP 404),
+$0 pin held. Evidence + NR-2026-12-13-14 recorded.
+
+### Laptop safety incident (2026-12-28) — hold enforced
+
+During ATT13 execution the laptop unexpectedly powered off again.
+Matches the 2026-12-16 record (Kernel-Power 41 x3, GPU 100% +
+concurrent CPU jobs, no thermal trace; cooling/power delivery
+unchecked). Contributing operator error: the Kronos GPU bench was
+relaunched on the pre-guard #340 branch (guard on main since the
+incident fix) while several heavy agents ran concurrently, violating
+`~/.config/advisorai/gpu-bench.disabled` and one-at-a-time rules.
+All agents halted; GPU run aborted with partial output discarded.
+
+Protocol until owner hardware check (cooling/power delivery) clears
+the hold file: NO GPU benchmarks (guard refuses before CUDA init at
+main and worker entries), CPU-only checks one at a time with
+`OMP_NUM_THREADS=1`, no concurrent heavy agents. #340 merged as
+BLOCKED evidence (`blocked_gpu_safety_hold`, rerun prerequisites
+staged). Open after clear: #337 lint fix + Kev bench rerun
+(CPU-serial), Kronos GPU rerun, lifecycle re-pin of a verified-free
+replacement for the retired muse slug.
