@@ -1,0 +1,32 @@
+{
+  "acceptance_fallback_count": 0,
+  "cik": "0000789019",
+  "coverage_note": "recent-filings window only; older EDGAR citation archives not fetched",
+  "duplicate_accessions_skipped": 0,
+  "earliest_accepted_at": "2024-01-30T21:05:46+00:00",
+  "fact_count": 12,
+  "filing_count": 12,
+  "forms": {
+    "10-K": 3,
+    "10-Q": 9
+  },
+  "latest_accepted_at": "2026-10-28T20:07:39+00:00",
+  "max_gap_between": [
+    "0000950170-24-048288",
+    "0000950170-24-087843"
+  ],
+  "max_gap_days": 95.99997685185186,
+  "missing_report_date_count": 0,
+  "normalized_sha256": "5be8709853ee8afd5c99b78876e61c01d6a0c30c5cec3958e4383007a843c148",
+  "raw_bytes": 186996,
+  "raw_sha256": "79ffac766dceefdf0106ec4152e1b7d401cb804c791cf99c05abe3f59dbf1ff4",
+  "report_date_range": [
+    "2023-12-31",
+    "2026-09-30"
+  ],
+  "retrieved_at": "2026-12-29T04:37:22.535633+00:00",
+  "source": "sec_edgar_submissions",
+  "source_url": "https://data.sec.gov/submissions/CIK0000789019.json",
+  "ticker": "MSFT",
+  "unusable_rows_skipped": 0
+}
