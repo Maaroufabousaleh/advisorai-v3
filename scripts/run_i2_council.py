@@ -61,8 +61,11 @@ from uuid import uuid4
 from advisorai.agents.council import EvidenceCouncil, RoleResult
 from advisorai.agents.fusion import EvidenceGraph
 from advisorai.agents.pydantic_council import (
+    DETERMINISTIC_DISSENT_FILL,
+    PacketSource,
     SpecialistOutput,
     _decision_artifact,
+    apply_deterministic_dissent_fill,
     default_specs,
     frozen_packet,
 )
@@ -493,6 +496,7 @@ def run_council(
     *,
     secrets_path: Path,
     adapter: Any = None,
+    packet: dict[str, PacketSource] | None = None,
     mode: str = "direct",
     spacing_seconds: float | None = None,
     wall_budget_seconds: float | None = None,
@@ -538,9 +542,7 @@ def run_council(
         "deadline_exceeded": False,
         "free_first_pinned_model": FREE_FIRST_PINNED_MODEL if free_first else None,
         "free_first_candidate_models": (list(FREE_FIRST_CHAIN) if free_first else None),
-        "free_first_max_output_tokens": (
-            FREE_FIRST_MAX_OUTPUT_TOKENS if free_first else None
-        ),
+        "free_first_max_output_tokens": (FREE_FIRST_MAX_OUTPUT_TOKENS if free_first else None),
     }
     specialists: list[dict[str, object]] = payload["specialists"]  # type: ignore[assignment]
     outputs: dict[str, SpecialistOutput] = {}
@@ -558,7 +560,9 @@ def run_council(
         observation_ids=(uuid4(), uuid4(), uuid4(), uuid4()),
     )
     mission_id = uuid4()
-    packet = frozen_packet(snapshot)
+    # Injected packets (offline tests / strengthened variants) replace the
+    # frozen packet wholesale; default_specs indexes the four frozen ids.
+    packet = dict(packet) if packet is not None else frozen_packet(snapshot)
     specs = default_specs(packet)
 
     try:
@@ -710,6 +714,13 @@ def run_council(
         responses[spec.role] = gateway_response
         latencies[spec.role] = elapsed_ms
         output: SpecialistOutput = result.output  # type: ignore[attr-defined]
+        # Deterministic dissent fill: models drop dissent/unresolved on
+        # conflicted packets (#361/#362); when the model volunteered no
+        # dissent and packet claims conflict, fill cited refs +
+        # unresolved here (post-processing) and record provenance on the
+        # specialist record -- never silent. Model dissent untouched;
+        # clean packets unchanged. Gate logic unchanged (see helper).
+        output, filled_refs = apply_deterministic_dissent_fill(output, packet)
         outputs[spec.role] = output
         billed = gateway_response.billed_cost_usd
         estimated = gateway_response.estimated_cost_usd
@@ -744,6 +755,9 @@ def run_council(
                 "validated": _stance_summary(output),
             }
         )
+        if filled_refs:
+            record["deterministic_dissent_fill"] = list(filled_refs)
+            record["dissent_provenance"] = DETERMINISTIC_DISSENT_FILL
         specialists.append(record)
         payload["model_calls"] = calls_made
         payload["network_attempts"] = network_total

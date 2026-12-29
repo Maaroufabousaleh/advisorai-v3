@@ -19,6 +19,7 @@ from __future__ import annotations
 import importlib.metadata
 import json
 import math
+import re
 import time
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
@@ -130,6 +131,28 @@ class SpecialistOutput(BaseModel):
 
 
 @dataclass(frozen=True, slots=True)
+class PacketClaim:
+    """One structured numeric claim carried by a packet source.
+
+    ``value`` is the canonical numeric string as stated (e.g. ``"45"`` for
+    45%); grouping normalization happens in the conflict detector.
+    """
+
+    claim_id: str
+    metric: str
+    subject: str
+    cohort: str
+    value: str
+    source_id: str | None = None
+    period: str = ""
+
+    def __post_init__(self) -> None:
+        for name in ("claim_id", "metric", "subject", "cohort", "value"):
+            if not getattr(self, name).strip():
+                raise ValueError(f"packet claim {name} must be non-blank")
+
+
+@dataclass(frozen=True, slots=True)
 class PacketSource:
     source_id: str
     text: str
@@ -137,6 +160,7 @@ class PacketSource:
     origin: str
     syndication_chain: tuple[str, ...] = ()
     source_artifact_id: UUID | None = None
+    claims: tuple[PacketClaim, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -147,6 +171,319 @@ class SpecialistSpec:
     tool_enabled: bool = True
     malformed: bool = False
     model_raises: bool = False
+
+
+DETERMINISTIC_DISSENT_FILL = "deterministic_dissent_fill"
+
+_PERCENT_RE = re.compile(r"(\d+(?:\.\d+)?)\s*%")
+# Metric phrases the text derivation recognises, in priority order. The
+# breakout success rate is the same underlying metric as the breakout base
+# rate in the frozen/strengthened packets (#361), so both canonicalise to
+# breakout_base_rate. The breakout pattern must not match inside
+# "non-breakout" (distinct subject, resolved by the base_rate pattern).
+# Percentages with no resolvable metric in their clause (and none carried
+# forward in the sentence) are ignored -- derivation never guesses.
+_METRIC_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
+    (
+        re.compile(r"(?<![\w-])breakout\s+(?:base[-\s]?rate|success\s+rate)", re.I),
+        "breakout_base_rate",
+    ),
+    (re.compile(r"base[-\s]?rate", re.I), "base_rate"),
+)
+_COHORT_RE = re.compile(r"(first|second|third|fourth|fifth)\s+(?:independent\s+)?cohort", re.I)
+_CLAUSE_SEP_RE = re.compile(r"[,;]|\s+and\s+|\s+while\s+|\s+but\s+", re.I)
+# Ranges / confidence intervals are non-point values: percentages inside a
+# range span are skipped entirely, never treated as rival point estimates.
+_RANGE_RES: tuple[re.Pattern[str], ...] = (
+    re.compile(r"\d+(?:\.\d+)?\s*%\s*(?:to|-|–|—)\s*\d+(?:\.\d+)?\s*%", re.I),
+    re.compile(r"\bbetween\s+\d+(?:\.\d+)?\s*%\s+and\s+\d+(?:\.\d+)?\s*%", re.I),
+    re.compile(r"\d+(?:\.\d+)?\s*(?:-|–|—)\s*\d+(?:\.\d+)?\s*%"),
+)
+_YEAR_RE = re.compile(r"\b(?:19|20)\d{2}\b")
+_GENERIC_TRAILING_STOP = frozenset(
+    {
+        "is",
+        "was",
+        "were",
+        "are",
+        "at",
+        "of",
+        "equals",
+        "finds",
+        "puts",
+        "reports",
+        "shows",
+        "states",
+        "found",
+        "defined",
+        "around",
+        "about",
+        "nearly",
+        "approximately",
+        "only",
+        "just",
+    }
+)
+_GENERIC_LEADING_STOP = frozenset({"while", "and", "but", "the", "a", "an"})
+
+
+def _canonical_value(raw: str) -> str:
+    try:
+        return format(Decimal(raw.strip().rstrip("%")).normalize(), "f")
+    except Exception:
+        return raw.strip().rstrip("%").lower()
+
+
+def _subject_for(prefix: str, metric: str) -> str:
+    low = prefix.lower()
+    if metric == "breakout_base_rate":
+        return "breakout"
+    if "non-breakout" in low:
+        return "non-breakout"
+    if "breakout" in low:
+        return "breakout"
+    return "general"
+
+
+def _known_metric(prefix: str) -> str | None:
+    """Metric from the nearest preceding recognised phrase in ``prefix``.
+
+    Nearest = greatest match end; ties break to pattern priority, then
+    latest start. Per-percentage (not per-sentence) resolution is what
+    keeps "base rate is 45%, while turnover is 38%" on distinct metrics.
+    """
+    best: tuple[tuple[int, int, int], str] | None = None
+    for priority, (pattern, name) in enumerate(_METRIC_PATTERNS):
+        for match in pattern.finditer(prefix):
+            key = (match.end(), -priority, match.start())
+            if best is None or key > best[0]:
+                best = (key, name)
+    return best[1] if best is not None else None
+
+
+def _generic_metric(prefix: str) -> str | None:
+    """Metric noun phrase immediately preceding a percentage, else None.
+
+    Trailing copulas/prepositions/estimation verbs are stripped, leading
+    discourse markers dropped, and the last <=3 words taken ("margin
+    usage is 41%" -> ``margin_usage``; "stop distance defined at 1.5%"
+    -> ``stop_distance``).
+    """
+    words = re.findall(r"[A-Za-z][A-Za-z0-9_-]*", prefix.lower())
+    while words and words[-1] in _GENERIC_TRAILING_STOP:
+        words.pop()
+    while words and words[0] in _GENERIC_LEADING_STOP:
+        words.pop(0)
+    if not words:
+        return None
+    return "_".join(word.replace("-", "_") for word in words[-3:])
+
+
+def _claims_from_text(source: PacketSource) -> tuple[PacketClaim, ...]:
+    """Derive numeric claims from source prose deterministically.
+
+    Resolution is per-percentage, from the nearest preceding metric
+    phrase within the same clause (clauses split on ``[,;]`` / ``and`` /
+    ``while`` / ``but``):
+
+    1. a recognised metric phrase (see ``_METRIC_PATTERNS``) -- subject
+       from the clause qualifier (``non-breakout`` vs ``breakout``);
+    2. else a generic metric noun phrase before the percentage;
+    3. else -- a cohort clause such as "a third cohort analysis finds
+       41%", which names a source, not a metric -- inherit the last
+       metric/subject resolved earlier in the sentence. No metric
+       anywhere in the sentence -> the percentage is skipped.
+
+    Percentages inside a range/CI span ("38% to 41%", "38-41%",
+    "between 38% and 41%") are non-point values and are skipped, never
+    rival point estimates. Cohort is the nearest preceding ``<ordinal>
+    cohort`` mention in the clause, else the source id.
+
+    Period semantics: a year stated in the percentage's clause becomes
+    the claim's ``period`` and part of the grouping key, so divergent
+    values from different years do not conflict. Claims with no stated
+    year carry ``period=""`` and are treated as contemporaneous with
+    each other (snapshot semantics: a frozen packet is one snapshot);
+    dated and undated claims never group together.
+
+    Claim ids are ``<source_id>#<n>`` in encounter order of kept claims.
+    """
+    claims: list[PacketClaim] = []
+    for sentence in re.split(r"(?<=[.!?])\s+", source.text.strip()):
+        if not sentence:
+            continue
+        range_spans = [m.span() for pattern in _RANGE_RES for m in pattern.finditer(sentence)]
+        clause_spans: list[tuple[int, int]] = []
+        clause_start = 0
+        for sep in _CLAUSE_SEP_RE.finditer(sentence):
+            clause_spans.append((clause_start, sep.start()))
+            clause_start = sep.end()
+        clause_spans.append((clause_start, len(sentence)))
+        carried: tuple[str, str] | None = None
+        for match in _PERCENT_RE.finditer(sentence):
+            if any(start <= match.start() < end for start, end in range_spans):
+                continue
+            seg_start, seg_end = next(
+                (s, e) for s, e in clause_spans if s <= match.start() < e or e == len(sentence)
+            )
+            prefix = sentence[seg_start : match.start()]
+            known = _known_metric(prefix)
+            if known is not None:
+                metric = known
+                subject = _subject_for(prefix, metric)
+                carried = (metric, subject)
+            elif "cohort" in prefix.lower():
+                if carried is None:
+                    continue
+                metric, subject = carried
+            else:
+                generic = _generic_metric(prefix)
+                if generic is None:
+                    if carried is None:
+                        continue
+                    metric, subject = carried
+                else:
+                    metric = generic
+                    subject = _subject_for(prefix, metric)
+                    carried = (metric, subject)
+            cohort_match = None
+            for candidate in _COHORT_RE.finditer(prefix):
+                cohort_match = candidate
+            cohort = (
+                f"{cohort_match.group(1).lower()}_cohort"
+                if cohort_match is not None
+                else source.source_id
+            )
+            year = _YEAR_RE.search(sentence[seg_start:seg_end])
+            claims.append(
+                PacketClaim(
+                    claim_id=f"{source.source_id}#{len(claims) + 1}",
+                    metric=metric,
+                    subject=subject,
+                    cohort=cohort,
+                    value=_canonical_value(match.group(1)),
+                    source_id=source.source_id,
+                    period=year.group(0) if year is not None else "",
+                )
+            )
+    return tuple(claims)
+
+
+def packet_claims(packet: Mapping[str, PacketSource]) -> tuple[PacketClaim, ...]:
+    """All claims in a packet, sorted deterministically.
+
+    Sources with explicit structured ``claims`` contribute those verbatim;
+    sources without derive claims from their text (see
+    ``_claims_from_text``). Sort key: (metric, subject, period, source_id,
+    claim_id, cohort, value) -- all lowercased where textual.
+    """
+    derived: list[PacketClaim] = []
+    for source_id in sorted(packet):
+        source = packet[source_id]
+        if source.claims:
+            derived.extend(
+                PacketClaim(
+                    claim_id=c.claim_id,
+                    metric=c.metric,
+                    subject=c.subject,
+                    cohort=c.cohort,
+                    value=_canonical_value(c.value),
+                    source_id=c.source_id or source.source_id,
+                    period=c.period,
+                )
+                for c in source.claims
+            )
+        else:
+            derived.extend(_claims_from_text(source))
+    return tuple(
+        sorted(
+            derived,
+            key=lambda c: (
+                c.metric.lower(),
+                c.subject.lower(),
+                c.period.lower(),
+                (c.source_id or "").lower(),
+                c.claim_id.lower(),
+                c.cohort.lower(),
+                c.value.lower(),
+            ),
+        )
+    )
+
+
+@dataclass(frozen=True, slots=True)
+class ClaimConflictGroup:
+    metric: str
+    subject: str
+    period: str = ""
+    refs: tuple[str, ...] = ()
+
+
+def conflicting_claim_groups(
+    claims: Sequence[PacketClaim],
+) -> tuple[ClaimConflictGroup, ...]:
+    """Group claims by (metric, subject, period); a group conflicts iff it
+    holds >1 distinct values (distinct cohorts agreeing on one value do
+    not conflict). Period is part of the key when stated: divergent
+    values from different years are different groups, while undated
+    claims (``period=""``) group together under snapshot semantics (see
+    ``_claims_from_text``). Refs are sorted strings citing
+    claim/source/cohort/value (and period when stated). Pure and
+    deterministic: input order never affects the output.
+    """
+    groups: dict[tuple[str, str, str], list[PacketClaim]] = {}
+    for claim in claims:
+        key = (claim.metric.lower(), claim.subject.lower(), claim.period.lower())
+        groups.setdefault(key, []).append(claim)
+    result: list[ClaimConflictGroup] = []
+    for (metric, subject, period), members in sorted(groups.items()):
+        if len({_canonical_value(m.value) for m in members}) < 2:
+            continue
+        refs = tuple(
+            sorted(
+                f"{DETERMINISTIC_DISSENT_FILL}: metric={m.metric} subject={m.subject} "
+                + (f"period={m.period} " if m.period else "")
+                + f"cohort={m.cohort} value={_canonical_value(m.value)} "
+                f"source={m.source_id or ''} claim={m.claim_id}"
+                for m in members
+            )
+        )
+        result.append(ClaimConflictGroup(metric=metric, subject=subject, period=period, refs=refs))
+    return tuple(result)
+
+
+def apply_deterministic_dissent_fill(
+    output: SpecialistOutput, packet: Mapping[str, PacketSource]
+) -> tuple[SpecialistOutput, tuple[str, ...]]:
+    """Fill empty model dissent from deterministic packet conflicts.
+
+    Models repeatedly drop dissent/unresolved on conflicted evidence
+    (#361 super-vl 0/2, #362 nano 0/2) even when de-primed, expressing
+    conflict only as abstention/uncertainty. When -- and only when --
+    ``output.dissent`` is empty and the packet contains conflicting
+    claims, return a copy with ``dissent`` = sorted cited conflict refs
+    and ``unresolved=True``; the refs themselves carry the
+    ``deterministic_dissent_fill`` provenance marker (never silent).
+    Model-provided dissent is returned untouched (object identity), and
+    clean packets leave the output untouched.
+
+    Gate effect: none on ``EvidenceGraph.gate`` pass/fail -- the gate
+    counts source/factor families from evidence only. The fill surfaces
+    in ``RoleResult.dissent``/``unresolved`` and therefore in the
+    proposal's ``disagreement``; gate logic is unchanged.
+    """
+    if output.dissent:
+        return output, ()
+    refs = tuple(
+        ref for group in conflicting_claim_groups(packet_claims(packet)) for ref in group.refs
+    )
+    if not refs:
+        return output, ()
+    filled_refs = tuple(sorted(set(refs)))
+    return (
+        output.model_copy(update={"dissent": filled_refs, "unresolved": True}),
+        filled_refs,
+    )
 
 
 @dataclass
@@ -197,21 +534,27 @@ def frozen_packet(snapshot: Snapshot) -> dict[str, PacketSource]:
             text="20d momentum positive; realized volatility within its trailing band.",
             source_family="quant_signals",
             origin="quant-engine-v1",
-            source_artifact_id=snapshot.observation_ids[1] if len(snapshot.observation_ids) > 1 else None,
+            source_artifact_id=snapshot.observation_ids[1]
+            if len(snapshot.observation_ids) > 1
+            else None,
         ),
         "base-rate": PacketSource(
             source_id="base-rate",
             text="Historical breakout base rate after similar momentum is only 45%.",
             source_family="base_rates",
             origin="research-archive",
-            source_artifact_id=snapshot.observation_ids[2] if len(snapshot.observation_ids) > 2 else None,
+            source_artifact_id=snapshot.observation_ids[2]
+            if len(snapshot.observation_ids) > 2
+            else None,
         ),
         "risk-budget": PacketSource(
             source_id="risk-budget",
             text="Open risk budget allows a small starter size; stop distance defined at 1.5%.",
             source_family="risk_budget",
             origin="risk-engine-v1",
-            source_artifact_id=snapshot.observation_ids[3] if len(snapshot.observation_ids) > 3 else None,
+            source_artifact_id=snapshot.observation_ids[3]
+            if len(snapshot.observation_ids) > 3
+            else None,
         ),
     }
 
@@ -289,9 +632,7 @@ def _make_model_fn(spec: SpecialistSpec, trace: list[str]) -> Callable[..., Mode
         )
         if not saw_tool_return:
             trace.append(f"{spec.role}:tool_call:{TOOL_NAME}({spec.source_id})")
-            return ModelResponse(
-                parts=[ToolCallPart(TOOL_NAME, {"source_id": spec.source_id})]
-            )
+            return ModelResponse(parts=[ToolCallPart(TOOL_NAME, {"source_id": spec.source_id})])
         trace.append(f"{spec.role}:typed_output")
         return ModelResponse(parts=[TextPart(spec.output.model_dump_json())])
 
@@ -371,7 +712,9 @@ def _run_specialist(
         return RoleResult(
             role=spec.role,
             evidence=(),
-            dissent=(f"{spec.role}: agent run failed ({type(exc).__name__}); abstained with no evidence",),
+            dissent=(
+                f"{spec.role}: agent run failed ({type(exc).__name__}); abstained with no evidence",
+            ),
             unresolved=True,
             provider=PROVIDER,
             model_route=model_route,
@@ -381,6 +724,12 @@ def _run_specialist(
         )
     latency_ms = max(0, int((time.monotonic() - started) * 1000))
     output: SpecialistOutput = result.output  # type: ignore[attr-defined]
+    output, filled_refs = apply_deterministic_dissent_fill(output, packet)
+    if filled_refs:
+        trace.append(
+            f"{spec.role}:{DETERMINISTIC_DISSENT_FILL}:n={len(filled_refs)}"
+            f":claims={','.join(sorted({r.rsplit('claim=', 1)[-1] for r in filled_refs}))}"
+        )
     trace.append(f"{spec.role}:tool_calls_recorded={','.join(deps.tool_calls) or 'none'}")
     evidence: tuple[Evidence, ...] = ()
     dissent = list(output.dissent)
@@ -392,7 +741,9 @@ def _run_specialist(
                 claim=output.claim,
                 supports=True if output.stance == "support" else False,
                 source_artifact_ids=(
-                    (source.source_artifact_id,) if source is not None and source.source_artifact_id else ()
+                    (source.source_artifact_id,)
+                    if source is not None and source.source_artifact_id
+                    else ()
                 ),
                 source_family=output.source_family,
                 origin=output.origin,
@@ -437,7 +788,9 @@ def _run_specialist(
     )
 
 
-def _decision_artifact(snapshot: Snapshot, packet: dict[str, PacketSource]) -> DecisionModelArtifact:
+def _decision_artifact(
+    snapshot: Snapshot, packet: dict[str, PacketSource]
+) -> DecisionModelArtifact:
     import hashlib
 
     config = json.dumps(
@@ -546,12 +899,18 @@ __all__ = [
     "MODEL_KIND",
     "LIVE_MODEL_MISSING",
     "PYDANTIC_AI_AVAILABLE",
+    "DETERMINISTIC_DISSENT_FILL",
+    "ClaimConflictGroup",
     "CouncilDeps",
+    "PacketClaim",
     "PacketSource",
     "PydanticCouncilResult",
     "SpecialistOutput",
     "SpecialistSpec",
+    "apply_deterministic_dissent_fill",
+    "conflicting_claim_groups",
     "default_specs",
     "frozen_packet",
+    "packet_claims",
     "run_pydantic_council",
 ]
