@@ -1193,6 +1193,35 @@ def _candidate_child_main_v2(
         result_queue.put(("crash", f"{type(exc).__name__}: {exc}"))
 
 
+# Parent queue wait must outwait spawn bootstrap + the in-child alarm +
+# teardown/reporting. The child's SIGALRM timer starts only after the
+# spawn interpreter has bootstrapped (imports of this module in a fresh
+# interpreter, slow on a loaded/remote FS -- ~8s observed in CI #362),
+# so the old ``trial_timeout + 5`` parent deadline could fire before a
+# good candidate finished work well within its own alarm, mislabelling
+# it ``CandidateTimeout``. The in-child alarm stays authoritative: a
+# child that genuinely overruns it reports ``timeout`` itself; the
+# parent deadline is only a fail-closed backstop for a child that
+# never reports at all.
+_SPAWN_PARENT_BOOTSTRAP_MIN_SECONDS = 20.0
+_SPAWN_PARENT_BOOTSTRAP_FRACTION = 0.5
+_SPAWN_PARENT_TEARDOWN_SECONDS = 5.0
+
+
+def _spawn_parent_wait_seconds(timeout_seconds: float) -> float:
+    """Parent queue deadline: ``trial_timeout + bootstrap + teardown``.
+
+    Bootstrap allowance is ``max(20s, 0.5 * trial_timeout)`` -- generous
+    against slow-FS spawn bootstrap while scaling with long trials.
+    """
+    timeout = max(0.0, float(timeout_seconds))
+    bootstrap = max(
+        _SPAWN_PARENT_BOOTSTRAP_MIN_SECONDS,
+        _SPAWN_PARENT_BOOTSTRAP_FRACTION * timeout,
+    )
+    return timeout + bootstrap + _SPAWN_PARENT_TEARDOWN_SECONDS
+
+
 def _spawn_candidate(
     target: Any, prefix_args: tuple[Any, ...], timeout_seconds: float
 ) -> dict[str, dict[str, float | None]]:
@@ -1202,13 +1231,22 @@ def _spawn_candidate(
     proc = ctx.Process(
         target=target, args=(*prefix_args, result_queue), daemon=True
     )
+    parent_wait_seconds = _spawn_parent_wait_seconds(timeout_seconds)
+    started = time.monotonic()
     proc.start()
     status, payload = "timeout", "candidate_timeout"
     try:
         try:
-            status, payload = result_queue.get(timeout=timeout_seconds + 5.0)
+            status, payload = result_queue.get(timeout=parent_wait_seconds)
         except queue_module.Empty:
-            status, payload = "timeout", "candidate_timeout_killed"
+            waited_seconds = time.monotonic() - started
+            status, payload = (
+                "timeout",
+                "candidate_timeout_killed:"
+                f"waited_seconds={waited_seconds:.3f};"
+                f"parent_deadline_seconds={parent_wait_seconds:.3f};"
+                f"timeout_seconds={float(timeout_seconds):.3f}",
+            )
     finally:
         if proc.is_alive():
             proc.terminate()

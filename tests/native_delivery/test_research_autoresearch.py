@@ -388,6 +388,21 @@ def test_timeout_is_baseexception_and_licit_try_except_still_times_out(bars):
     assert result.records[0].verdict == "timeout"
 
 
+def test_spawn_parent_wait_outwaits_bootstrap_plus_child_alarm():
+    # Old parent deadline was trial_timeout+5: on a slow FS the spawn
+    # bootstrap alone (~8.3s in CI #362) plus a 5s child alarm overran
+    # it, mislabelling good candidates CandidateTimeout. The parent
+    # wait must cover bootstrap + in-child alarm + teardown, while the
+    # in-child alarm remains the authoritative timeout.
+    from advisorai.research.autoresearch import _spawn_parent_wait_seconds
+
+    assert _spawn_parent_wait_seconds(5.0) == 5.0 + 20.0 + 5.0
+    assert _spawn_parent_wait_seconds(5.0) > 5.0 + 5.0
+    assert _spawn_parent_wait_seconds(60.0) == 60.0 + 30.0 + 5.0
+    assert _spawn_parent_wait_seconds(300.0) == 300.0 + 150.0 + 5.0
+    assert _spawn_parent_wait_seconds(10.0) > _spawn_parent_wait_seconds(5.0)
+
+
 def test_bwrap_mode_fail_closed_typed(bars):
     with pytest.raises(SandboxUnavailable):
         evaluate_candidate_code(GOOD_CODE, bars, _spec(), sandbox_mode="bwrap")
