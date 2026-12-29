@@ -33,7 +33,7 @@ import sqlite3
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import UTC, date, datetime
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 SCHEMA = "advisorai.storage-catalogue.v1"
 SNAPSHOT_SCHEMA = "advisorai.storage-catalogue-snapshot.v1"
@@ -106,6 +106,11 @@ class CatalogueEntry:
     registered_at: str | None = None  # filled by the catalogue on insert
     # S7 access hint: last tracked access; None falls back to registered_at.
     last_accessed_at: str | None = None
+    # S8: fail-closed default — an entry is irreplaceable (must reach the
+    # required number of archive providers before it counts as archived)
+    # unless a producer explicitly marks it replaceable. Legacy rows and
+    # legacy snapshots without the field therefore stay irreplaceable.
+    irreplaceable: bool = True
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "sha256", self.sha256.lower())
@@ -115,6 +120,9 @@ class CatalogueEntry:
         object.__setattr__(
             self, "last_accessed_at", _iso(self.last_accessed_at)  # type: ignore[arg-type]
         )
+        if isinstance(self.irreplaceable, str) or not isinstance(self.irreplaceable, (bool, int)):
+            raise ValueError("irreplaceable must be a boolean")
+        object.__setattr__(self, "irreplaceable", bool(self.irreplaceable))
         if not self.dataset_id.strip() or not self.dataset_name.strip():
             raise ValueError("dataset_id and dataset_name are required")
         if len(self.sha256) != 64 or any(c not in _HEX for c in self.sha256):
@@ -149,6 +157,7 @@ class CatalogueEntry:
             "created_at": self.created_at,
             "registered_at": self.registered_at,
             "last_accessed_at": self.last_accessed_at,
+            "irreplaceable": self.irreplaceable,
         }
 
     @classmethod
@@ -284,6 +293,7 @@ class StorageCatalogue:
                     created_at TEXT,
                     registered_at TEXT NOT NULL,
                     last_accessed_at TEXT,
+                    irreplaceable INTEGER NOT NULL DEFAULT 1,
                     UNIQUE (sha256, version)
                 )
                 """
@@ -294,6 +304,40 @@ class StorageCatalogue:
             }
             if "last_accessed_at" not in existing_cols:
                 conn.execute("ALTER TABLE catalogue_entries ADD COLUMN last_accessed_at TEXT")
+            # Additive S8 migration: fail-closed default keeps pre-S8 rows
+            # (and pre-S8 snapshots) irreplaceable.
+            if "irreplaceable" not in existing_cols:
+                conn.execute(
+                    "ALTER TABLE catalogue_entries ADD COLUMN "
+                    "irreplaceable INTEGER NOT NULL DEFAULT 1"
+                )
+            # S8 archive-events log: one row per verified (or attempted)
+            # archival of one entry to one provider. Per-provider rows are
+            # required because "archived" is per-provider — a single
+            # archived_* column cannot express "on A but not yet on B".
+            # Append-only in use; identical re-records are idempotent via
+            # the UNIQUE constraint. The planner (S8) reads the latest
+            # verified event per (entry, provider) and compares its
+            # archived_sha256 against the entry's current sha256.
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS archive_events (
+                    event_id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    sha256 TEXT NOT NULL,
+                    version TEXT NOT NULL,
+                    provider TEXT NOT NULL,
+                    archived_sha256 TEXT NOT NULL,
+                    archive_key TEXT NOT NULL,
+                    archived_at TEXT NOT NULL,
+                    verified INTEGER NOT NULL DEFAULT 1,
+                    UNIQUE (sha256, version, provider, archived_sha256, archive_key, verified)
+                )
+                """
+            )
+            conn.execute(
+                "CREATE INDEX IF NOT EXISTS idx_arch_sha_version "
+                "ON archive_events(sha256, version)"
+            )
             conn.execute(
                 """
                 CREATE TABLE IF NOT EXISTS placement_decisions (
@@ -359,8 +403,9 @@ class StorageCatalogue:
                     """INSERT INTO catalogue_entries
                        (dataset_id,dataset_name,provider,source,tier,processing_tier,
                         date_start,date_end,experiment_ref,artifact_type,sha256,size_bytes,
-                        provenance,source_path,version,created_at,registered_at,last_accessed_at)
-                       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                        provenance,source_path,version,created_at,registered_at,last_accessed_at,
+                        irreplaceable)
+                       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
                     (
                         stored.dataset_id,
                         stored.dataset_name,
@@ -380,6 +425,7 @@ class StorageCatalogue:
                         stored.created_at,
                         stored.registered_at,
                         stored.last_accessed_at,
+                        1 if stored.irreplaceable else 0,
                     ),
                 )
                 row_id = int(cur.lastrowid)
@@ -408,6 +454,7 @@ class StorageCatalogue:
         version: str = "v1",
         provenance: str | None = None,
         sha256: str | None = None,
+        irreplaceable: bool = True,
     ) -> tuple[CatalogueEntry, bool]:
         """Register a real file, hashing it (streaming) unless ``sha256`` given."""
         path = Path(path)
@@ -432,6 +479,7 @@ class StorageCatalogue:
             source_path=str(path.resolve()),
             version=version,
             created_at=datetime.fromtimestamp(stat.st_mtime, UTC).isoformat(),
+            irreplaceable=irreplaceable,
         )
         return self.register(entry)
 
@@ -568,6 +616,9 @@ class StorageCatalogue:
             last_accessed_at=(
                 row["last_accessed_at"] if "last_accessed_at" in row.keys() else None
             ),
+            irreplaceable=bool(row["irreplaceable"])
+            if "irreplaceable" in row.keys()
+            else True,
         )
 
     # -- placement (S7) -----------------------------------------------------
@@ -709,6 +760,109 @@ class StorageCatalogue:
                 "reason_codes": json.loads(r["reason_codes"]),
                 "evaluated_at": r["evaluated_at"],
                 "applied": bool(r["applied"]),
+            }
+            for r in rows
+        ]
+
+    # -- archive events (S8) ------------------------------------------------
+    def record_archive_event(
+        self,
+        sha256: str,
+        version: str,
+        *,
+        provider: str,
+        archived_sha256: str,
+        archive_key: str,
+        archived_at: date | datetime | str | None = None,
+        verified: bool = True,
+    ) -> bool:
+        """Record one provider's archival of an entry. Returns ``(created?)``
+        as a bool: False when the (sha256, version) row does not exist or
+        an identical event was already recorded (idempotent). Never touches
+        any file; S9 calls this only after a verified ``ArchiveBackend``
+        transfer. ``verified=False`` rows are kept for audit but never
+        satisfy the planner."""
+        digest = archived_sha256.lower()
+        if len(digest) != 64 or any(c not in _HEX for c in digest):
+            raise ValueError("archived_sha256 must be a lowercase 64-hex SHA-256 digest")
+        provider_name = provider.strip().lower()
+        if not provider_name:
+            raise ValueError("archive provider name cannot be blank")
+        key_path = PurePosixPath(archive_key)
+        if (
+            not archive_key.strip()
+            or "\\" in archive_key
+            or key_path.is_absolute()
+            or ".." in key_path.parts
+            or any(not part or part == "." for part in key_path.parts)
+        ):
+            raise ValueError("archive_key must be a safe relative POSIX path")
+        stamp = _iso(archived_at) if archived_at is not None else _now_iso()  # type: ignore[arg-type]
+        with self._connect() as conn:
+            known = conn.execute(
+                "SELECT 1 FROM catalogue_entries WHERE sha256=? AND version=?",
+                (sha256.lower(), version),
+            ).fetchone()
+            if known is None:
+                return False
+            cur = conn.execute(
+                """INSERT OR IGNORE INTO archive_events
+                   (sha256,version,provider,archived_sha256,archive_key,archived_at,verified)
+                   VALUES (?,?,?,?,?,?,?)""",
+                (
+                    sha256.lower(),
+                    version,
+                    provider_name,
+                    digest,
+                    archive_key.strip(),
+                    stamp,
+                    1 if verified else 0,
+                ),
+            )
+            return cur.rowcount == 1
+
+    def list_archive_events(
+        self,
+        *,
+        sha256: str | None = None,
+        version: str | None = None,
+        provider: str | None = None,
+        verified_only: bool = False,
+        limit: int | None = None,
+    ) -> list[dict[str, object]]:
+        """Archive-event rows in recorded order (verified as bool)."""
+        clauses: list[str] = []
+        params: list[object] = []
+        if sha256 is not None:
+            clauses.append("sha256=?")
+            params.append(sha256.lower())
+        if version is not None:
+            clauses.append("version=?")
+            params.append(version)
+        if provider is not None:
+            clauses.append("provider=?")
+            params.append(provider.strip().lower())
+        if verified_only:
+            clauses.append("verified=1")
+        where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+        sql = (
+            "SELECT sha256,version,provider,archived_sha256,archive_key,"
+            f"archived_at,verified FROM archive_events {where} ORDER BY event_id"
+        )
+        if limit is not None:
+            sql += " LIMIT ?"
+            params.append(limit)
+        with self._connect() as conn:
+            rows = conn.execute(sql, params).fetchall()
+        return [
+            {
+                "sha256": r["sha256"],
+                "version": r["version"],
+                "provider": r["provider"],
+                "archived_sha256": r["archived_sha256"],
+                "archive_key": r["archive_key"],
+                "archived_at": r["archived_at"],
+                "verified": bool(r["verified"]),
             }
             for r in rows
         ]

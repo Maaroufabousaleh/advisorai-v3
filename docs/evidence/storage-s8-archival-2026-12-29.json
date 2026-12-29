@@ -1,0 +1,75 @@
+{
+  "schema": "advisorai.storage-s8-archival-evidence.v1",
+  "date": "2026-12-29",
+  "base_commit": "3997fbf Merge pull request #437 (origin/main incl. S7)",
+  "branch": "omp/storage-s8-planner",
+  "module": "src/advisorai/lake/archival.py",
+  "catalogue_changes": "src/advisorai/lake/catalogue.py: additive irreplaceable column (fail-closed DEFAULT 1, +migration) and append-only archive_events table (per entry x provider, UNIQUE incl. verified); record_archive_event / list_archive_events",
+  "cli": "scripts/storage_archival.py (dry-run only, deliberately no --apply; --provider repeatable overrides config providers)",
+  "config": "configs/storage.yaml archival: block (eligible_tiers [cold, warm], max_job_bytes 1GiB, max_entries_per_job 100, required_providers_irreplaceable 2, providers [provider_a, provider_b])",
+  "delta_semantics": {
+    "archived_on_provider": "verified archive event for that provider with archived_sha256 == entry current sha256 AND archive_key == content-derived entries/<2-hex>/<sha256>",
+    "changed_since_archive": "verified event whose archived_sha256 differs from the entry sha256 -> re-queued, reason changed_since_archive",
+    "never_satisfies": "unverified events and verified events under an unexpected key (reasons archive_event_unverified / archive_event_key_mismatch); events for another version; events on non-qualified providers",
+    "partial": "archived on provider_a only -> job only to provider_b"
+  },
+  "two_provider_rule": {
+    "irreplaceable_default": "CatalogueEntry.irreplaceable defaults True; pre-S8 rows (migration DEFAULT 1) and pre-S8 snapshots without the field import fail-closed as irreplaceable. Only an explicit producer marking makes an entry replaceable (needs 1 copy).",
+    "irreplaceable_planning": "planned to every qualified provider; requires >= required_providers_irreplaceable (config floor 2, values <2 rejected); with fewer qualified providers the entry is a flagged blocked decision and NO job is emitted for it (never silently single-copied) — even when its single existing copy is current",
+    "providers_source": "ArchiveBackend provider names only (.name read; put/get/verify never called) or plain names; duplicate normalized names rejected; no implicit default provider"
+  },
+  "batching": {
+    "order": "eligible tiers in config order (cold first), then registered_at/created_at, then (sha256, version); decisions emitted in (sha256, version) order",
+    "max_job_bytes": "1GiB default: a job is one whole-payload copyto batch, bounding in-memory/temp payload vs the 6.5GiB archive-profile RAM ceiling and matching placement.large_bytes",
+    "max_entries_per_job": "100 default: bounds per-object overhead and manifest size",
+    "oversize": "a single entry above the byte cap becomes a flagged oversize_singleton job (never dropped, never split silently)"
+  },
+  "resumability": "job_id and plan manifest_sha256 are content-derived over canonical JSON excluding generated_at; re-planning unchanged catalogue+events at a later instant reproduces the identical manifest and job ids (proven in tests and the evidence re-plan leg below). S9 records a verified archive event per completed item; the next plan queues only what is still missing.",
+  "tests": {
+    "file": "tests/data/test_storage_archival.py",
+    "command_env": "CUDA_VISIBLE_DEVICES=\"\" OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 nice -n 15 /mnt/c/projects/advisorai-v3/.venv/bin/python -m pytest",
+    "result": "24 passed (archival); 52 passed with test_storage_catalogue.py + test_storage_placement.py; ruff clean on touched files"
+  },
+  "evidence_run": {
+    "source_db": "/tmp/omp-storage-s3-evidence/catalogue.sqlite3 (S3 evidence DB, 469 rows, all warm, 6,572,224 bytes)",
+    "mode": "read-only towards source: DB copied to /tmp/omp-storage-s8-evidence/catalogue.sqlite3; all plans ran on the copy; no source_path file was read by the planner or written; zero archive events on the copy after all legs",
+    "source_db_sha256_before": "a93aa8036085663304409c3cbbceb7d82cd9d2347121cf577f98136a6997e990",
+    "source_db_sha256_after": "a93aa8036085663304409c3cbbceb7d82cd9d2347121cf577f98136a6997e990",
+    "copy_rows": 469,
+    "copy_irreplaceable_rows_after_migration": 469,
+    "plan_two_providers": {
+      "now": "2026-12-29T22:00:00+00:00",
+      "providers": ["provider_a", "provider_b"],
+      "manifest_sha256": "ae9efbde0c51bb3349e8215ab59ee61f7985d5843867d9b10427d9db8abcca65",
+      "entry_count": 469,
+      "queued_entry_count": 469,
+      "blocked_count": 0,
+      "job_count": 10,
+      "jobs_per_provider": [100, 100, 100, 100, 69],
+      "source_bytes": 6572224,
+      "transfer_bytes": 13144448,
+      "file_sha256": "1bb554d00b12e98e210cdb88f1864e7fc1b0e18b247c260f46d7f7190f8ae843"
+    },
+    "plan_one_provider": {
+      "now": "2026-12-29T22:00:00+00:00",
+      "providers": ["provider_a"],
+      "manifest_sha256": "e6b8ccb0639b5466e1357a2915abddee928e8e6bcfaeb87a7468bbf031d2884b",
+      "entry_count": 469,
+      "queued_entry_count": 0,
+      "blocked_count": 469,
+      "flagged_count": 469,
+      "job_count": 0,
+      "note": "all 469 pre-S8 rows are fail-closed irreplaceable, so with one qualified provider every entry is flagged blocked and no job is emitted",
+      "file_sha256": "280b79c290243fee2bce7db00f8cccface75e083b23c5f2d7d7b9c033aa7f250"
+    },
+    "plan_replan_later_instant": {
+      "now": "2026-12-30T22:00:00+00:00",
+      "manifest_sha256": "ae9efbde0c51bb3349e8215ab59ee61f7985d5843867d9b10427d9db8abcca65",
+      "manifest_equal_to_first": true,
+      "job_ids_equal": true,
+      "file_sha256": "6afa8bc23412d1a7475979c158c74987fb5a41e6fb7cb0154ae3bbf7c949b323"
+    }
+  },
+  "transfers_executed": "none — no rclone invocation, no ArchiveBackend call, no file moved/copied/deleted in this slice; planner emits the S9-consumable job manifest only. COLD archival remains NOT QUALIFIED (Provider B raw-listing defect, S13 open); provider_a/provider_b here are qualified-backend names for planning, not a qualification claim.",
+  "synthetic_vs_real": "unit tests are synthetic entries/DBs/fake backends; the evidence run is a real-catalogue-row plan on a DB copy (all-warm S3 rows, hence warm-eligible queued; cold-first ordering proven in synthetic tests)"
+}

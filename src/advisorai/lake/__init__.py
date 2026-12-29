@@ -1,5 +1,12 @@
 """Immutable local data-lake primitives."""
 
+from .archival import (
+    ArchivalConfig,
+    ArchivalPlan,
+    TransferJob,
+    plan_archival_for_catalogue,
+    plan_archival_transfers,
+)
 from .catalogue import CatalogueEntry, StorageCatalogue, default_catalogue_path
 from .corporate_actions import AdjustedBar, RawBar, pit_adjusted_series, simple_returns
 from .placement import PlacementConfig, PlacementPlan, plan_placement
@@ -9,6 +16,8 @@ from .storage import DataLake, DatasetManifest
 
 __all__ = [
     "AdjustedBar",
+    "ArchivalConfig",
+    "ArchivalPlan",
     "CatalogueEntry",
     "DataLake",
     "DatasetManifest",
@@ -19,8 +28,11 @@ __all__ = [
     "RawBar",
     "SnapshotBuilder",
     "StorageCatalogue",
+    "TransferJob",
     "default_catalogue_path",
     "pit_adjusted_series",
+    "plan_archival_for_catalogue",
+    "plan_archival_transfers",
     "plan_placement",
     "simple_returns",
 ]
