@@ -314,7 +314,9 @@ def baseline_paths(context_closes: list[float], cutoff_close: float) -> dict[str
 # Parent: load provider (manifest-verified, dev-truncated), build panels
 # ---------------------------------------------------------------------------
 
-def load_panels(provider_root: Path, manifest_path: Path) -> dict[str, Any]:
+def load_panels(
+    provider_root: Path, manifest_path: Path, targets: tuple[str, ...] = ORIGIN_TARGETS
+) -> dict[str, Any]:
     sys.path.insert(0, str(REPO_ROOT / "src"))
     sys.path.insert(0, str(REPO_ROOT / "scripts"))
     import importlib.util
@@ -333,7 +335,7 @@ def load_panels(provider_root: Path, manifest_path: Path) -> dict[str, Any]:
     bars = BarsData.from_provider(provider_root, window_end=DEV_END)
     assert bars.max_date is not None and bars.max_date <= DEV_END
     calendar = list(bars.calendar)
-    origins = select_origin_indices(calendar)
+    origins = select_origin_indices(calendar, targets)
     panels: list[dict[str, Any]] = []
     for origin in origins:
         idx = origin["cutoff_index"]

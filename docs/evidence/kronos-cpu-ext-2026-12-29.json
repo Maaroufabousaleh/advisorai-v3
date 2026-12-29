@@ -1,0 +1,131 @@
+{
+ "schema": "advisorai.research.kronos-cpu-ext.v1",
+ "status": "partial_completed_origins_only",
+ "gpu_hold": "GPU safety hold from #340 evidence (kronos-real-bench-2026-12-13, status blocked_gpu_safety_hold) still conceptually in force; this extension is CPU-only and never invokes the GPU worker path.",
+ "prereg": {
+  "extension_origin_targets": [
+   "2017-06-30",
+   "2018-06-29",
+   "2019-06-28",
+   "2020-06-30",
+   "2021-06-30",
+   "2022-03-31"
+  ],
+  "protocol": "identical to #340 except Kronos-small only, CPU-only, additional origins",
+  "context_bars": 512,
+  "horizon": 64,
+  "panel_top_n": 48,
+  "seeds": [
+   20261213,
+   20261214,
+   20261215,
+   20261216,
+   20261217,
+   20261218,
+   20261219,
+   20261220
+  ],
+  "time_budget_s": 1200.0,
+  "head_gate": {
+   "require_head": "51620b928013fc772a245c590e8a3b36a5509254",
+   "head": "51620b928013fc772a245c590e8a3b36a5509254"
+  }
+ },
+ "data": {
+  "manifest_verified_files": 632,
+  "manifest_dataset": "qlib-universe-v1",
+  "survivorship": {
+   "delisted_attempted": 17,
+   "delisted_in_provider": [],
+   "delisted_note": "Yahoo chart returned HTTP 404 for every delisted ticker (see failures); no-key sources checked (Yahoo, Nasdaq API, Stooq gated) carried none. Survivorship bias therefore NOT mitigated by delisted coverage in v1.",
+   "excluded_former_ticker_redirect_duplicates": [],
+   "excluded_former_ticker_series_spans_rename": [
+    "FB",
+    "FISV"
+   ],
+   "method": "Present-day large caps + known delisted/acquired/failed names; NOT point-in-time index membership.",
+   "residual_bias": "HIGH for long-horizon performance claims: constituents selected with hindsight. Former-ticker duplicates excluded when Yahoo redirects to successor series."
+  },
+  "calendar_days_dev": 3272,
+  "calendar_first": "2010-01-04",
+  "calendar_last": "2022-12-30",
+  "n_symbols_provider": 105
+ },
+ "checkpoint": {
+  "model": {
+   "repo": "NeoQuasar/Kronos-small",
+   "revision": "901c26c1332695a2a8f243eb2f37243a37bea320",
+   "bytes": 98980656,
+   "sha256": "b082dfcbd8e8c142a725c8bbb99781802f38fec81210e13479effb32b3c3e020"
+  },
+  "tokenizer": {
+   "repo": "NeoQuasar/Kronos-Tokenizer-base",
+   "revision": "0e0117387f39004a9016484a186a908917e22426",
+   "bytes": 15842368,
+   "sha256": "59d85f6af76a2c3b8240ea06cb21db4213b4eeca053f246b23e29cf832fc6bee"
+  }
+ },
+ "checkpoint_verification": {
+  "model": {
+   "checkpoint_key_count": 136,
+   "model_key_count": 136,
+   "matched_key_count": 136,
+   "missing_key_count": 0,
+   "unexpected_key_count": 0,
+   "matched_sample": [
+    "dep_layer.cross_attn.k_proj.bias",
+    "dep_layer.cross_attn.k_proj.weight",
+    "dep_layer.cross_attn.out_proj.bias",
+    "dep_layer.cross_attn.out_proj.weight",
+    "dep_layer.cross_attn.q_proj.bias"
+   ],
+   "missing_sample": [],
+   "unexpected_sample": [],
+   "expected_prefix": "",
+   "allowed_missing_prefixes": [],
+   "allowed_unexpected_prefixes": []
+  },
+  "tokenizer": {
+   "checkpoint_key_count": 96,
+   "model_key_count": 96,
+   "matched_key_count": 96,
+   "missing_key_count": 0,
+   "unexpected_key_count": 0,
+   "matched_sample": [
+    "decoder.0.ffn.w1.weight",
+    "decoder.0.ffn.w2.weight",
+    "decoder.0.ffn.w3.weight",
+    "decoder.0.norm1.weight",
+    "decoder.0.norm2.weight"
+   ],
+   "missing_sample": [],
+   "unexpected_sample": [],
+   "expected_prefix": "",
+   "allowed_missing_prefixes": [],
+   "allowed_unexpected_prefixes": []
+  }
+ },
+ "load_s": 0.4132356389964116,
+ "device": "cpu",
+ "torch_threads": 1,
+ "origins_attempted": [
+  {
+   "target": "2017-06-30",
+   "cutoff_date": "2017-06-30",
+   "status": "discarded_incomplete_timebox",
+   "seeds_completed": 1,
+   "seed_wall_s": [
+    1030.6826159060001
+   ],
+   "origin_wall_s": 1030.725698426002,
+   "metrics_claimed": false
+  }
+ ],
+ "scored": [],
+ "discarded_incomplete": [],
+ "wall_s": 1067.8945045509972,
+ "verdict": {
+  "status": "no completed origins"
+ },
+ "naive_flat_mae_wins": 0
+}
