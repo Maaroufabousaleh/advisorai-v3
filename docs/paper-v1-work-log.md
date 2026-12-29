@@ -1227,3 +1227,14 @@ owner-only, no forward/backdating claims.
 
 Next: I5 fourth-issuer SEC snapshot (NVDA). Still blocked: Kronos
 GPU bench (hold file). Owner-only: P06 arming, IBKR, BEA, cooling.
+
+## ATT32 continuation (#398-#399) — 2026-12-29, safety protocol holds
+
+#398 `d9237a9` ATT31 log. #399 `5174cfe` I5 NVDA snapshot: Assets
+facts 16 + submissions 12, pattern-identical to AAPL/MSFT/AMZN,
+cross-paired, 0 fallbacks. SEC PIT coverage now 4 issuers; I5
+remains OPEN (FRED/ALFRED key-blocked).
+
+Next: PAPER-V1 tracker claims audit vs repo evidence. Still
+blocked: Kronos GPU bench (hold file). Owner-only: P06 arming,
+IBKR, BEA rotation, cooling/power check.
