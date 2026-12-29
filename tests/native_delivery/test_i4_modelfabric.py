@@ -33,10 +33,12 @@ from advisorai.research.modelfabric import (
     derive_data_provenance,
     finbert_available,
     kronos_available,
+    kronos_mini_available,
     quarantined_when_dependency_missing,
     run_chronos_evidence,
     run_finbert_evidence,
     run_kronos_evidence,
+    run_kronos_mini_evidence,
     run_lightgbm_evidence,
     run_timesfm3_evidence,
     run_ttm_evidence,
@@ -252,6 +254,44 @@ def test_kronos_real_inference_on_frozen_bars(frozen_snapshot: Path) -> None:
     assert len(result["kronos_forecast_close"]) == result["horizon"] == 21
     assert all(v > 0 for v in result["kronos_forecast_close"])
     assert result["mae_bps"] > 0 and result["naive_mae_bps"] > 0
+    assert len(result["evidence_hash"]) == 64
+
+
+@pytest.mark.skipif(
+    not kronos_mini_available(kronos_src=_KRONOS_SRC_ARG),
+    reason="Kronos-mini weights/torch/upstream code absent (CI: no downloads)",
+)
+def test_kronos_mini_cpu_inference_on_frozen_bars(frozen_snapshot: Path) -> None:
+    result = run_kronos_mini_evidence(
+        snapshot_root=frozen_snapshot, symbol="SPY", kronos_src=_KRONOS_SRC_ARG
+    )
+    assert result["candidate"] == "kronos-mini"
+    assert result["license"] == "mit"
+    assert result["device"] == "cpu"
+    assert result["weights_bytes"] == 16_440_776
+    assert result["weights_sha256"] == (
+        "a7d5f37e2e9fbd9891f7d7d4f72574512dd1f704fee14223e0a8cd0fbf54197c"
+    )
+    assert result["tokenizer_weights_bytes"] == 15_842_368
+    # Same #240 window as Chronos/TTM/Kronos-small (cutoff 2847, 512 bars).
+    assert result["cutoff_index"] == 2847
+    assert result["context_bars"] == 512
+    assert result["seeds"] == [20261114, 20261115, 20261116]
+    assert len(result["per_seed"]) == 3
+    assert len(result["kronos_forecast_close_mean"]) == result["horizon"] == 21
+    assert all(len(s["forecast_close"]) == 21 for s in result["per_seed"])
+    assert all(v > 0 for v in result["kronos_forecast_close_mean"])
+    assert result["mae_bps_h21"] > 0 and result["mae_bps_h8"] > 0
+    assert result["naive_mae_bps_h21"] == pytest.approx(107.83, abs=0.01)
+    assert 0.0 <= result["directional_accuracy_h21"] <= 1.0
+    assert 0.0 <= result["directional_accuracy_h8"] <= 1.0
+    assert result["nonfinite_count"] == 0
+    model_verify = result["checkpoint_verification"]["model"]
+    assert model_verify["matched_key_count"] == model_verify["checkpoint_key_count"] > 0
+    assert model_verify["missing_key_count"] == 0
+    assert model_verify["unexpected_key_count"] == 0
+    tokenizer_verify = result["checkpoint_verification"]["tokenizer"]
+    assert tokenizer_verify["matched_key_count"] == tokenizer_verify["checkpoint_key_count"] > 0
     assert len(result["evidence_hash"]) == 64
 
 

@@ -21,6 +21,7 @@ from advisorai.research.modelfabric import (
     run_chronos_evidence,
     run_finbert_evidence,
     run_kronos_evidence,
+    run_kronos_mini_evidence,
     run_lightgbm_evidence,
     run_ttm_evidence,
 )
@@ -59,6 +60,11 @@ def main() -> int:
         "--kronos-only",
         action="store_true",
         help="run only the Kronos-small evidence pass (local HF cache, CPU)",
+    )
+    parser.add_argument(
+        "--kronos-mini-only",
+        action="store_true",
+        help="run only the Kronos-mini CPU 3-seed sample-mean evidence pass (local HF cache)",
     )
     parser.add_argument(
         "--kronos-src",
@@ -124,6 +130,24 @@ def main() -> int:
             f"I4 Kronos weights_sha256={kronos['weights_sha256']} "
             f"mae_bps={kronos['mae_bps']:.2f} naive_mae_bps={kronos['naive_mae_bps']:.2f} "
             f"latency_s={kronos['latency_seconds']} evidence_hash={kronos['evidence_hash']}"
+        )
+        print(f"manifest: {out / 'manifest.json'}")
+        return 0
+    if args.kronos_mini_only:
+        kronos_mini = run_kronos_mini_evidence(
+            snapshot_root=args.snapshot,
+            symbol=args.symbols.split(",")[0].strip(),
+            hf_cache_root=_default_hf_cache(),
+            kronos_src=args.kronos_src,
+        )
+        (out / "manifest.json").write_text(
+            json.dumps(kronos_mini, indent=2, sort_keys=True) + "\n", encoding="utf-8"
+        )
+        print(
+            f"I4 Kronos-mini weights_sha256={kronos_mini['weights_sha256']} "
+            f"mae_bps_h21={kronos_mini['mae_bps_h21']:.2f} mae_bps_h8={kronos_mini['mae_bps_h8']:.2f} "
+            f"naive_mae_bps={kronos_mini['naive_mae_bps']:.2f} "
+            f"latency_s={kronos_mini['latency_seconds']} evidence_hash={kronos_mini['evidence_hash']}"
         )
         print(f"manifest: {out / 'manifest.json'}")
         return 0
