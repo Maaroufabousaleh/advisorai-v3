@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import os
 import tempfile
 from dataclasses import dataclass
@@ -20,6 +21,14 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 
 from advisorai.contracts import ArtifactReference, ArtifactTier, PointInTimeObservation
+from advisorai.resources.storage_budget import (
+    DiskUsageFn,
+    StorageBudgetConfig,
+    StorageBudgetExceeded,
+    usage_from_disk,
+)
+
+logger = logging.getLogger(__name__)
 
 
 def _canonical_json(value: object) -> bytes:
@@ -86,10 +95,26 @@ class DatasetManifest:
 
 
 class DataLake:
-    """Small local lake with immutable artifact paths and atomic materialization."""
+    """Small local lake with immutable artifact paths and atomic materialization.
 
-    def __init__(self, root: Path) -> None:
+    Optional S1 budget hook: when ``budget`` is supplied, each new artifact
+    (never a verified dedup rewrite) is admitted against the ``lake``
+    category before materialization. Enforcement follows the budget config:
+    with enforcement disabled a would-refuse decision is logged loudly and
+    the write proceeds; with it enabled the write is refused before any
+    bytes are written. No existing artifact is ever touched or deleted.
+    """
+
+    def __init__(
+        self,
+        root: Path,
+        *,
+        budget: StorageBudgetConfig | None = None,
+        disk_usage_fn: DiskUsageFn | None = None,
+    ) -> None:
         self.root = root
+        self._budget = budget
+        self._disk_usage_fn = disk_usage_fn
         for tier in ArtifactTier:
             (self.root / tier.value).mkdir(parents=True, exist_ok=True)
 
@@ -257,6 +282,7 @@ class DataLake:
             self._verify_existing(artifact_path, manifest_path, manifest)
             return manifest
 
+        self._admit_write(len(canonical_rows))
         table = pa.Table.from_pylist(list(rows))
         self._write_parquet_exclusive(table, artifact_path)
         manifest_payload = {
@@ -272,6 +298,36 @@ class DataLake:
         }
         self._write_bytes_exclusive(_canonical_json(manifest_payload), manifest_path)
         return manifest
+
+    def _admit_write(self, estimated_bytes: int) -> None:
+        """S1 gate for one new artifact; ``estimated_bytes`` is the canonical
+        (pre-compression) row payload size, an over-estimate of the Parquet
+        bytes that will land, so the gate errs toward refusal."""
+        if self._budget is None:
+            return
+        current = sum(
+            path.stat().st_size
+            for path in self.root.rglob("*")
+            if path.is_file() and not path.is_symlink()
+        )
+        usage = usage_from_disk(
+            self.root, {"lake": current}, disk_usage_fn=self._disk_usage_fn
+        )
+        try:
+            decision = self._budget.check("lake", estimated_bytes, usage)
+        except StorageBudgetExceeded:
+            logger.error(
+                "storage budget REFUSING lake write "
+                f"(bytes~{estimated_bytes}, lake_bytes={current})"
+            )
+            raise
+        if decision.would_refuse:
+            logger.warning(
+                "storage budget would refuse lake write but enforcement is "
+                f"disabled: level={decision.level} reasons={decision.reasons} "
+                f"(bytes~{estimated_bytes}, lake_bytes={current}); "
+                "enable enforcement in configs/storage.yaml to refuse"
+            )
 
     @staticmethod
     def _write_parquet_exclusive(table: pa.Table, destination: Path) -> None:
