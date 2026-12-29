@@ -1,6 +1,8 @@
 """Measured resource admission and leases."""
 
 from .governor import (
+    CRITICAL_WORKLOADS,
+    STORAGE_WRITING_WORKLOADS,
     LeaseDecision,
     MeasuredResources,
     PsutilMetricsProbe,
@@ -31,8 +33,10 @@ from .storage_budget import (
 )
 
 __all__ = [
+    "CRITICAL_WORKLOADS",
     "STORAGE_CATEGORIES",
     "STATE_DIR_ENV",
+    "STORAGE_WRITING_WORKLOADS",
     "AdmissionDecision",
     "LeaseDecision",
     "MeasuredResources",
