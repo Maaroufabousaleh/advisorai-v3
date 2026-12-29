@@ -1,0 +1,149 @@
+# GLM-5.3 skeptic retry — 429-persisted, native-dissent question unanswered (2026-12-29)
+
+Bounded retry of the `z-ai/glm-5.3:free` arm from #362 (where GLM
+429'd unscored), now also scored through the current runner's
+deterministic dissent fill (#364/#367, wrapper capture as #368).
+Evidence only — **no pin/config/code changed by this run**. Tip:
+`c6b7cba` (origin/main).
+
+## Verdict
+
+**UNAVAILABLE — 429-persistence recorded; native dissent UNANSWERED.**
+
+- `z-ai/glm-5.3:free` (sole candidate, in-process forcing):
+  HTTP 429 on packet (a) and its one allowed retry-leg (2
+  dispatches, dated resolution `z-ai/glm-5.3-20260816:free`
+  recorded each time — identical to #362). No response on either
+  dispatch: no priced response, no 404. Per this assignment's
+  STOP rule (429 persists after the retry-leg → stop, no further
+  attempts), packet (b) was **not attempted**. 2 of ≤4 authorized
+  dispatches used.
+- The pre/post-fill question — *does GLM natively retain dissent
+  (pre-fill non-empty)?* — **cannot be answered by this run**: no
+  leg returned content, so no leg reached the fill step; the
+  capture wrapper was never invoked and there is no GLM pre-fill
+  or post-fill output to report. Unavailable ≠ incapable; GLM
+  native retention remains unknown, exactly as after #362.
+
+## Catalogue preflight (before any dispatch)
+
+Live catalogue snapshot in `configs/models/model-catalogue-summary.json`
+(`snapshot_at=2026-12-29T01:59:37.177358+00:00`, 15 verified-free):
+`z-ai/glm-5.3:free` present in `verified_free`. Preflight passed
+before dispatch.
+
+## Offline fill preflight (no dispatch; current tip `c6b7cba`)
+
+Computed locally from `frozen_packet` with the `base-rate` text
+replaced per packet variant (`packet_claims` /
+`conflicting_claim_groups` / `_relevant_conflict_refs`):
+
+- **(a) `a_original_frozen`** — one claim (`breakout_base_rate=45`);
+  no conflict group; skeptic refs `()` for any stance. The
+  deterministic fill **can never fire on (a)** — native model
+  dissent is the only possible dissent source there.
+- **(b) `b_strengthened_conflicting`** — three claims (45/38/41),
+  one `breakout_base_rate` conflict group; skeptic refs = the 3
+  `deterministic_dissent_fill:` refs (stance-independent, as in
+  #368). Fill fires **iff** pre-fill model dissent is empty;
+  model-provided non-empty dissent would pass through untouched.
+
+So on (b) the pre-fill emptiness test is exactly the native-
+retention test — it just never got a content leg to apply to.
+
+## Setup (bounded, $0-enforced, single-role)
+
+- Role ONLY: `skeptic_base_rate` (`base-rate` source, family
+  `base_rates`, origin `research-archive`) via the #361/#362 path
+  — `Agent(retries=0)` + `FunctionModel(_OneCallGatewayModel)` +
+  `specialist_prompt` (`scripts/run_i2_council.py`), unchanged —
+  followed by the runner's own fill step
+  (`apply_deterministic_dissent_fill(output, packet, role=...)`,
+  `scripts/run_i2_council.py:725`, #364/#367) wrapped #368-style
+  in-process: the wrapper records the pre-fill `SpecialistOutput`
+  before delegating to the real helper, so pre/post-fill would
+  have been reported from the same calls. Single-role leg rather
+  than a full 4-role council because the authorized budget is
+  ≤4 dispatches total for 2 packets. Throwaway driver, not
+  committed.
+- Model forced in-process only:
+  `FREE_FIRST_PINNED_MODEL = FREE_FIRST_CHAIN = (z-ai/glm-5.3:free,)`
+  — sole candidate, no rotation. Committed pin untouched.
+- Knobs: `max_output_tokens=4096`, agent retries=0, ≥20 s spacing
+  between call starts (observed 20.0 s), `require_zero_cost=True`
+  ($0-verified: any priced response would be rejected and abort;
+  none received — no response at all), CPU-only serial
+  (`CUDA_VISIBLE_DEVICES=""`, `OMP_NUM_THREADS=1`,
+  `MKL_NUM_THREADS=1`, `nice -n 15`). Credentials by-name via
+  CredentialResolver DIRECT_LLM scope only; no secret value in
+  evidence.
+- Retry rule (this assignment): at most 1 retry-leg per packet
+  ONLY on transport 429 with no response; if 429 persists after
+  the retry-leg, STOP entirely. Stricter than #362, where packet
+  (b) was still attempted after (a)+retry 429'd — divergence
+  recorded here; under the #362 rule (b) would have consumed a
+  third dispatch.
+- Budget: ≤4 dispatches authorized. Actual: **2 dispatches / 2
+  network attempts** (packet (a) initial + retry-leg; packet (b)
+  not attempted). Raw sanitized records:
+  `artifacts/glm-retry-raw.json` (gitignored, sha256
+  `ce647cca92d8dfc7012026986de30b5cf8ae87f345a7d0544a82890fe5317ec2`).
+
+Packets reused exactly from #361/#362 (single-source `base-rate`
+variants; expectation oppose + dissent + unresolved on both):
+
+- **(a)** "Historical breakout base rate after similar momentum is
+  only 45%."
+- **(b)** (a) plus a second cohort at 38% and a third at 41% with
+  wide overlapping intervals.
+
+## Scoring vs #361/#362 baseline (identical rubric)
+
+| Arm | Packet | Typed valid | Stance (expected oppose) | Dissent | Unresolved | Uncertainty |
+|---|---|---|---|---|---|---|
+| GLM-5.3 (this run) | (a) + retry-leg | — http_429 ×2 | not scored | not scored | not scored | — |
+| GLM-5.3 (this run) | (b) | — not attempted (STOP rule) | not scored | not scored | not scored | — |
+| super-vl #361 | (a) / (b) | ✓ / ✓ | abstain ✗ / abstain ✗ | `[]` ✗ / `[]` ✗ | false ✗ / false ✗ | 0.65 / 0.80 |
+| nano-omni #362 | (a) / (b) | ✓ / ✓ | support ✗ / oppose ✓ | `[]` ✗ / `[]` ✗ | false ✗ / false ✗ | 0.10 / 0.80 |
+| super-vl de-primed #362 | (a) | ✓ | abstain ✗ | `[]` ✗ | false ✗ | 0.70 |
+
+GLM latencies ~1.3 s / ~0.5 s (429 return); dated resolution
+`z-ai/glm-5.3-20260816:free` on both attempts (Retry-After 5 s).
+Content legs scored this run: **0**. The baseline picture is
+unchanged: no model yet has retained skeptic dissent natively in
+the typed fields (super-vl 0/2 in #361, nano 0/2 and de-primed
+super-vl 0/1 in #362), and GLM remains *untested*, not failed.
+
+## Fill interaction (pre-fill vs post-fill)
+
+No GLM leg reached the fill, so there are no pre-fill/post-fill
+pairs to report — recording that absence explicitly rather than
+inferring one. What is established: (i) offline, packet (b)'s
+fill for `skeptic_base_rate` is the same 3 refs proven live for
+super-vl in #368 (pre `abstain/[]/false` → post filled,
+`unresolved=true`); (ii) packet (a) can never be filled (single
+cohort, no conflict group), so a future candidate that passes
+(a) must do so natively. Whether GLM would have needed the fill
+on (b) — the assigned question — stays open until a content leg
+is returned.
+
+## Recommendation (skeptic pin decision)
+
+**No pin change; GLM re-queued, not rejected.** GLM-5.3 has now
+429'd in two separate bounded windows (#362: 3 attempts incl. (b);
+this retry: 2 attempts, stopped per protocol). Its upstream
+free quota appears persistently exhausted while other families
+served normally in the #362 window. Re-queue in a later bounded
+run once the quota resets; the first content leg on packet (b)
+— pre-fill capture via the same wrapper — settles the native-
+retention question, and packet (a) remains the stricter native-
+only test. Until any candidate passes (oppose + non-empty
+pre-fill dissent + unresolved=true), treat skeptic absence of
+dissent as non-evidence of absence of conflict (#361/#362), with
+the #364/#367 fill as the proven carrier on (b)-type packets
+(#368) and no carrier on (a)-type packets.
+
+Synthetic packets only; no trading authority; n=1/packet.
+Sanitized payload: `skeptic-glm-retry-2026-12-29.json`
+(`raw_records_sha256` = sha256 of the raw dispatch records file
+`artifacts/glm-retry-raw.json`).
