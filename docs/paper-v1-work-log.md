@@ -1145,3 +1145,17 @@ deterministic fill (#364/#367) is the surfacing mechanism.
 Next: endpoint true-streaming investigation/implementation.
 Still blocked: Kronos GPU bench (hold file). Owner-only: P06 arming,
 IBKR, BEA rotation, cooling/power check.
+
+## ATT26 continuation (#385-#386) — 2026-12-29, safety protocol holds
+
+#385 `c5f9232` ATT25 log. #386 `809d674` endpoint streaming gap:
+no streaming primitive at any layer (port complete-only, adapter
+forces stream:False, transport whole-body) — endpoint-local streaming
+rejected as fake (would bypass cache/fallback/cost/recording);
+buffered semantics pinned by canary tests, ordered design recorded
+in runbook. Phase-1 (port chunk type + transport line-yield +
+adapter SSE parse, TEXT-first) queued next; endpoint wiring after.
+
+Still blocked: Kronos GPU bench (hold file). Closed: skeptic
+model-side dissent (fill mechanism). Owner-only: P06, IBKR, BEA,
+cooling/power check.
