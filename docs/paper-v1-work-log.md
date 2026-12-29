@@ -986,3 +986,17 @@ Merges: #351 `4674c07` (campaign 4), #352 `8a49d64` (council pin-flip),
 
 Blocked unchanged: Kronos GPU bench (hold file; owner cooling/power
 check). Owner-only: P06 arming, IBKR, BEA rotation.
+
+## ATT15 continuation (#355-#356) — 2026-12-29, safety protocol holds
+
+#355 `e88a3d5` Kronos-mini CPU: MAE 937.6 bps h21 vs naive 107.8 on
+#240 window (3 seeds, checkpoint 80/80 fail-closed verified) — mini
+stays challenger, far worse than small/base on this window.
+#356 `2fa4dd9` deterministic v2-feature sweep: 13 frozen specs, all
+discard (best rev5_volfilter IC 0.0162); incumbent mom12_1 (0.0178)
+still best on dev set; rerun hash-identical. Exploratory-dev only.
+
+Hermes clean 2-turn (#346/#347) and council pin-flip (#352) recorded
+in ATT14 entry above. Next CPU-safe candidates queued: two-family
+council lineage, lifecycle weekly refresh. GPU bench still blocked
+by hold file pending owner cooling/power check.
