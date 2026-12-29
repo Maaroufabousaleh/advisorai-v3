@@ -145,6 +145,29 @@ def test_qualify_rejects_tampered_bars(tmp_path):
         qualify_snapshot(root, as_of_ms=_ms("2024-01-06"))
 
 
+def test_ethusdt_build_and_qualify_records_input_contract(tmp_path):
+    """ETHUSDT slice mirrors BTCUSDT through the same public-source builder."""
+    from advisorai.research.replay import load_snapshot_bars
+
+    klines = _days("2024-01-01", 5)
+    root = tmp_path / "snap-eth"
+    build_snapshot(klines, root, fetched_at="2024-01-06T00:00:00Z", symbol="ETHUSDT")
+    manifest = json.loads((root / "manifest.json").read_text())
+    assert manifest["symbol"] == "ETHUSDT"
+    assert manifest["source"] == SOURCE_ARCHIVE
+    assert manifest["rows"] == 5
+    report = qualify_snapshot(root, as_of_ms=_ms("2024-01-06"), symbol="ETHUSDT")
+    assert report.verdict == "QUALIFIED"
+    assert report.symbol == "ETHUSDT"
+    assert report.snapshot_hash == manifest["bars_sha256"]
+    # Fail closed: the BTCUSDT-default qualifier must not admit an ETH slice.
+    with pytest.raises(ValueError, match="symbol is 'ETHUSDT', expected 'BTCUSDT'"):
+        qualify_snapshot(root, as_of_ms=_ms("2024-01-06"))
+    bars, snapshot_hash = load_snapshot_bars(root)
+    assert set(bars) == {"ETHUSDT"}
+    assert snapshot_hash == manifest["bars_sha256"]
+
+
 def test_qualified_snapshot_loads_through_replay_interface(tmp_path):
     from advisorai.research.replay import load_snapshot_bars
 

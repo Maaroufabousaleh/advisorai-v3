@@ -71,8 +71,15 @@ class QualificationReport:
     verdict: str
 
 
-def _kline_urls(year: int, month: int) -> tuple[str, str]:
-    stem = f"{ARCHIVE_BASE}/{SYMBOL}/{INTERVAL}/{SYMBOL}-{INTERVAL}-{year}-{month:02d}"
+def _validate_symbol(symbol: str) -> str:
+    if not symbol.endswith("USDT") or len(symbol) <= 4:
+        raise ValueError(f"symbol must be a USDT pair like BTCUSDT/ETHUSDT, got {symbol!r}")
+    return symbol
+
+
+def _kline_urls(year: int, month: int, symbol: str = SYMBOL) -> tuple[str, str]:
+    _validate_symbol(symbol)
+    stem = f"{ARCHIVE_BASE}/{symbol}/{INTERVAL}/{symbol}-{INTERVAL}-{year}-{month:02d}"
     return f"{stem}.zip", f"{stem}.zip.CHECKSUM"
 
 
@@ -81,9 +88,9 @@ def _http_bytes(url: str) -> bytes:
         return response.read()
 
 
-def fetch_month(year: int, month: int) -> list[list[str]]:
+def fetch_month(year: int, month: int, symbol: str = SYMBOL) -> list[list[str]]:
     """Download one monthly 1d archive file; verify its checksum first."""
-    zip_url, checksum_url = _kline_urls(year, month)
+    zip_url, checksum_url = _kline_urls(year, month, symbol)
     digest = _http_bytes(checksum_url).decode().strip().split()[0]
     payload = _http_bytes(zip_url)
     if hashlib.sha256(payload).hexdigest() != digest:
@@ -152,12 +159,15 @@ def parse_kline_row(row: list[str]) -> dict[str, Any]:
     }
 
 
-def build_snapshot(klines: list[list[str]], snapshot_root: Path, *, fetched_at: str) -> Path:
+def build_snapshot(
+    klines: list[list[str]], snapshot_root: Path, *, fetched_at: str, symbol: str = SYMBOL
+) -> Path:
     """Write ``bars.json`` + ``manifest.json``; return the bars path.
 
     Rows must already be complete archive klines. Dates must be unique and
     gapless; violations fail closed here, not later.
     """
+    _validate_symbol(symbol)
     parsed = [parse_kline_row(row) for row in klines]
     dates = [item["date"] for item in parsed]
     if len(set(dates)) != len(dates):
@@ -181,12 +191,12 @@ def build_snapshot(klines: list[list[str]], snapshot_root: Path, *, fetched_at: 
         for row in ordered
     }
     snapshot_root.mkdir(parents=True, exist_ok=True)
-    payload = (json.dumps({SYMBOL: list(bars.values())}, indent=1) + "\n").encode()
+    payload = (json.dumps({symbol: list(bars.values())}, indent=1) + "\n").encode()
     digest = hashlib.sha256(payload).hexdigest()
     (snapshot_root / "bars.json").write_bytes(payload)
     manifest = {
         "source": SOURCE_ARCHIVE,
-        "symbol": SYMBOL,
+        "symbol": symbol,
         "interval": INTERVAL,
         "timestamp_units": TIMESTAMP_UNITS,
         "timestamp_raw_units": sorted({row["timestamp_raw_unit"] for row in ordered}),
@@ -229,7 +239,11 @@ def check_continuity(snapshot_end_date: str, first_forward_date: str) -> None:
 
 
 def qualify_snapshot(
-    snapshot_root: Path, *, as_of_ms: int, expect_source: str = SOURCE_ARCHIVE
+    snapshot_root: Path,
+    *,
+    as_of_ms: int,
+    expect_source: str = SOURCE_ARCHIVE,
+    symbol: str = SYMBOL,
 ) -> QualificationReport:
     """Qualify a snapshot for decisions taken at ``as_of_ms``; fail closed.
 
@@ -245,10 +259,11 @@ def qualify_snapshot(
     for key in ("cutoff_rules", "bars_sha256"):
         if not manifest.get(key):
             raise ValueError(f"snapshot manifest lacks {key}")
+    _validate_symbol(symbol)
     validate_manifest_values(
         manifest,
         source=expect_source,
-        symbol=SYMBOL,
+        symbol=symbol,
         interval=INTERVAL,
         timestamp_units=TIMESTAMP_UNITS,
     )
@@ -257,9 +272,9 @@ def qualify_snapshot(
     if digest != manifest["bars_sha256"]:
         raise ValueError("snapshot bars hash does not match manifest")
     data = json.loads(payload.decode("utf-8"))
-    rows = data.get(SYMBOL)
+    rows = data.get(symbol)
     if not isinstance(rows, list) or not rows:
-        raise ValueError("snapshot has no BTCUSDT rows")
+        raise ValueError(f"snapshot has no {symbol} rows")
     required = ("date", "open", "high", "low", "adj_close", "volume")
     seen: set[str] = set()
     prev_date: str | None = None

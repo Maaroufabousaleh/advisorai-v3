@@ -1,0 +1,102 @@
+{
+  "item": "I1-ETH",
+  "date": "2026-12-29",
+  "scope": "Qualified ETHUSDT snapshot slice through BacktestEngine (ETHUSDT leg of I1.1 only; I1.5 venue remains open, credential-gated)",
+  "inventory_finding": {
+    "qualified_ethusdt_slice_present_locally": false,
+    "checked": [
+      "$ADVISORAI_BTC_SNAPSHOT_DIR unset",
+      "/tmp/p06-evidence/snapshot absent",
+      "no ETHUSDT bars.json under local /tmp lake paths"
+    ],
+    "action": "Built via the same public-source path as the qualified BTCUSDT snapshot"
+  },
+  "snapshot_manifest": {
+    "source": "binance-public-spot-archive",
+    "symbol": "ETHUSDT",
+    "interval": "1d",
+    "timestamp_units": "ms-utc",
+    "timestamp_raw_units": ["ms", "us"],
+    "cutoff_rules": "bars are UTC days keyed by kline open_time; a bar is complete at decision time T iff close_time_ms < T; every UTC day in [start, end] appears exactly once (24/7 market, no holidays)",
+    "corporate_actions": "spot has no splits/dividends; adj_close equals venue close",
+    "bars_sha256": "e05980989827b01b4c9a000216f4e543116b3f5146113d39ce75e2a73bc3ab67",
+    "rows": 3332,
+    "start_date": "2017-08-17",
+    "end_date": "2026-09-30",
+    "max_close_time_ms": 1790812799999,
+    "fetched_at": "2026-12-29T15:34:07Z",
+    "per_file_checksum_verified": true,
+    "qualification": {
+      "verdict": "QUALIFIED",
+      "qualified_as_of_ms": 1790812800000,
+      "btcusdt_default_qualifier_rejects": "snapshot manifest symbol is 'ETHUSDT', expected 'BTCUSDT'"
+    }
+  },
+  "double_run_reconciliation": {
+    "command": "PYTHONPATH=src .venv/bin/python scripts/run_i1_nautilus_backtest.py --symbol ETHUSDT --snapshot-dir <qualified-eth-snapshot> --work-dir <evidence-dir>",
+    "invocations": 2,
+    "economic_fields_equal_across_cli_runs": true,
+    "run_id_differs_allowed": true,
+    "symbol": "ETHUSDT",
+    "base_asset": "ETH",
+    "snapshot_hash": "e05980989827b01b4c9a000216f4e543116b3f5146113d39ce75e2a73bc3ab67",
+    "snapshot_label": "QUALIFIED",
+    "snapshot_is_qualified_pin": true,
+    "window": {"bars": 60, "first_date": "2026-08-02", "last_date": "2026-09-30"},
+    "nautilus_version": "1.231.0",
+    "engine_class": "nautilus_trader.backtest.engine.BacktestEngine",
+    "bars_processed": 60,
+    "fills": [
+      {
+        "trade_id": "T-4835bff4ed2404d6-045",
+        "client_order_id": "6c63f51c-7f88-5452-952d-0888e8706b59",
+        "venue_order_id": "BINANCE-1-001",
+        "venue_fill_id": "nautilus:T-4835bff4ed2404d6-045",
+        "side": "buy",
+        "quantity": "0.01000000",
+        "price": "1879.81",
+        "fee": "0.0187981",
+        "fee_currency": "USDT"
+      },
+      {
+        "trade_id": "T-19da177726dd4d38-166",
+        "client_order_id": "0973b8b8-282c-53ed-ab70-d503d6e86f16",
+        "venue_order_id": "BINANCE-1-002",
+        "venue_fill_id": "nautilus:T-19da177726dd4d38-166",
+        "side": "sell",
+        "quantity": "0.01000000",
+        "price": "2516.43",
+        "fee": "0.0251643",
+        "fee_currency": "USDT"
+      }
+    ],
+    "risk_rejected_order_ids": [],
+    "determinism_second_run_fills_equal": true,
+    "determinism_second_run_cash_equal": true,
+    "engine_final_cash_usdt": "100006.32223760",
+    "expected_cash_usdt": "100006.3222376000",
+    "ledger_cash_usdt": "100006.3222376000",
+    "cash_discrepancy": "0",
+    "engine_final_base_asset": "0E-8",
+    "expected_position_base_asset": "0E-8",
+    "ledger_position_base_asset": "0",
+    "ledger_fees_usdt": "0.0439624",
+    "duplicate_fill_cash_unchanged": true,
+    "oms_states": {
+      "6c63f51c-7f88-5452-952d-0888e8706b59": "reconciled",
+      "0973b8b8-282c-53ed-ab70-d503d6e86f16": "reconciled"
+    },
+    "elapsed_seconds_first_run": [10.552, 8.633],
+    "peak_rss_kb": [441612, 438208]
+  },
+  "tests": {
+    "tests/research/test_btc_spot.py + tests/native_delivery/test_i1_nautilus.py": "13 passed",
+    "tests/native_delivery/test_i15_lifecycle.py (consumer, BTCUSDT default)": "4 passed"
+  },
+  "not_claimed": [
+    "I1 PASS",
+    "I1.5 authorized venue lifecycle",
+    "I8-CRYPTO testnet profile",
+    "any venue fill, credential use, or live order"
+  ]
+}
