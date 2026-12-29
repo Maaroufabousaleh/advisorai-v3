@@ -39,6 +39,7 @@ SCHEMA = "advisorai.storage-catalogue.v1"
 SNAPSHOT_SCHEMA = "advisorai.storage-catalogue-snapshot.v1"
 CHUNK_BYTES = 1024 * 1024
 PLACEMENT_TIERS = ("hot", "warm", "cold")
+DRILL_OUTCOMES = ("ok", "mismatch", "missing", "error")
 _HEX = set("0123456789abcdef")
 
 
@@ -363,8 +364,36 @@ class StorageCatalogue:
                 """
             )
             conn.execute(
-                "CREATE INDEX IF NOT EXISTS idx_arch_sha_version "
-                "ON archive_events(sha256, version)"
+                "CREATE INDEX IF NOT EXISTS idx_arch_sha_version ON archive_events(sha256, version)"
+            )
+            # S11 integrity-drill ledger: one append-only row per entry
+            # checked by one periodic verify-only drill run. Unlike
+            # archive_events (which assert "this provider holds these
+            # bytes"), these rows assert only "this drill observed this
+            # outcome at this time" — a mismatch/missing row never
+            # satisfies the S8 planner and never rewrites the original
+            # verified archival. UNIQUE(drill_id, ...) makes re-recording
+            # the same run's outcome idempotent.
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS integrity_drill_events (
+                    event_id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    drill_id TEXT NOT NULL,
+                    sha256 TEXT NOT NULL,
+                    version TEXT NOT NULL,
+                    provider TEXT NOT NULL,
+                    archive_key TEXT NOT NULL,
+                    outcome TEXT NOT NULL,
+                    expected_sha256 TEXT,
+                    observed_sha256 TEXT,
+                    detail TEXT NOT NULL DEFAULT '',
+                    drilled_at TEXT NOT NULL,
+                    UNIQUE (drill_id, sha256, version, provider, archive_key)
+                )
+                """
+            )
+            conn.execute(
+                "CREATE INDEX IF NOT EXISTS idx_drill_id ON integrity_drill_events(drill_id)"
             )
             conn.execute(
                 """
@@ -895,6 +924,128 @@ class StorageCatalogue:
             for r in rows
         ]
 
+    # -- integrity drills (S11) ---------------------------------------------
+    def record_integrity_drill_event(
+        self,
+        *,
+        drill_id: str,
+        sha256: str,
+        version: str,
+        outcome: str,
+        provider: str,
+        archive_key: str,
+        expected_sha256: str | None = None,
+        observed_sha256: str | None = None,
+        detail: str = "",
+        drilled_at: date | datetime | str | None = None,
+    ) -> bool:
+        """Append one S11 drill outcome. Returns True when a new row was
+        created, False when the same (drill, entry, provider, key) outcome
+        was already recorded. Rows are audit evidence only: they never
+        create/retract ``archive_events`` and never touch any file or
+        backend. The entry need not exist in the catalogue — a lake
+        manifest whose hash is absent from the catalogue is exactly the
+        mismatch this ledger must be able to name."""
+        drill = drill_id.strip() if isinstance(drill_id, str) else ""
+        if not drill:
+            raise ValueError("drill_id cannot be blank")
+        digest = sha256.lower() if isinstance(sha256, str) else ""
+        if len(digest) != 64 or any(c not in _HEX for c in digest):
+            raise ValueError("sha256 must be a lowercase 64-hex SHA-256 digest")
+        if not isinstance(version, str) or not version.strip():
+            raise ValueError("version cannot be blank")
+        if outcome not in DRILL_OUTCOMES:
+            raise ValueError(f"outcome must be one of {DRILL_OUTCOMES}")
+        provider_name = provider.strip().lower() if isinstance(provider, str) else ""
+        if not provider_name:
+            raise ValueError("drill provider name cannot be blank")
+        key_path = archive_key.strip() if isinstance(archive_key, str) else ""
+        if not key_path or "\\" in key_path:
+            raise ValueError("archive_key must be a non-blank path without backslashes")
+
+        def _digest_or_none(value: str | None, field: str) -> str | None:
+            if value is None:
+                return None
+            lowered = value.lower()
+            if len(lowered) != 64 or any(c not in _HEX for c in lowered):
+                raise ValueError(f"{field} must be a lowercase 64-hex SHA-256 digest")
+            return lowered
+
+        expected = _digest_or_none(expected_sha256, "expected_sha256")
+        observed = _digest_or_none(observed_sha256, "observed_sha256")
+        stamp = _iso(drilled_at) if drilled_at is not None else _now_iso()  # type: ignore[arg-type]
+        with self._connect() as conn:
+            cur = conn.execute(
+                """INSERT OR IGNORE INTO integrity_drill_events
+                   (drill_id,sha256,version,provider,archive_key,outcome,
+                    expected_sha256,observed_sha256,detail,drilled_at)
+                   VALUES (?,?,?,?,?,?,?,?,?,?)""",
+                (
+                    drill,
+                    digest,
+                    version.strip(),
+                    provider_name,
+                    key_path,
+                    outcome,
+                    expected,
+                    observed,
+                    detail or "",
+                    stamp,
+                ),
+            )
+            return cur.rowcount == 1
+
+    def list_integrity_drill_events(
+        self,
+        *,
+        drill_id: str | None = None,
+        sha256: str | None = None,
+        provider: str | None = None,
+        outcome: str | None = None,
+        limit: int | None = None,
+    ) -> list[dict[str, object]]:
+        """Drill-event rows in recorded order (oldest first)."""
+        clauses: list[str] = []
+        params: list[object] = []
+        if drill_id is not None:
+            clauses.append("drill_id=?")
+            params.append(drill_id.strip())
+        if sha256 is not None:
+            clauses.append("sha256=?")
+            params.append(sha256.lower())
+        if provider is not None:
+            clauses.append("provider=?")
+            params.append(provider.strip().lower())
+        if outcome is not None:
+            clauses.append("outcome=?")
+            params.append(outcome)
+        where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+        sql = (
+            "SELECT drill_id,sha256,version,provider,archive_key,outcome,"
+            f"expected_sha256,observed_sha256,detail,drilled_at "
+            f"FROM integrity_drill_events {where} ORDER BY event_id"
+        )
+        if limit is not None:
+            sql += " LIMIT ?"
+            params.append(limit)
+        with self._connect() as conn:
+            rows = conn.execute(sql, params).fetchall()
+        return [
+            {
+                "drill_id": r["drill_id"],
+                "sha256": r["sha256"],
+                "version": r["version"],
+                "provider": r["provider"],
+                "archive_key": r["archive_key"],
+                "outcome": r["outcome"],
+                "expected_sha256": r["expected_sha256"],
+                "observed_sha256": r["observed_sha256"],
+                "detail": r["detail"],
+                "drilled_at": r["drilled_at"],
+            }
+            for r in rows
+        ]
+
     # -- snapshot export/import -------------------------------------------
     def export_snapshot(self, destination: Path) -> dict[str, object]:
         """Write a canonical JSON snapshot + its SHA-256. Exclusive-create.
@@ -1366,6 +1517,7 @@ def default_catalogue_path(state_root: Path | None = None) -> Path:
 
 
 __all__ = [
+    "DRILL_OUTCOMES",
     "PLACEMENT_TIERS",
     "SCHEMA",
     "SNAPSHOT_SCHEMA",
