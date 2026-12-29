@@ -106,3 +106,16 @@ retrieval_cache:
   max_bytes: 10GiB
   qualified_providers: []
   allow_unqualified_override: false
+
+# Usage metrics, forecast, alerts (slice S12; loaded by
+# advisorai.resources.storage_usage.StorageAlertConfig.from_yaml, sibling
+# of the blocks above). Daily per-category events are appended to the
+# `storage` ledger namespace by scripts/storage_usage_metrics.py; the
+# forecast is a pure first-to-last linear rate over recorded history.
+# Alerts fire when the projected days-to-budget/reserve cross these
+# thresholds, at most once per dedup_window per (category, level);
+# escalation warning -> critical always fires immediately.
+usage_metrics:
+  warn_days: 30
+  critical_days: 7
+  dedup_window_days: 7

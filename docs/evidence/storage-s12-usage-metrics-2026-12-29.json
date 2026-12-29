@@ -1,0 +1,144 @@
+{
+  "branch": "omp/storage-s12-metrics",
+  "date": "2026-12-29",
+  "non_goals": [
+    "no deletions/evictions",
+    "no real notification provider (fake channel in tests; router transports are caller-supplied)",
+    "no backdated samples: forecast stays unknown until a second real daily recording"
+  ],
+  "scenario_not_forecast": {
+    "basis": "inventory section 2 planning rate for continuous durable collection (~18 GiB/day); S12 forecast above is unknown (one recorded day)",
+    "planning_rate_bytes_per_day": 19327352832,
+    "spool_days_to_cap_at_planning_rate": 0.86,
+    "total_days_to_budget_at_planning_rate": 4.73
+  },
+  "schema": "advisorai.storage-s12-usage-metrics.v1",
+  "source_run": {
+    "dry_run": false,
+    "events_appended_or_returned": 7,
+    "forecasts": {
+      "artifacts": {
+        "budget_bytes": 16106127360,
+        "category": "artifacts",
+        "current_bytes": 0,
+        "days_to_budget": null,
+        "days_to_reserve": null,
+        "disk_free_bytes": 32970633216,
+        "rate_bytes_per_day": null,
+        "reason": "insufficient_history:one_sample",
+        "reserve_bytes": 10737418240,
+        "samples_used": 1,
+        "status": "unknown"
+      },
+      "backups": {
+        "budget_bytes": 10737418240,
+        "category": "backups",
+        "current_bytes": 0,
+        "days_to_budget": null,
+        "days_to_reserve": null,
+        "disk_free_bytes": 32970633216,
+        "rate_bytes_per_day": null,
+        "reason": "insufficient_history:one_sample",
+        "reserve_bytes": 10737418240,
+        "samples_used": 1,
+        "status": "unknown"
+      },
+      "evidence": {
+        "budget_bytes": 19327352832,
+        "category": "evidence",
+        "current_bytes": 28278,
+        "days_to_budget": null,
+        "days_to_reserve": null,
+        "disk_free_bytes": 32970633216,
+        "rate_bytes_per_day": null,
+        "reason": "insufficient_history:one_sample",
+        "reserve_bytes": 10737418240,
+        "samples_used": 1,
+        "status": "unknown"
+      },
+      "lake": {
+        "budget_bytes": 26843545600,
+        "category": "lake",
+        "current_bytes": 14772,
+        "days_to_budget": null,
+        "days_to_reserve": null,
+        "disk_free_bytes": 32970633216,
+        "rate_bytes_per_day": null,
+        "reason": "insufficient_history:one_sample",
+        "reserve_bytes": 10737418240,
+        "samples_used": 1,
+        "status": "unknown"
+      },
+      "ledgers": {
+        "budget_bytes": 2147483648,
+        "category": "ledgers",
+        "current_bytes": 787205,
+        "days_to_budget": null,
+        "days_to_reserve": null,
+        "disk_free_bytes": 32970633216,
+        "rate_bytes_per_day": null,
+        "reason": "insufficient_history:one_sample",
+        "reserve_bytes": 10737418240,
+        "samples_used": 1,
+        "status": "unknown"
+      },
+      "other": {
+        "budget_bytes": 107374182400,
+        "category": "other",
+        "current_bytes": 307496237,
+        "days_to_budget": null,
+        "days_to_reserve": null,
+        "disk_free_bytes": 32970633216,
+        "rate_bytes_per_day": null,
+        "reason": "insufficient_history:one_sample",
+        "reserve_bytes": 10737418240,
+        "samples_used": 1,
+        "status": "unknown"
+      },
+      "spool": {
+        "budget_bytes": 32212254720,
+        "category": "spool",
+        "current_bytes": 15647348982,
+        "days_to_budget": null,
+        "days_to_reserve": null,
+        "disk_free_bytes": 32970633216,
+        "rate_bytes_per_day": null,
+        "reason": "insufficient_history:one_sample",
+        "reserve_bytes": 10737418240,
+        "samples_used": 1,
+        "status": "unknown"
+      },
+      "total": {
+        "budget_bytes": 107374182400,
+        "category": "total",
+        "current_bytes": 15955675474,
+        "days_to_budget": null,
+        "days_to_reserve": null,
+        "disk_free_bytes": 32970633216,
+        "rate_bytes_per_day": null,
+        "reason": "insufficient_history:one_sample",
+        "reserve_bytes": 10737418240,
+        "samples_used": 1,
+        "status": "unknown"
+      }
+    },
+    "history_days_by_category": {
+      "artifacts": 1,
+      "backups": 1,
+      "evidence": 1,
+      "lake": 1,
+      "ledgers": 1,
+      "other": 1,
+      "spool": 1
+    },
+    "is_checkout_default": false,
+    "ledger_db": "/tmp/s12-evidence/ledgers.sqlite3",
+    "schema": "advisorai.storage-usage-metrics.v1",
+    "state_root": "/mnt/c/projects/advisorai-v3/artifacts",
+    "state_root_source": "explicit:--state-root"
+  },
+  "tests": {
+    "file": "tests/resources/test_storage_usage.py",
+    "result": "80 passed incl. tests/resources/, tests/ledger/test_audit.py, tests/data/test_ledgers.py; ruff clean"
+  }
+}
