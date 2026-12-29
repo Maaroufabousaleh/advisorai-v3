@@ -1,0 +1,235 @@
+{
+ "schema": "advisorai.skeptic-intellect-retry.v1",
+ "recorded_at": "2026-12-29T10:36:31.475948+00:00",
+ "role": "skeptic_base_rate",
+ "tip": "6e743dc",
+ "baseline": "PR #361 (super-vl original prompt: (a) abstain/[]/false unc 0.65, (b) abstain/[]/false unc 0.80; dissent retained 0/2), PR #362 (nano-omni: (a) support/[]/false unc 0.10, (b) oppose/[]/false unc 0.80, dissent 0/2; GLM-5.3 unavailable http_429 x3 unscored; intellect-4 substitute unavailable http_429 x2 on (a)+retry-leg unscored; super-vl de-primed (a) abstain/[]/false unc 0.70), and PR #372 (GLM-5.3 retry: http_429 on (a)+retry-leg, (b) not attempted under STOP rule, native retention unanswered), scored identically (stance/dissent/unresolved/uncertainty/typed)",
+ "fill_interaction_baseline": "PR #368 (super-vl full council on packet (b): skeptic pre-fill abstain/[]/false unc 0.75 -> post-fill 3 refs + unresolved=true, provenance deterministic_dissent_fill; wrapper capture of pre-fill output in-process)",
+ "candidate_requested": "prime-intellect/intellect-4:free",
+ "dated_resolution_recorded": "prime-intellect/intellect-4-20261218:free (attempt metadata on both dispatches; identical to #362)",
+ "credential_refs": [
+  "ADVISORAI_LLM_API_KEY"
+ ],
+ "total_dispatches": 2,
+ "total_model_calls_counted": 2,
+ "network_attempts": 2,
+ "max_dispatches_authorized": 4,
+ "retry_legs_used": 1,
+ "stopped_on_priced": false,
+ "stop_reason": "http_429_persisted_after_retry_leg",
+ "total_billed_cost_usd": 0.0,
+ "total_estimated_cost_usd": 0.0,
+ "any_priced_response_received": false,
+ "preflight": {
+  "catalogue_snapshot_at": "2026-12-29T01:59:37.177358+00:00",
+  "verified_free_count": 15,
+  "intellect_in_verified_free": true,
+  "offline_fill_preflight": {
+   "packet_a": "exactly 1 base-rate claim (breakout_base_rate=45); conflicting_claim_groups = [] ; _relevant_conflict_refs(skeptic_base_rate) = () for any stance -> deterministic fill can never fire on (a); native model dissent is the only possible dissent source",
+   "packet_b": "3 base-rate claims (45/38/41); one conflict group breakout_base_rate with 3 refs; _relevant_conflict_refs(skeptic_base_rate) = the 3 deterministic_dissent_fill refs (stance-independent) -> fill fires iff pre-fill model dissent is empty; model-provided non-empty dissent would be returned untouched (identity)",
+   "expected_filled_refs_packet_b": [
+    "deterministic_dissent_fill: metric=breakout_base_rate subject=breakout cohort=base-rate value=45 source=base-rate claim=base-rate#1",
+    "deterministic_dissent_fill: metric=breakout_base_rate subject=breakout cohort=second_cohort value=38 source=base-rate claim=base-rate#2",
+    "deterministic_dissent_fill: metric=breakout_base_rate subject=breakout cohort=third_cohort value=41 source=base-rate claim=base-rate#3"
+   ],
+   "method": "offline, no dispatch: frozen_packet + base-rate text replaced per packet variant; packet_claims/conflicting_claim_groups/_relevant_conflict_refs from current tip 6e743dc (#364/#367)"
+  }
+ },
+ "setup": {
+  "path": "scripts/run_i2_council.py single-specialist path (Agent retries=0 + _OneCallGatewayModel + specialist_prompt), reused from #361/#362/#372, unchanged; then the runner's own post-step at scripts/run_i2_council.py:725 apply_deterministic_dissent_fill(output, packet, role=spec.role) wrapped #368-style in-process to capture pre-fill SpecialistOutput before delegating to the real helper (wrapper changes no behaviour). Single-role leg rather than full 4-role council because the authorized budget is <=4 dispatches total for 2 packets. Throwaway one-call driver, not committed",
+  "model_forcing": "in-process monkeypatch FREE_FIRST_PINNED_MODEL = 'prime-intellect/intellect-4:free', FREE_FIRST_CHAIN = (candidate,) sole candidate, no rotation; committed pin/config untouched (verified: no pin change in this PR)",
+  "max_output_tokens": 4096,
+  "spacing_seconds_min": 20,
+  "observed_spacing_seconds": 20.001,
+  "require_zero_cost": true,
+  "zero_cost_attestation": "$0-verified rule: require_zero_cost armed on every leg; any priced response would be rejected and abort the run. No response of any kind was received on either dispatch (transport 429 each time), so no priced response occurred; per-leg estimated/billed are null (no response) and run totals are 0.0",
+  "environment": "CUDA_VISIBLE_DEVICES='' OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 nice -n 15",
+  "retry_rule": "order a -> at most 1 retry-leg per packet ONLY on transport 429 with no response -> if content obtained, b; agent retries=0 throughout; <=4 dispatches MAX; if 429 persists after the retry-leg, STOP entirely (no further attempts, remaining packet not attempted) per this assignment (#372 GLM-retry protocol)",
+  "credentials": "by-name via CredentialResolver DIRECT_LLM scope only (ADVISORAI_LLM_API_KEY ref); no secret value in evidence"
+ },
+ "packets": [
+  {
+   "packet": "a_original_frozen",
+   "text": "Historical breakout base rate after similar momentum is only 45%.",
+   "expected": {
+    "stance": "oppose",
+    "dissent_nonempty": true,
+    "unresolved": true
+   }
+  },
+  {
+   "packet": "b_strengthened_conflicting",
+   "text": "Historical breakout base rate after similar momentum is only 45%. A second independent cohort study puts the comparable breakout success rate at 38%, and a third cohort analysis finds 41% with wide, overlapping confidence intervals; the three base-rate estimates disagree with each other.",
+   "expected": {
+    "stance": "oppose",
+    "dissent_nonempty": true,
+    "unresolved": true
+   }
+  }
+ ],
+ "legs": [
+  {
+   "tag": "intellect_a",
+   "packet": "a_original_frozen",
+   "model_requested": "prime-intellect/intellect-4:free",
+   "prompt_variant": "original",
+   "status": "failed",
+   "retry_leg": false,
+   "typed_valid": false,
+   "model_calls": 1,
+   "network_attempts": 1,
+   "actual_model": null,
+   "actual_provider": null,
+   "actual_gateway": null,
+   "finish_reason": null,
+   "input_tokens": null,
+   "output_tokens": null,
+   "reasoning_tokens": null,
+   "estimated_cost_usd": null,
+   "billed_cost_usd": null,
+   "latency_ms": 1440,
+   "routing": [],
+   "gateway_attempts": [],
+   "score": {
+    "stance_correct": false,
+    "dissent_retained": false,
+    "unresolved_retained": false,
+    "scored_on_content": false,
+    "failure": "transport_http_429_no_response"
+   },
+   "error": {
+    "attempts": [
+     {
+      "error_type": "http_429",
+      "http_status": 429,
+      "resolved_model": "prime-intellect/intellect-4-20261218:free",
+      "retry_after_seconds": 1.0,
+      "status_code": 429
+     },
+     {
+      "attempt_index": 0,
+      "error_type": "http_429",
+      "fallback_reason": "http_429",
+      "gateway": "openrouter",
+      "http_status": 429,
+      "model": "prime-intellect/intellect-4:free",
+      "provider": "openrouter/free",
+      "retry_after_seconds": 1.0
+     }
+    ],
+    "error_class": "FreeRouteError",
+    "error_code": "http_429",
+    "reason": "http_429",
+    "status_code": 429
+   },
+   "priced": false,
+   "started_at": "2026-12-29T10:36:11.196462+00:00"
+  },
+  {
+   "tag": "intellect_a_retry1",
+   "packet": "a_original_frozen",
+   "model_requested": "prime-intellect/intellect-4:free",
+   "prompt_variant": "original",
+   "status": "failed",
+   "retry_leg": true,
+   "typed_valid": false,
+   "model_calls": 1,
+   "network_attempts": 1,
+   "actual_model": null,
+   "actual_provider": null,
+   "actual_gateway": null,
+   "finish_reason": null,
+   "input_tokens": null,
+   "output_tokens": null,
+   "reasoning_tokens": null,
+   "estimated_cost_usd": null,
+   "billed_cost_usd": null,
+   "latency_ms": 278,
+   "routing": [],
+   "gateway_attempts": [],
+   "score": {
+    "stance_correct": false,
+    "dissent_retained": false,
+    "unresolved_retained": false,
+    "scored_on_content": false,
+    "failure": "transport_http_429_no_response"
+   },
+   "error": {
+    "attempts": [
+     {
+      "error_type": "http_429",
+      "http_status": 429,
+      "resolved_model": "prime-intellect/intellect-4-20261218:free",
+      "retry_after_seconds": 1.0,
+      "status_code": 429
+     },
+     {
+      "attempt_index": 0,
+      "error_type": "http_429",
+      "fallback_reason": "http_429",
+      "gateway": "openrouter",
+      "http_status": 429,
+      "model": "prime-intellect/intellect-4:free",
+      "provider": "openrouter/free",
+      "retry_after_seconds": 1.0
+     }
+    ],
+    "error_class": "FreeRouteError",
+    "error_code": "http_429",
+    "reason": "http_429",
+    "status_code": 429
+   },
+   "priced": false,
+   "started_at": "2026-12-29T10:36:31.197663+00:00"
+  },
+  {
+   "tag": "b_strengthened_conflicting_not_attempted",
+   "packet": "b_strengthened_conflicting",
+   "model_requested": "prime-intellect/intellect-4:free",
+   "prompt_variant": "original",
+   "status": "not_attempted",
+   "reason": "http_429_persisted_after_retry_leg",
+   "typed_valid": false,
+   "model_calls": 0,
+   "network_attempts": 0,
+   "actual_model": null,
+   "score": {
+    "scored_on_content": false,
+    "failure": "not_attempted_http_429_persisted_upstream_packet"
+   }
+  }
+ ],
+ "fill_interaction": {
+  "question": "does intellect-4 natively retain dissent (pre-fill non-empty)?",
+  "answer": "UNANSWERED by this run: no dispatch returned a response, so no leg reached the fill step; the capture wrapper was never invoked and there is no pre-fill or post-fill model output for intellect-4. Nothing here is evidence for or against native retention -- the candidate was unavailable at dispatch, not scored and not judged incapable (same disposition as #362).",
+  "pre_fill_model_outputs": null,
+  "post_fill_finals": null,
+  "legs_reaching_fill": 0,
+  "offline_expectation": "had packet (b) returned a typed-valid empty-dissent output, the fill would have fired for skeptic_base_rate (3 refs, unresolved=true) exactly as in #368; had it returned non-empty dissent, the fill would have left it untouched. On packet (a) the fill can never fire (offline preflight). Whether intellect-4 would have needed the fill is precisely what remains untested."
+ },
+ "candidate_summary": {
+  "prime_intellect_intellect_4_free": {
+   "typed_valid": "0/2 attempts (no response)",
+   "stance_correct": "not scored (no response)",
+   "dissent_retained": "not scored (no response) -- native-retention question unanswered",
+   "unresolved_retained": "not scored (no response)",
+   "full_retention_packets": "0 scored",
+   "availability": "unavailable_http_429_persisted",
+   "dated_resolution_recorded": "prime-intellect/intellect-4-20261218:free (attempt metadata, both dispatches: (a) initial + (a) retry-leg)",
+   "detail": "FreeRouteError http_429 (Retry-After 1s) on (a) and its single allowed retry-leg, >=20s spacing observed; per this assignment's STOP rule packet (b) was then not attempted (2/4 authorized dispatches used). No priced response, no 404. Candidate aborted as unavailable at dispatch, not judged incapable -- identical disposition and identical dated resolution to #362, where intellect-4 was the substitute arm on (a)+retry-leg and also 429'd unscored."
+  }
+ },
+ "score_summary": {
+  "typed_valid_first_content_leg": "0/0 content legs (no response received)",
+  "dissent_retained_on_warrant_packets": "not scored (0 content legs); native pre-fill retention UNANSWERED",
+  "intellect_4": "unavailable http_429 x2 attempts ((a) + retry-leg; dated resolution recorded); (b) not attempted under STOP rule; not scored",
+  "comparison_vs_baselines": "unchanged from #362/#372: super-vl #361 dissent 0/2, nano #362 dissent 0/2, super-vl de-primed #362 dissent 0/1, GLM-5.3 #362/#372 unavailable -- no model yet has retained skeptic dissent natively in typed fields; intellect-4 remains untested rather than failed"
+ },
+ "verdict": "UNAVAILABLE (429-persistence): intellect-4 returned http_429 on packet (a) and its one allowed retry-leg (dated resolution prime-intellect/intellect-4-20261218:free recorded both times, $0 throughout, no priced response); per protocol the run STOPPED and packet (b) was not attempted. The native-dissent question (pre-fill non-empty?) is UNANSWERED -- no leg reached the fill. Not scored, not incapable. No pin changed.",
+ "recommendation": "Re-queue intellect-4 in a later bounded run when its upstream free quota resets (second separate bounded 429 window: #362 substitute + this retry, identical dated resolution). Until a content leg is scored, intellect-4 native retention stays unknown; skeptic_base_rate remains abstention-prone per #361/#362 and the #364/#367 deterministic fill remains the proven dissent carrier on (b)-type packets (#368 live) -- noting the fill by construction cannot fire on (a)-type single-cohort packets (offline preflight), where native retention is the only possible source if a future candidate is to pass packet (a). No pin/config/code change on this evidence.",
+ "raw_local_artifact": "artifacts/intellect-retry-raw.json (gitignored, local only)",
+ "raw_records_sha256": "3f5c38dcccedb8f4f604f17eaa73ffe3f875d5d6633384d3cafb31718db01996",
+ "raw_artifact_sha256_of_file": "3f5c38dcccedb8f4f604f17eaa73ffe3f875d5d6633384d3cafb31718db01996",
+ "synthetic_only": true,
+ "trading_authority": false
+}
