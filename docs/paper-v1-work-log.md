@@ -1341,3 +1341,14 @@ exact-second PIT (original until amendment acceptance 2012-01-27
 
 Next ranked CPU item: I1 ETHUSDT slice. Still blocked: Kronos GPU
 bench (hold file). Owner-only: P06, IBKR, BEA, cooling.
+
+## ATT42 continuation (#418-#419) — 2026-12-29, safety protocol holds
+
+#418 `5a44a9f` ATT41 log. #419 `23d7d54` I1 ETHUSDT slice: qualified
+snapshot (3332 gapless bars, hash-pinned, BTC-default qualifier
+rejects ETH fail-closed) + double-run BacktestEngine reconciliation
+at exact economic identity; I1.1 ETH leg only, I1.5/I8-CRYPTO remain
+credential-gated. Ranked CPU queue now at #5 (I5-EDGARTOOLS).
+
+Still blocked: Kronos GPU bench (hold file, todo open). Owner-only:
+P06 arming, IBKR, BEA rotation, cooling/power check.
