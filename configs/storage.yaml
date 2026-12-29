@@ -88,3 +88,21 @@ transfer_queue:
   max_delay_seconds: 60.0
   qualified_providers: []
   allow_unqualified_override: false
+
+# Bounded retrieval cache (slice S10; loaded by
+# advisorai.lake.retrieval_cache.RetrievalCacheConfig.from_yaml, sibling of
+# the blocks above). On-demand cold -> warm retrieval: fetched payloads are
+# SHA-256-verified against the catalogue before caching/serving, admitted
+# into this byte-capped local cache with LRU eviction that never removes a
+# pinned (in-use) entry; if everything remaining is pinned (or one entry
+# exceeds the cap) the verified payload is served anyway and the overage
+# is reported, never evicted under a reader. The 10GiB cap is a subset of
+# the 40GiB warm tier budget above (lake+artifacts share warm with the
+# cache), not an addition to it. Qualification mirrors S9: COLD stays NOT
+# QUALIFIED (S13 open), so no provider is qualified by default here and
+# retrieval refuses unqualified providers unless an explicit operator
+# override is passed per call.
+retrieval_cache:
+  max_bytes: 10GiB
+  qualified_providers: []
+  allow_unqualified_override: false
