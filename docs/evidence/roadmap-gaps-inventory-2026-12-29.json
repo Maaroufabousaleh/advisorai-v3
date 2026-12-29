@@ -1,0 +1,409 @@
+{
+ "base": "origin/main@1515e10",
+ "board": {
+  "I1": "IN PROGRESS",
+  "I2": "PASS (INTEGRATION)",
+  "I3": "PASS (INTEGRATION)",
+  "I4": "IN PROGRESS",
+  "I5": "OPEN",
+  "I6": "OPEN",
+  "I7": "OPEN",
+  "I8": "OPEN",
+  "I9": "IN PROGRESS",
+  "PAPER-V1": "6/10 DONE (P01-P05,P07), NOT READY"
+ },
+ "counts": {
+  "CPU-actionable-now": 18,
+  "credential-key": 18,
+  "GPU-hold": 2,
+  "upstream-quota": 3,
+  "owner-only": 7
+ },
+ "total": 48,
+ "items": [
+  {
+   "id": "I1-ETH",
+   "phase": "I1",
+   "item": "ETHUSDT leg of I1.1: qualified ETHUSDT snapshot slice through `BacktestEngine` (BTC done; harness has `symbol=\"ETHUSDT\"` branch)",
+   "blocker_class": "CPU-actionable-now",
+   "evidence": "roadmap L119, L137\u2013138",
+   "next_step": "Inventory the PIT lake/catalog for a qualified ETHUSDT slice (hash/counts manifest); if absent, build it with the same public-source path as the qualified BTCUSDT snapshot (`bars_sha256=1ee07b5b\u2026`, 3332 bars, L136) and run `scripts/run_i1_nautilus_backtest.py` twice on it. One slice = manifest + double-run reconciliation excerpt."
+  },
+  {
+   "id": "I1-VENUE",
+   "phase": "I1",
+   "item": "I1.5 authorized fake-funds paper-venue lifecycle through the native route: \u22651 venue fill, cash/position/fee reconciliation, cancel/reject handling (simulated-exchange slice only, L137)",
+   "blocker_class": "credential-key",
+   "evidence": "roadmap L125\u2013129, L138\u2013139; credential packet P3 (`docs/operations/credential-gaps-2026-12-10.md` P3)",
+   "next_step": "Owner confirms SET `PAPER_VENUE` values are Binance Spot Testnet (packet P3 verification, read-only smoke first), then one bounded lifecycle run. No credentials \u2192 no venue claim."
+  },
+  {
+   "id": "I1-VRESTART",
+   "phase": "I1",
+   "item": "Venue-side restart/resubmission proof for I1.5 (restart persistence today is AdvisorAI-ledger-only; `BacktestEngine` ephemeral)",
+   "blocker_class": "credential-key",
+   "evidence": "roadmap L138",
+   "next_step": "Same authorized run as I1-VENUE: restart mid-lifecycle, assert zero resubmissions + zero unresolved discrepancies in the manifest."
+  },
+  {
+   "id": "I4-GATEWAY",
+   "phase": "I4",
+   "item": "I4 test 4: real identified provider/OpenAI route through ModelGateway with restricted tools, token/cost budget, recorded fallback (I2's free-first gateway run does not close the OpenAI route)",
+   "blocker_class": "credential-key",
+   "evidence": "roadmap L57, L228\u2013229, L242\u2013243; packets P1/P2",
+   "next_step": "Owner authorizes one scoped provider key/route (packet P1 DIRECT_LLM or P2 LiteLLM), then one capped identified call with typed validation + fallback recorded. Never faked."
+  },
+  {
+   "id": "I4-GPULEASE",
+   "phase": "I4",
+   "item": "I4 test 3: one-model-family GPU lease, lazy load/inference/unload, bounded residual memory across 3 cycles, deterministic fallback/ABSTAIN",
+   "blocker_class": "GPU-hold",
+   "evidence": "roadmap L227, L242, L257 (\"GPU lease/lazy cycle still missing\"); work-log ATT36: hold file `~/.config/advisorai/gpu-bench.disabled`",
+   "next_step": "Owner clears the cooling/power check and removes the hold file; then run the 3-cycle lease proof. CPU Kronos extension was projected ~13.7h and discarded unscored (#403) \u2014 not a substitute."
+  },
+  {
+   "id": "I4-MFB-PROV",
+   "phase": "I4",
+   "item": "ModernFinBERT qualification prerequisites: training-data provenance/license audit (explicitly outstanding) and re-evaluation on real labeled headlines (only synthetic tie measured)",
+   "blocker_class": "CPU-actionable-now",
+   "evidence": "roadmap L245\u2013254 (disposition table)",
+   "next_step": "One memo slice: provenance/license audit of `tabularisai/ModernFinBERT@6c6de833\u2026` from upstream repo/model-card facts only, with a keep/drop recommendation. No download, no promotion claim."
+  },
+  {
+   "id": "I5-LINEAGE",
+   "phase": "I5",
+   "item": "BTC/ETH source lineage demo (exact-source provenance end-to-end for crypto)",
+   "blocker_class": "CPU-actionable-now",
+   "evidence": "roadmap L58, L265, L214",
+   "next_step": "One manifest slice: join existing lake/catalog hashes for BTCUSDT (+ETHUSDT from I1-ETH) into a lineage manifest (publisher, endpoint, entitlement, timestamps, raw hash) using existing catalog code."
+  },
+  {
+   "id": "I5-BARS",
+   "phase": "I5",
+   "item": "Qualified dated AAPL/SPY/TLT bars as known at a historical cutoff (SEC facts \u2260 bars; SPY/TLT private snapshot exists, AAPL bars leg not pinned in the demo)",
+   "blocker_class": "CPU-actionable-now",
+   "evidence": "roadmap L265; tracker P05 (calendar/corporate-action checks)",
+   "next_step": "One slice: assemble a hash-pinned bars manifest (counts, hash, `available_at` semantics) from existing qualified/private snapshots + an explicit gaps list; aggregates only leave the machine."
+  },
+  {
+   "id": "I5-AMEND",
+   "phase": "I5",
+   "item": "One SEC 10-K/10-Q amendment chain read as-of cutoff (submissions chains delivered; no amendment chain yet)",
+   "blocker_class": "CPU-actionable-now",
+   "evidence": "roadmap L265, L291; tracker-audit scope",
+   "next_step": "One slice: fetch one bounded amendment chain (e.g. a `10-K/A`/`10-Q/A` accession + its original) via the existing public collectors/scripts (`scripts/fetch_sec_edgar_pit_snapshot.py` pattern, declared User-Agent, no key), hash-pin manifest, assert no backdating."
+  },
+  {
+   "id": "I5-SPLITFIX",
+   "phase": "I5",
+   "item": "Split/dividend/inactive-symbol fixture (I5 demo leg)",
+   "blocker_class": "CPU-actionable-now",
+   "evidence": "roadmap L265",
+   "next_step": "One offline test-fixture slice: synthetic split+dividend+renamed/inactive symbols through the existing PIT loaders, fail-closed on look-ahead. No market data needed."
+  },
+  {
+   "id": "I5-SRCFAULT",
+   "phase": "I5",
+   "item": "I5 fault exercises at demo level: source loss, gap detection, duplicate/revised-bar handling, bounded rate-limit fallback",
+   "blocker_class": "CPU-actionable-now",
+   "evidence": "roadmap L267",
+   "next_step": "One slice: fault-injection test over an existing pinned snapshot loader (drop/dup/revise/gap bars), assert fail-closed/quarantine, no silent fill-in."
+  },
+  {
+   "id": "I5-EDGARTOOLS",
+   "phase": "I5",
+   "item": "EdgarTools parser comparison (Tool choices leg; direct SEC path is authoritative, comparison outstanding)",
+   "blocker_class": "CPU-actionable-now",
+   "evidence": "roadmap L291\u2013292, L573",
+   "next_step": "One isolated-venv slice: parse the already-pinned AAPL snapshot with EdgarTools, diff fields/cutoffs vs `docs/evidence/i5-sec-edgar-aapl-manifest.json`, record verdict memo. No keys."
+  },
+  {
+   "id": "I5-MACRO-FRED",
+   "phase": "I5",
+   "item": "Vintage-aware macro observation via FRED/ALFRED (incl. OpenBB FRED route, hard-blocked without key)",
+   "blocker_class": "credential-key",
+   "evidence": "roadmap L58, L289, L292; packet P11; work-log ATT24/32/36 \"FRED/ALFRED key-blocked\"",
+   "next_step": "Owner written authorization + reviewed one-name scope for `FRED_API_KEY`/`ALFRED_API_KEY` (packet P11), then one vintage snapshot with revision-cutoff test."
+  },
+  {
+   "id": "I5-MACRO-BEA",
+   "phase": "I5",
+   "item": "BEA macro leg: key rotation required (previously exposed key compromised, must never be reused)",
+   "blocker_class": "credential-key",
+   "evidence": "packet P10; work-log L664/L759",
+   "next_step": "Owner issues a *new* BEA key into `BEA_PUBLIC_DATA` only and deletes the old value; only then a bounded BEA snapshot slice."
+  },
+  {
+   "id": "I5-SECONDARY",
+   "phase": "I5",
+   "item": "Secondary-feed comparison + Alpaca historical SIP qualification (entitled legs of Tool choices)",
+   "blocker_class": "credential-key",
+   "evidence": "roadmap L291\u2013292",
+   "next_step": "Owner supplies entitled secondary/SIP access (packet P5 if Alpaca path chosen); then identical-field/cutoff comparison vs direct source."
+  },
+  {
+   "id": "I5-OPENBB",
+   "phase": "I5",
+   "item": "OpenBB V5 read-only integration for \u22651 approved endpoint (probe done: SEC/ECB keyless work, FRED hard-block, Cboe 403; use-case deferred)",
+   "blocker_class": "credential-key",
+   "evidence": "roadmap L289\u2013299; `docs/evidence/openbb-probe-2026-12-11.json`, `openbb-reevaluation-2026-12-11.md`",
+   "next_step": "Reopen only per memo triggers: one approved endpoint with entitlement (FRED key per I5-MACRO-FRED or entitled options per I5-OPTCHAIN), exercised through OpenBB vs direct on identical fields."
+  },
+  {
+   "id": "I5-OPTCHAIN",
+   "phase": "I5",
+   "item": "Entitled options-chain/quote history for options replay, with coverage/missing-data recording (Cboe 403 in probe on both paths)",
+   "blocker_class": "credential-key",
+   "evidence": "roadmap L293\u2013299; L289",
+   "next_step": "Owner-provided entitled options data route; then coverage manifest (underlying/expiry/strike/right/multiplier/quotes/timestamps) + replay slice per I8-OPTIONS."
+  },
+  {
+   "id": "I5-INTAKE",
+   "phase": "I5",
+   "item": "Research intake readable from each of equity/options/crypto searches incl. paywalled/unavailable example + as-of revision test; full-text rights where display is unlicensed = link/summary only",
+   "blocker_class": "credential-key",
+   "evidence": "roadmap L301\u2013311",
+   "next_step": "Publisher/entitlement access for one paywalled example (owner-supplied); the as-of revision leg can ride I5-AMEND. No unreviewed provider rights."
+  },
+  {
+   "id": "I5-OPVIEW",
+   "phase": "I5",
+   "item": "One real issuer/filings/news feed qualified through to the operator view (publication/availability times, permitted fields, source link, dedup, correction history)",
+   "blocker_class": "CPU-actionable-now",
+   "evidence": "roadmap L307\u2013311",
+   "next_step": "One slice: push an existing pinned SEC snapshot (e.g. AAPL) through the operator-view path and record the field/dedup/correction evidence. Display-rights-limited fields stay link-only."
+  },
+  {
+   "id": "I6-HERMESCAND",
+   "phase": "I6",
+   "item": "I6 PASS core: upstream-Hermes-emitted candidate scored on a qualified snapshot, with accepted+rejected pair retrievable after restart (demonstrator outcome was REJECTED-only; bounded cycles used synthetic fixtures)",
+   "blocker_class": "CPU-actionable-now",
+   "evidence": "roadmap L317\u2013337; `scripts/run_paper_code_demonstrator.py`",
+   "next_step": "One bounded slice: rerun the demonstrator pattern on a qualified panel (reuse I1-ETH/I5-BARS outputs) with a preregistered gate; persist whichever outcome obtains (accept *or* reject is evidence; PASS needs the pair across runs). $0/free route only; stop on quota."
+  },
+  {
+   "id": "I6-QUALREPLAY",
+   "phase": "I6",
+   "item": "Qualified-snapshot replay in the bounded I6 cycle (`research.replay` momentum exposures for market snapshots)",
+   "blocker_class": "CPU-actionable-now",
+   "evidence": "roadmap L327",
+   "next_step": "One slice: score the existing bounded-cycle candidates on a qualified snapshot panel instead of the labeled synthetic fixture; registry assert both outcomes."
+  },
+  {
+   "id": "I6-NETDENY",
+   "phase": "I6",
+   "item": "Network-egress denial attestation for the real-model upstream Hermes run (smoke ran `--share-net` via loopback proxy; egress denial explicitly NOT attested)",
+   "blocker_class": "upstream-quota",
+   "evidence": "roadmap L335",
+   "next_step": "One quota-bounded run: bwrap backend with only the loopback-proxy exception, arbitrary-egress probes denied, parent-side ground truth. Requires live-model calls \u2014 stop on 429, record honestly."
+  },
+  {
+   "id": "I6-VMADMIN",
+   "phase": "I6",
+   "item": "Host-qualified VM/OS sandbox backend admission (bwrap host evidence exists; VM backend admission outstanding)",
+   "blocker_class": "owner-only",
+   "evidence": "roadmap L329\u2013333",
+   "next_step": "Owner admission decision on the backend profile (exact host boundary + rollback), recorded in the runbook; no silent downgrade."
+  },
+  {
+   "id": "I6-FULLTEXT",
+   "phase": "I6",
+   "item": "Full-text paper intake (demonstrator: abstract-only fallback, ScienceDirect PDF 403)",
+   "blocker_class": "credential-key",
+   "evidence": "roadmap L337",
+   "next_step": "Owner/publisher access path for full text of one permitted paper; until then abstract+link-with-gap labeling stands."
+  },
+  {
+   "id": "I6-PITUNIV",
+   "phase": "I6",
+   "item": "PIT universe + untouched forward holdout for Hermes/demonstrator candidates (Yahoo universe carries HIGH survivorship bias, 0 delisted)",
+   "blocker_class": "credential-key",
+   "evidence": "roadmap L337; I7 universe evidence L424\u2013437 (`qlib-universe-source-evaluation-2026-12-10.md`)",
+   "next_step": "Licensed PIT/delisted universe (same unblock as I7-QLIBUNIV). Forward holdout additionally requires preregistration before any tuning reads \u2014 time, not backfill."
+  },
+  {
+   "id": "I7-QLIBUNIV",
+   "phase": "I7",
+   "item": "Qlib strategy evidence beyond the 2-asset spike: wide universe, compounded next-open accounting, walk-forward purging, fresh forward holdout (framework PASS \u2260 strategy; tested strategy REJECTED)",
+   "blocker_class": "credential-key",
+   "evidence": "roadmap L346, L498; `qlib-corrected-experiment-results-2026-12-10.md`",
+   "next_step": "Licensed PIT/delisted universe (owner procurement); prior corrected-accounting runs stay the preconditions, 2023\u20132025 remains VIEWED."
+  },
+  {
+   "id": "I7-NAUTREPLAY",
+   "phase": "I7",
+   "item": "NautilusTrader independent replay of a Qlib finalist (+ fast-screening Polars/VectorBT finalists through the same replay) \u2014 no finalist promoted yet",
+   "blocker_class": "CPU-actionable-now",
+   "evidence": "roadmap L346\u2013350, L410",
+   "next_step": "One plumbing slice: replay existing Top20-LGBM signals (`qlib-cvxpy-experiment-results-2026-12-11.md` inputs) through `BacktestEngine` with the I1 reconciliation asserts. Evidence only \u2014 no promotion implied."
+  },
+  {
+   "id": "I7-OPTUNA",
+   "phase": "I7",
+   "item": "Bounded real Optuna study on preregistered train/validation only, all trials/seeds/budget retained, holdout untouched",
+   "blocker_class": "CPU-actionable-now",
+   "evidence": "roadmap L348, L483",
+   "next_step": "One slice: preregistration memo (search space, budget, seeds, untouched-holdout statement) \u2014 no runs in this slice. Execution is a second slice gated on beating recorded baselines."
+  },
+  {
+   "id": "I7-RDAGENT",
+   "phase": "I7",
+   "item": "RD-Agent discovery-quality bounded search with withheld final window + finalist replay (plumbing $0 trial done; discovery did not beat manual; DEFER stands)",
+   "blocker_class": "credential-key",
+   "evidence": "roadmap L88, L445\u2013472; `rdagent-trial-verdict-2026-12-11.md`",
+   "next_step": "Owner-capped spend authorization for credentialed LiteLLM chat+embedding (\u2264 memo bounds: \u226420 proposals tightened, withheld window, Nautilus replay). $0 free-route rerun only if owner re-authorizes."
+  },
+  {
+   "id": "I7-TRADINGAGENTS",
+   "phase": "I7",
+   "item": "TradingAgents on the identical dated Equity-Council packet with corrections counted (synthetic slot-mapped trial done; egress denial not attested, `asset_type`/slots disclosed)",
+   "blocker_class": "upstream-quota",
+   "evidence": "roadmap L347, L474\u2013477; `docs/evidence/tradingagents-trial-2026-12-11.json`",
+   "next_step": "One quota-bounded rerun on the real council packet via loopback proxy; stop on 429 (GLM/intellect/super-vl skeptic retries persisted 429 per work-log ATT25/ATT31). No order authority."
+  },
+  {
+   "id": "I7-VENPIN",
+   "phase": "I7",
+   "item": "Shared-venv Qlib pin (clean-venv proof exists; shared venv deliberately not mutated)",
+   "blocker_class": "CPU-actionable-now",
+   "evidence": "roadmap L397\u2013410",
+   "next_step": "One slice: when the shared venv is quiescent, install the recorded pinned set and rerun `scripts/run_i7_qlib_benchmark.py`; record hashes. Verify current venv state first \u2014 may already be satisfied."
+  },
+  {
+   "id": "I8-CRYPTO",
+   "phase": "I8",
+   "item": "Crypto spot profile PASS: BTC+ETH testnet acknowledgement+fill, fees/precision, partial-fill/outage/restart reconciliation",
+   "blocker_class": "credential-key",
+   "evidence": "roadmap L506, L514; packet P3",
+   "next_step": "Same owner-confirmed Binance testnet credentials as I1-VENUE, then bounded BTC/ETH lifecycle."
+  },
+  {
+   "id": "I8-IBKR-ACCT",
+   "phase": "I8",
+   "item": "IBKR Paper account + Gateway/TWS setup (code-side profile exists; no account, no network call)",
+   "blocker_class": "owner-only",
+   "evidence": "roadmap L89, L520; packet P4; `src/advisorai/execution/ibkr_paper.py`",
+   "next_step": "Owner creates the paper login + Gateway session (never in `secrets.env`); agents only ever resolve the four non-secret `IBKR_PAPER` names."
+  },
+  {
+   "id": "I8-IBADAPTER",
+   "phase": "I8",
+   "item": "Pinned NautilusTrader IB adapter qualification (offline contract double exists, transport fails closed by design)",
+   "blocker_class": "CPU-actionable-now",
+   "evidence": "roadmap L89, L510\u2013520",
+   "next_step": "One offline slice: qualify the pinned adapter surface against `OfflineIbkrPaperContractDouble` semantics (profile validation, identity mapping, fail-closed edges) with no network. Live qualification waits on I8-IBKR-ACCT."
+  },
+  {
+   "id": "I8-EQUITY",
+   "phase": "I8",
+   "item": "U.S. stock/ETF profile PASS: AAPL/SPY/TLT routing, fill, fees, reconciliation, corporate-action + calendar handling",
+   "blocker_class": "credential-key",
+   "evidence": "roadmap L510\u2013514",
+   "next_step": "After I8-IBKR-ACCT + I8-IBADAPTER: one bounded paper lifecycle per symbol class with corporate-action accounting."
+  },
+  {
+   "id": "I8-OPTIONS",
+   "phase": "I8",
+   "item": "Listed equity/ETF options profile PASS: single-leg long defined-risk contract, chain/quote entitlement, expiry/strike/multiplier/tick math, close-or-manage path demonstrated",
+   "blocker_class": "credential-key",
+   "evidence": "roadmap L512\u2013514; I5-OPTCHAIN",
+   "next_step": "After IBKR paper + entitled chain data (I5-OPTCHAIN): qualify one contract end-to-end incl. expiration/exercise/assignment replay records."
+  },
+  {
+   "id": "I8-KRAKEN",
+   "phase": "I8",
+   "item": "Kraken rehearsal/qualification path (alternate crypto route; derivatives demo \u2260 spot fake-funds proof)",
+   "blocker_class": "credential-key",
+   "evidence": "roadmap L506",
+   "next_step": "Owner verifies a supported Kraken spot fake-funds endpoint + account exist; local CLI simulated fills stay rehearsal-only."
+  },
+  {
+   "id": "I9-OSKILL",
+   "phase": "I9",
+   "item": "I9 test 3 remainder: OS-level kill/restart (worker death, unclean shutdown), venue outage, ambiguous ACK, duplicate venue fill, stale-source injection (only in-process interrupt + T+3h data fault proven)",
+   "blocker_class": "CPU-actionable-now",
+   "evidence": "roadmap L550\u2013551, L556\u2013557",
+   "next_step": "One slice: subprocess `kill -9` leg over the stage-5 virtual session harness (`tests/native_delivery/test_i9_stage5_virtual_session.py`), assert resume-from-checkpoint, zero duplicate submissions/fills."
+  },
+  {
+   "id": "I9-REALDATA",
+   "phase": "I9",
+   "item": "Accepted candidate on real data: Hermes-builder-emitted (not hand-built synthetic fixture), scored on a qualified market panel, driven gate\u2192Nautilus",
+   "blocker_class": "CPU-actionable-now",
+   "evidence": "roadmap L550\u2013551",
+   "next_step": "One slice joining I6-HERMESCAND output into `scripts/run_i9_e2e.py`'s accepted path on the qualified panel; persisted accept *or* reject both count as this slice's evidence."
+  },
+  {
+   "id": "I9-LIVELLM",
+   "phase": "I9",
+   "item": "Live-LLM council leg inside I9 (harness still FunctionModel; non-SEC packet sources still the I2 frozen packet)",
+   "blocker_class": "upstream-quota",
+   "evidence": "roadmap L550",
+   "next_step": "One quota-bounded run wiring the existing live council path into the I9 script; stop on 429, keep FunctionModel legs labeled. Deterministic dissent fill (#364/#367) already covers surfacing."
+  },
+  {
+   "id": "I9-DASHSEQ",
+   "phase": "I9",
+   "item": "I9 test 7: dashboard acceptance sequence with real source/paper artifacts (portfolio/P&L, execution, risk, news, research drill-down, Markets & OpenBB)",
+   "blocker_class": "CPU-actionable-now",
+   "evidence": "roadmap L534, L550",
+   "next_step": "One slice: run the dashboard acceptance checklist against existing I9 smoke artifacts (SEC PIT + fills); record per-screen PASS/FAIL with artifact links. Real venue profiles remain I8's."
+  },
+  {
+   "id": "I9-SESSION",
+   "phase": "I9",
+   "item": "I9 test 1: pinned release/config, real-duration 5\u20138h owner-started session, source-to-outcome trace, clean stop",
+   "blocker_class": "owner-only",
+   "evidence": "roadmap L529, L556",
+   "next_step": "Owner starts the pinned session when an admitted strategy/profile exists (needs I9-REALDATA/P06). Virtual-clock rehearsal does not substitute."
+  },
+  {
+   "id": "I9-GPUCLEAN",
+   "phase": "I9",
+   "item": "I9 test 4: model/GPU cleanup across repeated sessions, no leaked locks/leases/credentials",
+   "blocker_class": "GPU-hold",
+   "evidence": "roadmap L532; I4-GPULEASE",
+   "next_step": "After I4-GPULEASE unblocked: repeated-session cleanup proof inside I9-SESSION."
+  },
+  {
+   "id": "I9-AGENTDENY",
+   "phase": "I9",
+   "item": "I9 test 8 profile legs: same workflow for admitted crypto + equity/ETF + options profiles; agent direct-submit/scope-expansion/risk-change requests denied with no venue call",
+   "blocker_class": "credential-key",
+   "evidence": "roadmap L535",
+   "next_step": "Denial legs are CPU-testable once profiles exist; profile legs wait on I8-CRYPTO/EQUITY/OPTIONS credentials+accounts."
+  },
+  {
+   "id": "P06",
+   "phase": "I9",
+   "item": "Validate+approve one venue-compatible strategy: preregistered, beats baselines after costs, forward shadow on \u22652026-12-04 observations (181 decisions; earliest verdict 2027-06-05), owner records limited paper approval",
+   "blocker_class": "owner-only",
+   "evidence": "tracker P06 row; roadmap L543\u2013545; `docs/plans/p06-owner-arming-packet.md`; work-log ATT31 (#397 rehearsal fixture only)",
+   "next_step": "Owner arming decision per packet (set `SHADOW_LIVE_ARMED`, backfill rules as audited). No backdating, no tuning on the forward window, no self-approval. Nothing armed today."
+  },
+  {
+   "id": "P08",
+   "phase": "I9",
+   "item": "One pinned commit/config: P06-approved strategy through data\u2192decision/abstain\u2192RiskKernel\u2192OMS\u2192sandbox\u2192reconciliation\u2192outcome memory, operator-visible",
+   "blocker_class": "owner-only",
+   "evidence": "tracker P08 row; work-log P08 prep (row OPEN)",
+   "next_step": "Runs only on the P06-approved strategy; prep/gapmap evidence does not close it. Next executable step is P06 arming (above)."
+  },
+  {
+   "id": "P09",
+   "phase": "I9",
+   "item": "Integrated-release fault proof: stale/missing data, venue/network interruption, ambiguous state, mismatch, restart, emergency stop, rehearsed rollback \u2014 from the integrated release, not unit tests alone",
+   "blocker_class": "owner-only",
+   "evidence": "tracker P09 row",
+   "next_step": "P08-gated. Offline fault legs (I9-OSKILL) are preparation; P09 PASS needs the integrated non-fixture run."
+  },
+  {
+   "id": "P10",
+   "phase": "I9",
+   "item": "Qualification campaign + owner sign-off (20\u201330 sessions / 100\u2013150h are planning targets, not automatic pass)",
+   "blocker_class": "owner-only",
+   "evidence": "tracker P10 row; roadmap L533",
+   "next_step": "P08+P09-gated. Owner/reviewer sign-off on recorded campaign evidence."
+  }
+ ]
+}
