@@ -1,0 +1,49 @@
+{
+  "schema": "advisorai.storage-s3-catalogue-evidence.v1",
+  "date": "2026-12-29",
+  "base_commit": "74cf818c002db2b7dc5c77e22a8a5c75f9b5fcfd",
+  "branch": "omp/storage-s3-catalogue",
+  "module": "src/advisorai/lake/catalogue.py",
+  "cli": "scripts/storage_catalogue.py",
+  "database_location_evidence_run": "/tmp/omp-storage-s3-evidence/catalogue.sqlite3",
+  "database_location_default": "$ADVISORAI_STATE_DIR/catalogue.sqlite3 else <repo>/var/advisorai/catalogue.sqlite3",
+  "scans_read_only": [
+    {
+      "root": "/mnt/c/projects/advisorai-v3/var",
+      "registered": 5,
+      "already_present": 2,
+      "manifest_entries": 0,
+      "file_entries": 7
+    },
+    {
+      "root": "/mnt/c/projects/advisorai-v3/artifacts/phase0",
+      "registered": 446,
+      "already_present": 39,
+      "manifest_entries": 4,
+      "file_entries": 481
+    },
+    {
+      "root": "/mnt/c/projects/advisorai-v3/docs/evidence",
+      "registered": 18,
+      "already_present": 0,
+      "manifest_entries": 0,
+      "file_entries": 18
+    }
+  ],
+  "catalogue_total_rows": 469,
+  "distinct_bronze_manifest_rows": 1,
+  "bronze_manifest_sha256": "6caed2f6e8e03fa3f8717307a7a4069283e88676f812387a7308201316d91560",
+  "snapshot": {
+    "path_evidence_run": "/tmp/omp-storage-s3-evidence/snapshot.json",
+    "count": 469,
+    "snapshot_sha256": "a547b47d7357cc13e73a061584a021dc4e4064d4cfffab778ae7ea6c08301304",
+    "file_sha256": "60ceed6dc13cdd1485c0ca648dae1fc90960caf3a11b13c8d038371646fd6659",
+    "import_into_fresh_db": {"created": 469, "existing": 0, "total": 469}
+  },
+  "tests": {
+    "file": "tests/data/test_storage_catalogue.py",
+    "result": "9 passed",
+    "command_env": "CUDA_VISIBLE_DEVICES=\"\" OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 nice -n 15"
+  },
+  "not_scanned": "artifacts/phase3 (15 GiB spool) deliberately not hashed in this run"
+}
