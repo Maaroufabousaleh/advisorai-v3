@@ -1,0 +1,110 @@
+{
+  "A_text_no_tools_streaming_delegate": {
+    "stream_complete_calls": 1,
+    "complete_calls": 0,
+    "events": [
+      {
+        "at_ms": 32,
+        "delta": {
+          "role": "assistant",
+          "content": ""
+        },
+        "finish": null
+      },
+      {
+        "at_ms": 33,
+        "delta": {
+          "content": "Hel"
+        },
+        "finish": null
+      },
+      {
+        "at_ms": 1034,
+        "delta": {
+          "content": "lo"
+        },
+        "finish": null
+      },
+      {
+        "at_ms": 1036,
+        "delta": {},
+        "finish": "stop"
+      },
+      {
+        "at_ms": 1036,
+        "event": "[DONE]"
+      }
+    ],
+    "first_content_ms": 33,
+    "total_ms": 1036,
+    "incremental": true
+  },
+  "B_tools_present_streaming_delegate": {
+    "stream_complete_calls": 0,
+    "complete_calls": 1,
+    "events": [
+      {
+        "at_ms": 404,
+        "delta": {
+          "role": "assistant",
+          "content": ""
+        },
+        "finish": null
+      },
+      {
+        "at_ms": 404,
+        "delta": {
+          "content": "Hello"
+        },
+        "finish": null
+      },
+      {
+        "at_ms": 404,
+        "delta": {},
+        "finish": "stop"
+      },
+      {
+        "at_ms": 404,
+        "event": "[DONE]"
+      }
+    ],
+    "incremental": false,
+    "note": "endpoint guard requires TEXT + no tools for incremental relay"
+  },
+  "C_complete_only_wrapper_text": {
+    "inner_stream_complete_calls": 0,
+    "inner_complete_calls": 1,
+    "events": [
+      {
+        "at_ms": 404,
+        "delta": {
+          "role": "assistant",
+          "content": ""
+        },
+        "finish": null
+      },
+      {
+        "at_ms": 405,
+        "delta": {
+          "content": "Hello"
+        },
+        "finish": null
+      },
+      {
+        "at_ms": 405,
+        "delta": {},
+        "finish": "stop"
+      },
+      {
+        "at_ms": 406,
+        "event": "[DONE]"
+      }
+    ],
+    "note": "no stream_complete on delegate -> buffered SSE after complete()"
+  },
+  "D_harness_logging_cache_delegate": {
+    "has_stream_complete": false,
+    "has_complete": true,
+    "inner_freefirst_has_stream_complete": true
+  }
+}
