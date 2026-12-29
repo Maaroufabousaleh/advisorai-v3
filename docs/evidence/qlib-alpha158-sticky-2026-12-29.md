@@ -100,3 +100,69 @@ IC < 0.03 fails the campaign floor and earns no promotion.
 ## Results
 
 <!-- filled after the single preregistered run; see .json for machine record -->
+
+**Outcome: single preregistered run completed (all 7 folds, no
+early stop). Primary success criterion NOT met** (net component
+passes, turnover component fails), IC below the 0.03 campaign floor
+as expected. Informational-only; no promotion.
+
+- **Machine record:** `docs/evidence/qlib-alpha158-sticky-2026-12-29.json`
+  (runner `scripts/run_qlib_alpha158_sticky.py`, wall 50.5 s
+  single-threaded CPU-only, ≪900 s cap). Signals regenerated via the
+  identical #375 path: LightGBM best iterations per fold
+  (2016: 6, 2017: 29, 2018: 1, 2019: 7, 2020: 3, 2021: 40, 2022: 24),
+  310,818 feature rows, label check 5.7e-08 — all identical to #375.
+  Same-run non-sticky control reproduces #375 exactly (IC 0.021545,
+  net +354.61%, turnover 220.35), and the sticky/control IC equality
+  invariant held to <1e-9 (fail-closed check in runner): sticky
+  selection did not touch IC, and attribution vs control is clean.
+  Manifest 632 files sha256-verified, 105 instruments, dev calendar
+  2010-01-04..2022-12-30, 363 intervals, span 2016-01-11..2022-12-27.
+
+| Strategy (same eval, 5 bps) | Mean weekly IC | Pooled net | Gross | One-way turnover | Fold wins vs EW |
+|---|---|---|---|---|---|
+| Sticky Top20 (retain ≤30) | +0.02154 | **+464.04%** | +569.16% | 170.85 | 4/7 |
+| Non-sticky control (same run) | +0.02154 | +354.61% | +466.71% | 220.35 | 4/7 |
+| Incumbent `mom12_1` (same run) | +0.01785 | +417.42% | +439.67% | 42.10 | 5/7 |
+| EW buy-and-hold | — | +281.36% | — | — | — |
+
+- **IC gate: FAIL vs campaign floor.** Sticky/control IC +0.02154
+  beats incumbent +0.01785 by +0.00370 (as #375) but is **below the
+  0.03 campaign floor** (`CampaignSpec.ic_min`). Stated plainly: the
+  campaign IC gate is not passed; no promotion claim of any kind.
+- **Primary criterion:** net component **PASS** (+464.04% ≥ +417.42%
+  incumbent, +109.44 pp vs same-run control, +46.63 pp vs #375
+  incumbent); turnover component **FAIL** (170.85 > 110.18 threshold;
+  only a 22.5% reduction vs control 220.35, not the preregistered
+  ≥50% collapse). Hence **preregistered primary success = false**.
+- **Why turnover only fell 22%:** weekly scores re-rank heavily —
+  mean retained per signal was only 10.56 of 20 (9.44 entries and
+  9.39 exits per week on average), so hysteresis at rank 30 still
+  churns ~half the book weekly. The net gain is therefore mostly a
+  *selection* effect, not a cost effect: sticky gross (+569.16%)
+  exceeds control gross (+466.71%) by ~102 pp, while the turnover
+  saving is worth only ~50 units × 5 bps. Held names ranked 21–30
+  behaved better on this dev window than the fresh Top-20 entrants
+  they displaced. This is a dev-window (2016–2022, survivorship-HIGH)
+  observation, not a general law.
+- **Per-fold sticky net / IC:** 2016 +40.06%/+0.0248, 2017
+  +34.65%/+0.0153, 2018 +4.64%/+0.0203, 2019 +47.23%/+0.0430,
+  2020 +116.50%/+0.0486, 2021 +20.81%/+0.0129, 2022 −25.78%/−0.0162
+  (2022 negative IC, only losing fold — unchanged from control).
+  Sticky beat control in 6/7 folds (2018 lower: +4.64% vs +9.51%);
+  fold wins vs EW 4/7, same as control. Max drawdown −50.35%
+  (control −50.06%, incumbent −34.84%) — stickiness did not reduce
+  drawdown; the book remains far more volatile than the incumbent.
+
+## Verdict
+
+Sticky Top30 retention **fixes the net-return leg** of #375's H2
+(+464.04% > incumbent +417.42% on identical accounting) but **does
+not collapse turnover** (170.85 vs incumbent 42.10; −22.5% only) and
+**IC remains below the 0.03 campaign floor**. Preregistered primary
+success: **not met**. Strategy verdict: INFORMATIONAL ONLY, no
+promotion path — consistent with #375 and with the IC floor. Any
+stronger retention (e.g. rank 50+) would be a *new* preregistration,
+not a sweep of this one; not attempted here. Caveats unchanged:
+survivorship HIGH (105 present-day tickers, not PIT), provider
+`vwap := close_adj`, sealed 2023+ never read, weak early-stopped fit.
