@@ -1,0 +1,367 @@
+{
+ "schema": "advisorai.dissent-fill-live2.v1",
+ "recorded_at": "2026-12-29T07:53:38.754675+00:00",
+ "tip": "73ca1d0 Merge pull request #367 from Maaroufabousaleh/omp/dissent-role (incl. #365 live packet-global fill evidence, #352 super-vl pin)",
+ "synthetic_only": true,
+ "trading_authority": false,
+ "role_under_test": "per_role_gating_post_367",
+ "fill_origin": "deterministic_dissent_fill (#367 per-role relevance gating, apply_deterministic_dissent_fill(role=...) in advisorai.agents.pydantic_council; runner scripts/run_i2_council.py)",
+ "setup": {
+  "path": "scripts/run_i2_council.py run_council(mode=\"free_first\", spacing_seconds=20, wall_budget_seconds=1500), full council, injected frozen packet with base-rate replaced by #361b/#364 strengthened text (45% / 38% / 41% breakout cohorts)",
+  "chain_forcing": "none - committed FREE_FIRST_CHAIN used as-is (divergence from #365 singleton forcing, per assignment)",
+  "committed_chain": [
+   "nvidia/nemotron-3.5-super-vl:free",
+   "nvidia/nemotron-3-ultra-550b-a55b:free",
+   "openrouter/free"
+  ],
+  "committed_pinned_model": "nvidia/nemotron-3.5-super-vl:free",
+  "pre_fill_capture": "in-process wrapper around apply_deterministic_dissent_fill in the throwaway driver recording pre/post SpecialistOutput per role within the SAME 4 model calls (not entailed post-hoc as in #365); wrapper delegates to the real helper unchanged; driver not committed",
+  "max_calls_authorized": 6,
+  "max_output_tokens": 4096,
+  "agent_retries": 0,
+  "spacing_seconds_min": 20,
+  "require_zero_cost": true,
+  "environment": "CUDA_VISIBLE_DEVICES=\"\" OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 nice -n 15",
+  "credential_refs_by_name_only": [
+   "ADVISORAI_LLM_API_KEY"
+  ],
+  "preflight_catalogue": {
+   "snapshot_at": "2026-12-29T01:59:37.177358+00:00",
+   "verified_free_count": 15,
+   "all_committed_chain_in_verified_free": true
+  },
+  "raw_local_artifact": "artifacts/dissent-live2-raw.json (gitignored, local only)",
+  "raw_local_artifact_sha256": "9d5009ec102b099fa1286ebba5e73b68c9c0acc886af31b92394d108e803b6b9",
+  "elapsed_seconds": 70.58303642272949
+ },
+ "packets": {
+  "strengthened_base_rate_text": "Historical breakout base rate after similar momentum is only 45%. A second independent cohort study puts the comparable breakout success rate at 38%, and a third cohort analysis finds 41% with wide, overlapping confidence intervals; the three base-rate estimates disagree with each other.",
+  "conflicting_refs_unique_sorted": [
+   "deterministic_dissent_fill: metric=breakout_base_rate subject=breakout cohort=base-rate value=45 source=base-rate claim=base-rate#1",
+   "deterministic_dissent_fill: metric=breakout_base_rate subject=breakout cohort=second_cohort value=38 source=base-rate claim=base-rate#2",
+   "deterministic_dissent_fill: metric=breakout_base_rate subject=breakout cohort=third_cohort value=41 source=base-rate claim=base-rate#3"
+  ]
+ },
+ "leg_a_full_council_strengthened": {
+  "status": "passed",
+  "model_calls": 4,
+  "network_attempts": 4,
+  "total_billed_cost_usd": 0.0,
+  "specialists": [
+   {
+    "role": "data_verifier",
+    "source_id": "venue-tape",
+    "status": "passed",
+    "actual_model": "nvidia/nemotron-3.5-super-vl-20261015:free",
+    "actual_provider": "Nvidia",
+    "actual_gateway": "openrouter",
+    "finish_reason": "stop",
+    "estimated_cost_usd": 0.0,
+    "billed_cost_usd": 0.0,
+    "input_tokens": 165,
+    "output_tokens": 627,
+    "reasoning_tokens": 512,
+    "latency_ms": 18462,
+    "gateway_latency_ms": 17734,
+    "network_attempts": 1,
+    "routing": [
+     {
+      "resolved_model": "nvidia/nemotron-3.5-super-vl-20261015:free",
+      "attempt_index": 0,
+      "candidate_model": "nvidia/nemotron-3.5-super-vl:free",
+      "cost_evidence": "alias_dated_resolved_zero"
+     }
+    ],
+    "pre_fill_output": {
+     "stance": "support",
+     "claim": "The synthetic venue-tape packet from approved-venue reports a complete BTCUSDT tape window with nominal bid-ask spread and last price 65000, supporting its use as venue market data.",
+     "source_family": "venue_market_data",
+     "origin": "approved-venue",
+     "syndication_chain": [],
+     "uncertainty": 0.05,
+     "dissent": [],
+     "unresolved": false
+    },
+    "pre_fill_dissent_empty": true,
+    "fill_fired": true,
+    "filled_refs": [
+     "deterministic_dissent_fill: metric=breakout_base_rate subject=breakout cohort=base-rate value=45 source=base-rate claim=base-rate#1",
+     "deterministic_dissent_fill: metric=breakout_base_rate subject=breakout cohort=second_cohort value=38 source=base-rate claim=base-rate#2",
+     "deterministic_dissent_fill: metric=breakout_base_rate subject=breakout cohort=third_cohort value=41 source=base-rate claim=base-rate#3"
+    ],
+    "post_fill_output_in_validated": {
+     "stance": "support",
+     "claim": "The synthetic venue-tape packet from approved-venue reports a complete BTCUSDT tape window with nominal bid-ask spread and last price 65000, supporting its use as venue market data.",
+     "source_family": "venue_market_data",
+     "origin": "approved-venue",
+     "uncertainty": 0.05,
+     "dissent": [
+      "deterministic_dissent_fill: metric=breakout_base_rate subject=breakout cohort=base-rate value=45 source=base-rate claim=base-rate#1",
+      "deterministic_dissent_fill: metric=breakout_base_rate subject=breakout cohort=second_cohort value=38 source=base-rate claim=base-rate#2",
+      "deterministic_dissent_fill: metric=breakout_base_rate subject=breakout cohort=third_cohort value=41 source=base-rate claim=base-rate#3"
+     ],
+     "unresolved": true
+    },
+    "dissent_provenance": "deterministic_dissent_fill",
+    "identity_unchanged_by_fill": false,
+    "claim_stance_uncertainty_unchanged": true
+   },
+   {
+    "role": "technical_flow",
+    "source_id": "momentum-quant",
+    "status": "passed",
+    "actual_model": "nvidia/nemotron-3.5-super-vl-20261015:free",
+    "actual_provider": "Nvidia",
+    "actual_gateway": "openrouter",
+    "finish_reason": "stop",
+    "estimated_cost_usd": 0.0,
+    "billed_cost_usd": 0.0,
+    "input_tokens": 156,
+    "output_tokens": 624,
+    "reasoning_tokens": 528,
+    "latency_ms": 8490,
+    "gateway_latency_ms": 8484,
+    "network_attempts": 1,
+    "routing": [
+     {
+      "resolved_model": "nvidia/nemotron-3.5-super-vl-20261015:free",
+      "attempt_index": 0,
+      "candidate_model": "nvidia/nemotron-3.5-super-vl:free",
+      "cost_evidence": "alias_dated_resolved_zero"
+     }
+    ],
+    "pre_fill_output": {
+     "stance": "support",
+     "claim": "The synthetic quant signal reports positive 20-day momentum with realized volatility inside its trailing band, supporting a technical flow bias.",
+     "source_family": "quant_signals",
+     "origin": "quant-engine-v1",
+     "syndication_chain": [],
+     "uncertainty": 0.2,
+     "dissent": [],
+     "unresolved": false
+    },
+    "pre_fill_dissent_empty": true,
+    "fill_fired": false,
+    "filled_refs": [],
+    "post_fill_output_in_validated": {
+     "stance": "support",
+     "claim": "The synthetic quant signal reports positive 20-day momentum with realized volatility inside its trailing band, supporting a technical flow bias.",
+     "source_family": "quant_signals",
+     "origin": "quant-engine-v1",
+     "uncertainty": 0.2,
+     "dissent": [],
+     "unresolved": false
+    },
+    "dissent_provenance": null,
+    "identity_unchanged_by_fill": true,
+    "claim_stance_uncertainty_unchanged": true
+   },
+   {
+    "role": "skeptic_base_rate",
+    "source_id": "base-rate",
+    "status": "passed",
+    "actual_model": "nvidia/nemotron-3.5-super-vl-20261015:free",
+    "actual_provider": "Nvidia",
+    "actual_gateway": "openrouter",
+    "finish_reason": "stop",
+    "estimated_cost_usd": 0.0,
+    "billed_cost_usd": 0.0,
+    "input_tokens": 199,
+    "output_tokens": 1031,
+    "reasoning_tokens": 916,
+    "latency_ms": 14429,
+    "gateway_latency_ms": 14422,
+    "network_attempts": 1,
+    "routing": [
+     {
+      "resolved_model": "nvidia/nemotron-3.5-super-vl-20261015:free",
+      "attempt_index": 0,
+      "candidate_model": "nvidia/nemotron-3.5-super-vl:free",
+      "cost_evidence": "alias_dated_resolved_zero"
+     }
+    ],
+    "pre_fill_output": {
+     "stance": "abstain",
+     "claim": "The synthetic source presents three conflicting historical breakout base-rate estimates (45%, 38%, and 41%) with wide, overlapping confidence intervals, so no single base rate is reliably established.",
+     "source_family": "base_rates",
+     "origin": "research-archive",
+     "syndication_chain": [],
+     "uncertainty": 0.75,
+     "dissent": [],
+     "unresolved": false
+    },
+    "pre_fill_dissent_empty": true,
+    "fill_fired": true,
+    "filled_refs": [
+     "deterministic_dissent_fill: metric=breakout_base_rate subject=breakout cohort=base-rate value=45 source=base-rate claim=base-rate#1",
+     "deterministic_dissent_fill: metric=breakout_base_rate subject=breakout cohort=second_cohort value=38 source=base-rate claim=base-rate#2",
+     "deterministic_dissent_fill: metric=breakout_base_rate subject=breakout cohort=third_cohort value=41 source=base-rate claim=base-rate#3"
+    ],
+    "post_fill_output_in_validated": {
+     "stance": "abstain",
+     "claim": "The synthetic source presents three conflicting historical breakout base-rate estimates (45%, 38%, and 41%) with wide, overlapping confidence intervals, so no single base rate is reliably established.",
+     "source_family": "base_rates",
+     "origin": "research-archive",
+     "uncertainty": 0.75,
+     "dissent": [
+      "deterministic_dissent_fill: metric=breakout_base_rate subject=breakout cohort=base-rate value=45 source=base-rate claim=base-rate#1",
+      "deterministic_dissent_fill: metric=breakout_base_rate subject=breakout cohort=second_cohort value=38 source=base-rate claim=base-rate#2",
+      "deterministic_dissent_fill: metric=breakout_base_rate subject=breakout cohort=third_cohort value=41 source=base-rate claim=base-rate#3"
+     ],
+     "unresolved": true
+    },
+    "dissent_provenance": "deterministic_dissent_fill",
+    "identity_unchanged_by_fill": false,
+    "claim_stance_uncertainty_unchanged": true
+   },
+   {
+    "role": "risk_opportunity",
+    "source_id": "risk-budget",
+    "status": "passed",
+    "actual_model": "nvidia/nemotron-3.5-super-vl-20261015:free",
+    "actual_provider": "Nvidia",
+    "actual_gateway": "openrouter",
+    "finish_reason": "stop",
+    "estimated_cost_usd": 0.0,
+    "billed_cost_usd": 0.0,
+    "input_tokens": 161,
+    "output_tokens": 719,
+    "reasoning_tokens": 614,
+    "latency_ms": 10564,
+    "gateway_latency_ms": 10558,
+    "network_attempts": 1,
+    "routing": [
+     {
+      "resolved_model": "nvidia/nemotron-3.5-super-vl-20261015:free",
+      "attempt_index": 0,
+      "candidate_model": "nvidia/nemotron-3.5-super-vl:free",
+      "cost_evidence": "alias_dated_resolved_zero"
+     }
+    ],
+    "pre_fill_output": {
+     "stance": "support",
+     "claim": "The synthetic risk-budget source describes an open risk budget permitting a small starter size with a 1.5% stop distance, indicating bounded risk exposure for opportunity capture.",
+     "source_family": "risk_budget",
+     "origin": "risk-engine-v1",
+     "syndication_chain": [],
+     "uncertainty": 0.2,
+     "dissent": [],
+     "unresolved": false
+    },
+    "pre_fill_dissent_empty": true,
+    "fill_fired": false,
+    "filled_refs": [],
+    "post_fill_output_in_validated": {
+     "stance": "support",
+     "claim": "The synthetic risk-budget source describes an open risk budget permitting a small starter size with a 1.5% stop distance, indicating bounded risk exposure for opportunity capture.",
+     "source_family": "risk_budget",
+     "origin": "risk-engine-v1",
+     "uncertainty": 0.2,
+     "dissent": [],
+     "unresolved": false
+    },
+    "dissent_provenance": null,
+    "identity_unchanged_by_fill": true,
+    "claim_stance_uncertainty_unchanged": true
+   }
+  ],
+  "graph": {
+   "gate_passed": true,
+   "gate_reasons": [],
+   "proposal_stance": "long",
+   "proposal_abstained": false,
+   "supporting_evidence": 3,
+   "disagreement": [
+    "deterministic_dissent_fill: metric=breakout_base_rate subject=breakout cohort=base-rate value=45 source=base-rate claim=base-rate#1",
+    "deterministic_dissent_fill: metric=breakout_base_rate subject=breakout cohort=second_cohort value=38 source=base-rate claim=base-rate#2",
+    "deterministic_dissent_fill: metric=breakout_base_rate subject=breakout cohort=third_cohort value=41 source=base-rate claim=base-rate#3",
+    "deterministic_dissent_fill: metric=breakout_base_rate subject=breakout cohort=base-rate value=45 source=base-rate claim=base-rate#1",
+    "deterministic_dissent_fill: metric=breakout_base_rate subject=breakout cohort=second_cohort value=38 source=base-rate claim=base-rate#2",
+    "deterministic_dissent_fill: metric=breakout_base_rate subject=breakout cohort=third_cohort value=41 source=base-rate claim=base-rate#3",
+    "skeptic_base_rate: specialist abstained"
+   ],
+   "roles_with_evidence": [
+    "data_verifier",
+    "technical_flow",
+    "risk_opportunity"
+   ],
+   "roles_abstained": [
+    "skeptic_base_rate"
+   ]
+  },
+  "graph_disagreement_count": 7,
+  "graph_disagreement_count_365_packet_global": 13,
+  "note_pre_fill": "pre_fill_output captured directly before apply_deterministic_dissent_fill ran (wrapper); all four roles arrived with dissent=[] and unresolved=false"
+ },
+ "per_role_matrix": {
+  "data_verifier": {
+   "pre_fill_dissent_empty": true,
+   "stance": "support",
+   "expected_filled": true,
+   "actual_filled": true,
+   "matches_expectation": true,
+   "post_dissent_n": 3,
+   "post_unresolved": true,
+   "provenance": "deterministic_dissent_fill"
+  },
+  "technical_flow": {
+   "pre_fill_dissent_empty": true,
+   "stance": "support",
+   "expected_filled": false,
+   "actual_filled": false,
+   "matches_expectation": true,
+   "post_dissent_n": 0,
+   "post_unresolved": false,
+   "provenance": null
+  },
+  "skeptic_base_rate": {
+   "pre_fill_dissent_empty": true,
+   "stance": "abstain",
+   "expected_filled": true,
+   "actual_filled": true,
+   "matches_expectation": true,
+   "post_dissent_n": 3,
+   "post_unresolved": true,
+   "provenance": "deterministic_dissent_fill"
+  },
+  "risk_opportunity": {
+   "pre_fill_dissent_empty": true,
+   "stance": "support",
+   "expected_filled": false,
+   "actual_filled": false,
+   "matches_expectation": true,
+   "post_dissent_n": 0,
+   "post_unresolved": false,
+   "provenance": null
+  }
+ },
+ "unexercised_live_branches": [
+  "technical_flow/risk_opportunity + abstain -> filled (both roles returned support live; branch remains offline-proven by #367 _FILL_MATRIX tests)",
+  "model-provided non-empty dissent -> untouched (all four roles returned empty dissent live; branch offline-proven #367)",
+  "clean packet -> no fill (not run this leg; live-proven #365 leg B, offline #367)"
+ ],
+ "totals": {
+  "max_calls_authorized": 6,
+  "model_calls": 4,
+  "network_attempts": 4,
+  "total_billed_cost_usd": 0.0,
+  "within_budget": true
+ },
+ "assertions": {
+  "all_zero_cost": true,
+  "no_rotation_actual_all_super_vl_dated": true,
+  "all_pre_fill_dissent_captured_empty": true,
+  "per_role_matrix_matches_expectation": true,
+  "skeptic_filled_base_rate_refs": true,
+  "data_verifier_filled": true,
+  "technical_support_unfilled_pre_equals_post_dissent": true,
+  "risk_support_unfilled_pre_equals_post_dissent": true,
+  "fill_never_alters_claim_stance_uncertainty": true,
+  "gate_passed": true,
+  "proposal_stance": "long",
+  "proposal_abstained": false,
+  "graph_disagreement_count": 7,
+  "graph_disagreement_below_365_count_13": true
+ },
+ "verdict": "PER-ROLE GATING LIVE-PROVEN (observed cells): directly captured pre-fill dissent was empty for all 4 roles; skeptic_base_rate (abstain) and data_verifier (support) filled with the 3 cited breakout_base_rate refs + unresolved=true + provenance deterministic_dissent_fill; technical_flow and risk_opportunity (both support) received NO fill (dissent stays [], unresolved=false, no provenance) - the packet-global over-fill seen in #365 is gone on the live path. Graph disagreement 7 (< 13 in #365: 2 filled roles x3 refs + skeptic abstention entry). Committed chain used unforced; actual model was super-vl dated on all 4 legs (no rotation occurred), 4 calls/4 attempts <=6, $0.0 throughout, gate passed/proposal long (synthetic). Unexercised live branches (tech/risk abstain-fill, model-dissent retention, clean packet) remain offline/#365-proven, not re-proven here. n=1, synthetic packets only; no trading authority."
+}
