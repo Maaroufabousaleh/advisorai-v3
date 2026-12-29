@@ -1,0 +1,195 @@
+{
+  "credential_refs": [
+    "ADVISORAI_LLM_API_KEY"
+  ],
+  "deadline_exceeded": false,
+  "free_first_candidate_models": [
+    "nvidia/nemotron-3.5-super-vl:free"
+  ],
+  "free_first_max_output_tokens": 4096,
+  "free_first_pinned_model": "nvidia/nemotron-3.5-super-vl:free",
+  "graph": {
+    "disagreement": [],
+    "gate_passed": true,
+    "gate_reasons": [],
+    "proposal_abstained": false,
+    "proposal_stance": "long",
+    "roles_abstained": [],
+    "roles_with_evidence": [
+      "data_verifier",
+      "technical_flow",
+      "skeptic_base_rate",
+      "risk_opportunity"
+    ],
+    "supporting_evidence": 3
+  },
+  "mode": "free_first",
+  "model_calls": 4,
+  "network_attempts": 4,
+  "prompt_version": "i2-real-council-v1",
+  "pydantic_ai_version": "2.24.0",
+  "recorded_at": "2026-12-29T03:05:36.110880+00:00",
+  "requested_gateway": "openrouter",
+  "schema": "advisorai.i2.real-council.v1",
+  "scope": "FULL council (all default_specs roles) sequential live calls; no tool leg; synthetic PUBLIC packet only",
+  "specialists": [
+    {
+      "actual_gateway": "openrouter",
+      "actual_model": "nvidia/nemotron-3.5-super-vl-20261015:free",
+      "actual_provider": "Nvidia",
+      "billed_cost_usd": 0.0,
+      "endpoint_selected": true,
+      "estimated_cost_usd": 0.0,
+      "finish_reason": "stop",
+      "gateway_attempts": [],
+      "gateway_latency_ms": 9899,
+      "input_tokens": 165,
+      "invocation_mode": "text",
+      "latency_ms": 11087,
+      "network_attempts": 1,
+      "output_tokens": 781,
+      "provider_request_id": "gen-1798513537-5e2gwwSXlbyM5CmhRd2h",
+      "reasoning_tokens": 685,
+      "routing": [
+        {
+          "attempt_index": 0,
+          "candidate_model": "nvidia/nemotron-3.5-super-vl:free",
+          "cost_evidence": "alias_dated_resolved_zero",
+          "resolved_model": "nvidia/nemotron-3.5-super-vl-20261015:free"
+        }
+      ],
+      "source_id": "venue-tape",
+      "specialist": "data_verifier",
+      "status": "passed",
+      "validated": {
+        "claim": "The synthetic venue-tape packet reports a nominal BTCUSDT bid-ask spread with a complete tape for the window.",
+        "dissent": [],
+        "origin": "approved-venue",
+        "source_family": "venue_market_data",
+        "stance": "support",
+        "uncertainty": 0.1,
+        "unresolved": false
+      }
+    },
+    {
+      "actual_gateway": "openrouter",
+      "actual_model": "nvidia/nemotron-3.5-super-vl-20261015:free",
+      "actual_provider": "Nvidia",
+      "billed_cost_usd": 0.0,
+      "endpoint_selected": true,
+      "estimated_cost_usd": 0.0,
+      "finish_reason": "stop",
+      "gateway_attempts": [],
+      "gateway_latency_ms": 7462,
+      "input_tokens": 156,
+      "invocation_mode": "text",
+      "latency_ms": 7468,
+      "network_attempts": 1,
+      "output_tokens": 621,
+      "provider_request_id": "gen-1798513556-ooMySi2aRHh3DZ6KDO0C",
+      "reasoning_tokens": 524,
+      "routing": [
+        {
+          "attempt_index": 0,
+          "candidate_model": "nvidia/nemotron-3.5-super-vl:free",
+          "cost_evidence": "alias_dated_resolved_zero",
+          "resolved_model": "nvidia/nemotron-3.5-super-vl-20261015:free"
+        }
+      ],
+      "source_id": "momentum-quant",
+      "specialist": "technical_flow",
+      "status": "passed",
+      "validated": {
+        "claim": "The synthetic quant signal reports positive 20-day momentum with realized volatility inside its trailing band, supporting a technical flow bias.",
+        "dissent": [],
+        "origin": "quant-engine-v1",
+        "source_family": "quant_signals",
+        "stance": "support",
+        "uncertainty": 0.25,
+        "unresolved": false
+      }
+    },
+    {
+      "actual_gateway": "openrouter",
+      "actual_model": "nvidia/nemotron-3.5-super-vl-20261015:free",
+      "actual_provider": "Nvidia",
+      "billed_cost_usd": 0.0,
+      "endpoint_selected": true,
+      "estimated_cost_usd": 0.0,
+      "finish_reason": "stop",
+      "gateway_attempts": [],
+      "gateway_latency_ms": 15825,
+      "input_tokens": 155,
+      "invocation_mode": "text",
+      "latency_ms": 15831,
+      "network_attempts": 1,
+      "output_tokens": 1072,
+      "provider_request_id": "gen-1798513576-YjGsL8Ahs65DdjJrsyzM",
+      "reasoning_tokens": 973,
+      "routing": [
+        {
+          "attempt_index": 0,
+          "candidate_model": "nvidia/nemotron-3.5-super-vl:free",
+          "cost_evidence": "alias_dated_resolved_zero",
+          "resolved_model": "nvidia/nemotron-3.5-super-vl-20261015:free"
+        }
+      ],
+      "source_id": "base-rate",
+      "specialist": "skeptic_base_rate",
+      "status": "passed",
+      "validated": {
+        "claim": "The synthetic source reports a 45% historical breakout base rate after similar momentum without providing sufficient methodological context to validate its applicability.",
+        "dissent": [],
+        "origin": "research-archive",
+        "source_family": "base_rates",
+        "stance": "oppose",
+        "uncertainty": 0.6,
+        "unresolved": false
+      }
+    },
+    {
+      "actual_gateway": "openrouter",
+      "actual_model": "nvidia/nemotron-3.5-super-vl-20261015:free",
+      "actual_provider": "Nvidia",
+      "billed_cost_usd": 0.0,
+      "endpoint_selected": true,
+      "estimated_cost_usd": 0.0,
+      "finish_reason": "stop",
+      "gateway_attempts": [],
+      "gateway_latency_ms": 9626,
+      "input_tokens": 161,
+      "invocation_mode": "text",
+      "latency_ms": 9633,
+      "network_attempts": 1,
+      "output_tokens": 741,
+      "provider_request_id": "gen-1798513596-zpvyAlLHIgK5okzTNSzc",
+      "reasoning_tokens": 635,
+      "routing": [
+        {
+          "attempt_index": 0,
+          "candidate_model": "nvidia/nemotron-3.5-super-vl:free",
+          "cost_evidence": "alias_dated_resolved_zero",
+          "resolved_model": "nvidia/nemotron-3.5-super-vl-20261015:free"
+        }
+      ],
+      "source_id": "risk-budget",
+      "specialist": "risk_opportunity",
+      "status": "passed",
+      "validated": {
+        "claim": "The synthetic risk-budget source describes an open risk budget permitting a small starter size with a 1.5% stop distance, which supports controlled risk-taking opportunities.",
+        "dissent": [],
+        "origin": "risk-engine-v1",
+        "source_family": "risk_budget",
+        "stance": "support",
+        "uncertainty": 0.15,
+        "unresolved": false
+      }
+    }
+  ],
+  "status": "passed",
+  "synthetic_only": true,
+  "total_billed_cost_usd": 0.0,
+  "trading_authority": false,
+  "verdict": "FULL council completed: every specialist attempted and typed-validated, joined to EvidenceGraph gate + typed proposal. See evidence doc for the exact I2.1-I2.5 criterion mapping for this run.",
+  "wall_budget_seconds": 1500.0
+}
