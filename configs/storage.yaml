@@ -54,3 +54,21 @@ placement:
     hot: 32GiB
     warm: 40GiB
     cold: 28GiB
+
+# Incremental archival planner (slice S8; loaded by
+# advisorai.lake.archival.ArchivalConfig.from_yaml, sibling of the blocks
+# above). Pure/dry-run: emits bounded per-provider transfer jobs for the
+# S9 queue; executes no transfer and invokes no backend. Caps justified in
+# archival.py: a job is one whole-payload copyto batch, so 1GiB bounds the
+# in-memory/temp payload (archive profile RAM ceiling is 6.5GiB) and
+# matches placement.large_bytes above; 100 entries bounds per-object
+# overhead. Provider names are the existing rclone-crypt provider_a /
+# provider_b identities (RcloneArchiveConfig); names only — planning
+# instantiates/calls no backend, and COLD stays NOT QUALIFIED until the
+# S13 fresh passing root exists.
+archival:
+  eligible_tiers: [cold, warm]
+  max_job_bytes: 1GiB
+  max_entries_per_job: 100
+  required_providers_irreplaceable: 2
+  providers: [provider_a, provider_b]
