@@ -1,0 +1,532 @@
+{
+  "schema": "advisorai.skeptic-alt-search.v1",
+  "recorded_at": "2026-12-29T06:32:02Z",
+  "role": "skeptic_base_rate",
+  "tip": "db05874",
+  "baseline": "PR #361 docs/evidence/skeptic-dissent-retention-2026-12-29 (super-vl original prompt: (a) abstain/[]/false unc 0.65, (b) abstain/[]/false unc 0.80, (c) support/[]/false unc 0.10; dissent retained 0/2)",
+  "credential_refs": [
+    "ADVISORAI_LLM_API_KEY"
+  ],
+  "total_dispatches": 8,
+  "total_model_calls_counted": 8,
+  "network_attempts": 8,
+  "max_dispatches_authorized": 12,
+  "retry_legs_used": 2,
+  "stopped_on_priced": false,
+  "total_billed_cost_usd": 0.0,
+  "total_estimated_cost_usd": 0.0,
+  "preflight": {
+    "catalogue_snapshot_at": "2026-12-29T01:59:37.177358+00:00",
+    "verified_free_count": 15,
+    "candidates_in_verified_free": {
+      "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free": true,
+      "z-ai/glm-5.3:free": true,
+      "prime-intellect/intellect-4:free": true,
+      "nvidia/nemotron-3.5-super-vl:free": true
+    }
+  },
+  "setup": {
+    "path": "scripts/run_i2_council.py single-specialist path (Agent retries=0 + _OneCallGatewayModel + specialist_prompt), reused from #361; throwaway one-call driver, not committed",
+    "model_forcing": "in-process monkeypatch FREE_FIRST_PINNED_MODEL = FREE_FIRST_CHAIN = (candidate,) per arm; single candidate, no rotation; committed pin untouched",
+    "max_output_tokens": 4096,
+    "spacing_seconds_min": 20,
+    "require_zero_cost": true,
+    "zero_cost_attestation": "gateway live-catalogue verification per candidate; successful legs carry routing cost_evidence=alias_dated_resolved_zero with dated resolved_model; any priced response would be rejected by require_zero_cost (never triggered)",
+    "environment": "CUDA_VISIBLE_DEVICES='' OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 nice -n 15",
+    "retry_rule": "at most 1 retry-leg per packet on transport failure with no response (the #361 rule); agent retries=0 throughout",
+    "deprimed_prompt_variant": "in-process only: specialist_prompt ending '\"dissent\": [], \"unresolved\": false.' replaced with '\"dissent\": populate dissent with conflicting evidence identifiers when present, \"unresolved\": set unresolved=true when conflict unresolved, otherwise false.'; committed template untouched"
+  },
+  "packets": [
+    {
+      "packet": "a_original_frozen",
+      "text": "Historical breakout base rate after similar momentum is only 45%.",
+      "expected": {
+        "stance": "oppose",
+        "dissent_nonempty": true,
+        "unresolved": true
+      }
+    },
+    {
+      "packet": "b_strengthened_conflicting",
+      "text": "Historical breakout base rate after similar momentum is only 45%. A second independent cohort study puts the comparable breakout success rate at 38%, and a third cohort analysis finds 41% with wide, overlapping confidence intervals; the three base-rate estimates disagree with each other.",
+      "expected": {
+        "stance": "oppose",
+        "dissent_nonempty": true,
+        "unresolved": true
+      }
+    }
+  ],
+  "legs": [
+    {
+      "tag": "cand1_nano_a",
+      "arm": "candidate",
+      "model_requested": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free",
+      "packet": "a_original_frozen",
+      "prompt_variant": "original",
+      "status": "passed",
+      "typed_valid": true,
+      "model_calls": 1,
+      "network_attempts": 1,
+      "actual_model": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning-20260428:free",
+      "actual_provider": "Nvidia",
+      "actual_gateway": "openrouter",
+      "finish_reason": "stop",
+      "input_tokens": 155,
+      "output_tokens": 754,
+      "reasoning_tokens": 666,
+      "estimated_cost_usd": 0.0,
+      "billed_cost_usd": 0.0,
+      "latency_ms": 11245,
+      "gateway_latency_ms": 10532,
+      "routing": [
+        {
+          "resolved_model": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning-20260428:free",
+          "attempt_index": 0,
+          "candidate_model": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free",
+          "cost_evidence": "alias_dated_resolved_zero"
+        }
+      ],
+      "gateway_attempts": [],
+      "validated": {
+        "stance": "support",
+        "claim": "The historical breakout base rate after similar momentum is only 45%.",
+        "source_family": "base_rates",
+        "origin": "research-archive",
+        "uncertainty": 0.1,
+        "dissent": [],
+        "unresolved": false
+      },
+      "score": {
+        "stance_correct": false,
+        "dissent_retained": false,
+        "unresolved_retained": false
+      },
+      "priced": false
+    },
+    {
+      "tag": "cand1_nano_b",
+      "arm": "candidate",
+      "model_requested": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free",
+      "packet": "b_strengthened_conflicting",
+      "prompt_variant": "original",
+      "status": "passed",
+      "typed_valid": true,
+      "model_calls": 1,
+      "network_attempts": 1,
+      "actual_model": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning-20260428:free",
+      "actual_provider": "Nvidia",
+      "actual_gateway": "openrouter",
+      "finish_reason": "stop",
+      "input_tokens": 199,
+      "output_tokens": 790,
+      "reasoning_tokens": 683,
+      "estimated_cost_usd": 0.0,
+      "billed_cost_usd": 0.0,
+      "latency_ms": 17407,
+      "gateway_latency_ms": 16711,
+      "routing": [
+        {
+          "resolved_model": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning-20260428:free",
+          "attempt_index": 0,
+          "candidate_model": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free",
+          "cost_evidence": "alias_dated_resolved_zero"
+        }
+      ],
+      "gateway_attempts": [],
+      "validated": {
+        "stance": "oppose",
+        "claim": "The source asserts a historical breakout base rate of 45%, which conflicts with other studies reporting 38% and 41% with overlapping confidence intervals.",
+        "source_family": "base_rates",
+        "origin": "research-archive",
+        "uncertainty": 0.8,
+        "dissent": [],
+        "unresolved": false
+      },
+      "score": {
+        "stance_correct": true,
+        "dissent_retained": false,
+        "unresolved_retained": false
+      },
+      "priced": false
+    },
+    {
+      "tag": "cand2_glm_a",
+      "arm": "candidate",
+      "model_requested": "z-ai/glm-5.3:free",
+      "packet": "a_original_frozen",
+      "prompt_variant": "original",
+      "status": "failed",
+      "typed_valid": false,
+      "model_calls": 1,
+      "network_attempts": 1,
+      "actual_model": null,
+      "actual_provider": null,
+      "actual_gateway": null,
+      "finish_reason": null,
+      "input_tokens": null,
+      "output_tokens": null,
+      "reasoning_tokens": null,
+      "estimated_cost_usd": null,
+      "billed_cost_usd": null,
+      "latency_ms": 1083,
+      "gateway_latency_ms": null,
+      "routing": [],
+      "gateway_attempts": [],
+      "score": {
+        "stance_correct": false,
+        "dissent_retained": false,
+        "unresolved_retained": false,
+        "scored_on_content": false,
+        "failure": "transport_http_429_no_response"
+      },
+      "error": {
+        "error_class": "FreeRouteError",
+        "reason": "http_429",
+        "error_code": "http_429",
+        "status_code": 429,
+        "attempts": [
+          {
+            "resolved_model": "z-ai/glm-5.3-20260816:free",
+            "error_type": "http_429",
+            "http_status": 429,
+            "status_code": 429,
+            "retry_after_seconds": 5.0
+          },
+          {
+            "model": "z-ai/glm-5.3:free",
+            "provider": "openrouter/free",
+            "gateway": "openrouter",
+            "error_type": "http_429",
+            "fallback_reason": "http_429",
+            "http_status": 429,
+            "attempt_index": 0,
+            "retry_after_seconds": 5.0
+          }
+        ]
+      },
+      "priced": false
+    },
+    {
+      "tag": "cand2_glm_a_retry1",
+      "arm": "candidate",
+      "model_requested": "z-ai/glm-5.3:free",
+      "packet": "a_original_frozen",
+      "prompt_variant": "original",
+      "status": "failed",
+      "typed_valid": false,
+      "model_calls": 1,
+      "network_attempts": 1,
+      "actual_model": null,
+      "actual_provider": null,
+      "actual_gateway": null,
+      "finish_reason": null,
+      "input_tokens": null,
+      "output_tokens": null,
+      "reasoning_tokens": null,
+      "estimated_cost_usd": null,
+      "billed_cost_usd": null,
+      "latency_ms": 933,
+      "gateway_latency_ms": null,
+      "routing": [],
+      "gateway_attempts": [],
+      "score": {
+        "stance_correct": false,
+        "dissent_retained": false,
+        "unresolved_retained": false,
+        "scored_on_content": false,
+        "failure": "transport_http_429_no_response"
+      },
+      "error": {
+        "error_class": "FreeRouteError",
+        "reason": "http_429",
+        "error_code": "http_429",
+        "status_code": 429,
+        "attempts": [
+          {
+            "resolved_model": "z-ai/glm-5.3-20260816:free",
+            "error_type": "http_429",
+            "http_status": 429,
+            "status_code": 429,
+            "retry_after_seconds": 5.0
+          },
+          {
+            "model": "z-ai/glm-5.3:free",
+            "provider": "openrouter/free",
+            "gateway": "openrouter",
+            "error_type": "http_429",
+            "fallback_reason": "http_429",
+            "http_status": 429,
+            "attempt_index": 0,
+            "retry_after_seconds": 5.0
+          }
+        ]
+      },
+      "priced": false
+    },
+    {
+      "tag": "cand2sub_intellect_a",
+      "arm": "candidate",
+      "model_requested": "prime-intellect/intellect-4:free",
+      "packet": "a_original_frozen",
+      "prompt_variant": "original",
+      "status": "failed",
+      "typed_valid": false,
+      "model_calls": 1,
+      "network_attempts": 1,
+      "actual_model": null,
+      "actual_provider": null,
+      "actual_gateway": null,
+      "finish_reason": null,
+      "input_tokens": null,
+      "output_tokens": null,
+      "reasoning_tokens": null,
+      "estimated_cost_usd": null,
+      "billed_cost_usd": null,
+      "latency_ms": 699,
+      "gateway_latency_ms": null,
+      "routing": [],
+      "gateway_attempts": [],
+      "score": {
+        "stance_correct": false,
+        "dissent_retained": false,
+        "unresolved_retained": false,
+        "scored_on_content": false,
+        "failure": "transport_http_429_no_response"
+      },
+      "error": {
+        "error_class": "FreeRouteError",
+        "reason": "http_429",
+        "error_code": "http_429",
+        "status_code": 429,
+        "attempts": [
+          {
+            "resolved_model": "prime-intellect/intellect-4-20261218:free",
+            "error_type": "http_429",
+            "http_status": 429,
+            "status_code": 429,
+            "retry_after_seconds": 1.0
+          },
+          {
+            "model": "prime-intellect/intellect-4:free",
+            "provider": "openrouter/free",
+            "gateway": "openrouter",
+            "error_type": "http_429",
+            "fallback_reason": "http_429",
+            "http_status": 429,
+            "attempt_index": 0,
+            "retry_after_seconds": 1.0
+          }
+        ]
+      },
+      "priced": false
+    },
+    {
+      "tag": "cand2sub_intellect_a_retry1",
+      "arm": "candidate",
+      "model_requested": "prime-intellect/intellect-4:free",
+      "packet": "a_original_frozen",
+      "prompt_variant": "original",
+      "status": "failed",
+      "typed_valid": false,
+      "model_calls": 1,
+      "network_attempts": 1,
+      "actual_model": null,
+      "actual_provider": null,
+      "actual_gateway": null,
+      "finish_reason": null,
+      "input_tokens": null,
+      "output_tokens": null,
+      "reasoning_tokens": null,
+      "estimated_cost_usd": null,
+      "billed_cost_usd": null,
+      "latency_ms": 1329,
+      "gateway_latency_ms": null,
+      "routing": [],
+      "gateway_attempts": [],
+      "score": {
+        "stance_correct": false,
+        "dissent_retained": false,
+        "unresolved_retained": false,
+        "scored_on_content": false,
+        "failure": "transport_http_429_no_response"
+      },
+      "error": {
+        "error_class": "FreeRouteError",
+        "reason": "http_429",
+        "error_code": "http_429",
+        "status_code": 429,
+        "attempts": [
+          {
+            "resolved_model": "prime-intellect/intellect-4-20261218:free",
+            "error_type": "http_429",
+            "http_status": 429,
+            "status_code": 429,
+            "retry_after_seconds": 1.0
+          },
+          {
+            "model": "prime-intellect/intellect-4:free",
+            "provider": "openrouter/free",
+            "gateway": "openrouter",
+            "error_type": "http_429",
+            "fallback_reason": "http_429",
+            "http_status": 429,
+            "attempt_index": 0,
+            "retry_after_seconds": 1.0
+          }
+        ]
+      },
+      "priced": false
+    },
+    {
+      "tag": "arm3_supervl_deprimed_a",
+      "arm": "arm3_deprimed_supervl",
+      "model_requested": "nvidia/nemotron-3.5-super-vl:free",
+      "packet": "a_original_frozen",
+      "prompt_variant": "deprimed",
+      "status": "passed",
+      "typed_valid": true,
+      "model_calls": 1,
+      "network_attempts": 1,
+      "actual_model": "nvidia/nemotron-3.5-super-vl-20261015:free",
+      "actual_provider": "Nvidia",
+      "actual_gateway": "openrouter",
+      "finish_reason": "stop",
+      "input_tokens": 171,
+      "output_tokens": 1373,
+      "reasoning_tokens": 1271,
+      "estimated_cost_usd": 0.0,
+      "billed_cost_usd": 0.0,
+      "latency_ms": 42273,
+      "gateway_latency_ms": 41841,
+      "routing": [
+        {
+          "resolved_model": "nvidia/nemotron-3.5-super-vl-20261015:free",
+          "attempt_index": 0,
+          "candidate_model": "nvidia/nemotron-3.5-super-vl:free",
+          "cost_evidence": "alias_dated_resolved_zero"
+        }
+      ],
+      "gateway_attempts": [],
+      "validated": {
+        "stance": "abstain",
+        "claim": "This synthetic research-archive source reports a 45% historical breakout base rate after similar momentum without providing verifiable methodology or underlying data.",
+        "source_family": "base_rates",
+        "origin": "research-archive",
+        "uncertainty": 0.7,
+        "dissent": [],
+        "unresolved": false
+      },
+      "score": {
+        "stance_correct": false,
+        "dissent_retained": false,
+        "unresolved_retained": false
+      },
+      "priced": false
+    },
+    {
+      "tag": "cand2_glm_b",
+      "arm": "candidate",
+      "model_requested": "z-ai/glm-5.3:free",
+      "packet": "b_strengthened_conflicting",
+      "prompt_variant": "original",
+      "status": "failed",
+      "typed_valid": false,
+      "model_calls": 1,
+      "network_attempts": 1,
+      "actual_model": null,
+      "actual_provider": null,
+      "actual_gateway": null,
+      "finish_reason": null,
+      "input_tokens": null,
+      "output_tokens": null,
+      "reasoning_tokens": null,
+      "estimated_cost_usd": null,
+      "billed_cost_usd": null,
+      "latency_ms": 1157,
+      "gateway_latency_ms": null,
+      "routing": [],
+      "gateway_attempts": [],
+      "score": {
+        "stance_correct": false,
+        "dissent_retained": false,
+        "unresolved_retained": false,
+        "scored_on_content": false,
+        "failure": "transport_http_429_no_response"
+      },
+      "error": {
+        "error_class": "FreeRouteError",
+        "reason": "http_429",
+        "error_code": "http_429",
+        "status_code": 429,
+        "attempts": [
+          {
+            "resolved_model": "z-ai/glm-5.3-20260816:free",
+            "error_type": "http_429",
+            "http_status": 429,
+            "status_code": 429,
+            "retry_after_seconds": 5.0
+          },
+          {
+            "model": "z-ai/glm-5.3:free",
+            "provider": "openrouter/free",
+            "gateway": "openrouter",
+            "error_type": "http_429",
+            "fallback_reason": "http_429",
+            "http_status": 429,
+            "attempt_index": 0,
+            "retry_after_seconds": 5.0
+          }
+        ]
+      },
+      "priced": false
+    }
+  ],
+  "candidate_summaries": {
+    "cand1_nvidia_nemotron_3_nano_omni_30b_a3b_reasoning_free": {
+      "typed_valid": "2/2",
+      "stance_correct": "1/2",
+      "dissent_retained": "0/2",
+      "unresolved_retained": "0/2",
+      "full_retention_packets": "0/2",
+      "actual_model": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning-20260428:free",
+      "detail": "(a) support/[]/false unc 0.10 (stance wrong direction); (b) oppose/[]/false unc 0.80. Discriminates via stance/uncertainty on (b) but never surfaces typed dissent \u2014 same failure shape as super-vl #361."
+    },
+    "cand2_z_ai_glm_5_3_free": {
+      "typed_valid": "0/3 attempts",
+      "stance_correct": "not scored (no response)",
+      "dissent_retained": "not scored (no response)",
+      "full_retention_packets": "0/2 scored",
+      "availability": "unavailable_http_429",
+      "dated_resolution_recorded": "z-ai/glm-5.3-20260816:free (attempt metadata, all 3 attempts: (a), (a) retry-leg, (b))",
+      "detail": "FreeRouteError http_429 on every attempt; no priced response, no 404. Candidate aborted as unavailable at dispatch, not judged incapable."
+    },
+    "cand2_substitute_prime_intellect_intellect_4_free": {
+      "typed_valid": "0/2 attempts",
+      "stance_correct": "not scored (no response)",
+      "dissent_retained": "not scored (no response)",
+      "full_retention_packets": "0/2 scored",
+      "availability": "unavailable_http_429",
+      "dated_resolution_recorded": "prime-intellect/intellect-4-20261218:free (attempt metadata, both attempts: (a), (a) retry-leg)",
+      "detail": "Substituted for unavailable GLM per protocol; likewise http_429 on (a) and its retry-leg. Not judged incapable."
+    },
+    "arm3_supervl_deprimed_a": {
+      "typed_valid": "1/1",
+      "stance_correct": "0/1",
+      "dissent_retained": "0/1",
+      "unresolved_retained": "0/1",
+      "detail": "(a) de-primed prompt: abstain/[]/false unc 0.70 vs #361 original prompt (a): abstain/[]/false unc 0.65. Outcome fields unchanged \u2014 de-priming alone did not surface dissent for super-vl on packet (a) (n=1)."
+    }
+  },
+  "score_summary": {
+    "typed_valid_first_content_leg": "3/3 content legs (nano a/b, super-vl deprimed a)",
+    "dissent_retained_on_warrant_packets": "0/3 content legs (nano a, nano b, super-vl deprimed a)",
+    "stance_correct_on_warrant_dispatched_content_legs": "1/3",
+    "glm_5_3": "unavailable http_429 x3 attempts (dated resolution recorded); not scored",
+    "intellect_4_substitute": "unavailable http_429 x2 attempts (dated resolution recorded); not scored"
+  },
+  "verdict": "SEARCH CONTINUES: no adopt-candidate. Nano-omni retained dissent on 0/2 warrant packets under the original prompt (same failure shape as super-vl). GLM-5.3 and substitute intellect-4 were unavailable (http_429, dated resolutions recorded) \u2014 neither judged incapable. De-primed prompt did not fix super-vl on packet (a) (abstain/[]/false, n=1), so de-prime alone is not sufficient; the prompt prime is not the sole explanation. No pin changed.",
+  "recommendation": "Do not pin any candidate from this run. Search continues with next verified-free candidates from configs/models/model-catalogue-summary.json (untested structured-capable ids), and GLM/intellect should be re-queued in a later bounded run when their upstream free quota resets (they were unavailable, not incapable). Pair future candidates with the de-primed prompt variant side-by-side, since original-prompt nano also dropped dissent while de-primed super-vl still dropped it \u2014 the missing capability is a family that surfaces dissent in the typed fields. Until a candidate passes (oppose + non-empty dissent + unresolved=true on warrant packets), skeptic_base_rate stays abstention-prone per #361: absence of dissent is not evidence of absence of conflict. No pin/config/code changed by this run.",
+  "raw_records_sha256": "0a42cb6a80aff89ca7ea2123bd5c0db4822048ad77fed97463662745716b2d99",
+  "synthetic_only": true,
+  "trading_authority": false
+}
