@@ -29,6 +29,7 @@ The repository is intentionally documented in layers. The root [README](../READM
 ## Guides
 
 - [Operator console](guides/operator-console.md) — screens, synthetic versus ledger-backed data, protected mode, and guarded commands.
+- [Future Amplify web deployment (deferred)](plans/future-amplify-web-deployment.md) — optional free-first hosting and read-only remote monitoring, with local safety authority preserved.
 - [Paper/API transition](plans/real-api-paper-transition.md) — the existing hand-off plan for opt-in real data/LLM APIs and one paper/testnet venue.
 - [Local recovery and rollback](runbooks/local-recovery-and-rollback.md) — deterministic recovery-first operations.
 

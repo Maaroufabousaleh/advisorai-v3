@@ -12,6 +12,12 @@ deterministic portfolio construction, RiskKernel, OMS, and paper/testnet
 execution, records outcomes, then stops and resumes safely. No entry here
 changes that milestone, the frozen model fabric, or the live-capital gate.
 
+## Future web deployment decision (2026-12-10)
+
+| Candidate | Decision | Scope and revisit gate |
+| --- | --- | --- |
+| [AWS Amplify Gen 3](https://aws.amazon.com/amplify/) | DEFERRED | Optional free-first hosting of the existing React dashboard and read-only remote projections. Revisit after PAPER-V1 if remote monitoring is needed; qualify costs, privacy, data rights, authentication, quota/outage behavior and portability before publishing real data. No trading authority, canonical data store, or new mandatory dependency. See [future web deployment plan](../plans/future-amplify-web-deployment.md). |
+
 ## Native delivery decisions (2026-11-23)
 
 The [I1–I9 roadmap](../plans/native-first-integration-roadmap.md) records
