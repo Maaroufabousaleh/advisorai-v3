@@ -1250,3 +1250,16 @@ to historical (GHSA withdrawn 2026-11-18, gate intact, not a fix).
 Next: Kronos-small CPU real-market origin extension (bounded,
 --skip-gpu path; GPU bench still hold-blocked). Owner-only: P06
 arming, IBKR, BEA rotation, cooling/power check.
+
+## ATT34 continuation (#402-#403) — 2026-12-29, safety protocol holds
+
+#402 merge: ATT33 log. #403 `952c340` Kronos-small CPU extension:
+preregistered 6 additional origins, HEAD-gated runner; first seed
+1030.7s at threads=1 → projected ~13.7h exceeds box → projection
+gate discarded all origins unscored, NO metrics claimed. CPU
+extension infeasible under safety protocol; GPU path untouched
+(hold file). Checkpoint tensor-match 136/136 + 96/96 verified.
+
+Next: Campaign 5 formal trial (sticky-Qlib signals through campaign
+gates; preregistered, expected discard on IC floor — formal closure
+of the hypothesis). Owner-only: P06 arming, IBKR, BEA, cooling.
