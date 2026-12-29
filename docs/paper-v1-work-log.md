@@ -1263,3 +1263,14 @@ extension infeasible under safety protocol; GPU path untouched
 Next: Campaign 5 formal trial (sticky-Qlib signals through campaign
 gates; preregistered, expected discard on IC floor — formal closure
 of the hypothesis). Owner-only: P06 arming, IBKR, BEA, cooling.
+
+## ATT35 continuation (#404-#405) — 2026-12-29, safety protocol holds
+
+#404 `974aa7d` ATT34 log. #405 `39393d6` Campaign 5 formal closure:
+sticky-Qlib trial DISCARD 2/4 legs (IC floor + min-delta FAIL;
+net/folds PASS), control reproduces #375 exactly, REJECTED persisted,
+NR-2026-12-29-17. Hypothesis formally closed; no sweep taken.
+
+Next: structured-output streaming design decision record. Still
+blocked: Kronos GPU bench (hold file). Owner-only: P06 arming,
+IBKR, BEA rotation, cooling/power check.
