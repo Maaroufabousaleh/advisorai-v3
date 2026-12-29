@@ -1,0 +1,105 @@
+{
+  "backend_gets": 3,
+  "backend_puts": 0,
+  "coverage": {
+    "archived_objects": "sampled (seeded) or all; backend.get + sha256 vs catalogue",
+    "backends": "get-only; put/verify never called",
+    "lake_manifests": "all manifests under lake_root vs catalogue rows (hash identity, artifact presence+size)"
+  },
+  "diffs": [],
+  "drill_id": "s11-evidence-pass-1",
+  "dry_run": false,
+  "lake_checked_count": 2,
+  "lake_manifest_count": 2,
+  "lake_root": "/tmp/omp-storage-s11-evidence/lake",
+  "outcome_counts": {
+    "ok": 5
+  },
+  "override_used": false,
+  "population_count": 5,
+  "recorded_events": 5,
+  "results": [
+    {
+      "archive_key": "entries/26/26a9379ac34a4d82a382d54c62e756deabefcd2d9319302b67df316b90aae234",
+      "detail": "sha256 verified",
+      "expected_sha256": "26a9379ac34a4d82a382d54c62e756deabefcd2d9319302b67df316b90aae234",
+      "observed_sha256": "26a9379ac34a4d82a382d54c62e756deabefcd2d9319302b67df316b90aae234",
+      "outcome": "ok",
+      "provider": "local_a",
+      "section": "archive",
+      "sha256": "26a9379ac34a4d82a382d54c62e756deabefcd2d9319302b67df316b90aae234",
+      "version": "v1"
+    },
+    {
+      "archive_key": "entries/d8/d85ead6e9231aea20e625812a6171bb6ee0edb2dfcc8fad0f0ab3de6cbe2e6e8",
+      "detail": "sha256 verified",
+      "expected_sha256": "d85ead6e9231aea20e625812a6171bb6ee0edb2dfcc8fad0f0ab3de6cbe2e6e8",
+      "observed_sha256": "d85ead6e9231aea20e625812a6171bb6ee0edb2dfcc8fad0f0ab3de6cbe2e6e8",
+      "outcome": "ok",
+      "provider": "local_a",
+      "section": "archive",
+      "sha256": "d85ead6e9231aea20e625812a6171bb6ee0edb2dfcc8fad0f0ab3de6cbe2e6e8",
+      "version": "v1"
+    },
+    {
+      "archive_key": "entries/ae/ae3556e5269159cd8258ea0d94e6a5e99df8a4f9ad8d5b97b0dfab6aa301a6cd",
+      "detail": "sha256 verified",
+      "expected_sha256": "ae3556e5269159cd8258ea0d94e6a5e99df8a4f9ad8d5b97b0dfab6aa301a6cd",
+      "observed_sha256": "ae3556e5269159cd8258ea0d94e6a5e99df8a4f9ad8d5b97b0dfab6aa301a6cd",
+      "outcome": "ok",
+      "provider": "local_a",
+      "section": "archive",
+      "sha256": "ae3556e5269159cd8258ea0d94e6a5e99df8a4f9ad8d5b97b0dfab6aa301a6cd",
+      "version": "v1"
+    },
+    {
+      "archive_key": "bronze/lake_1/date=2026-08-04/7bd26f320dfdb32e8211d7f7ba637f284df73fff7a6cdb552a4b7c8c871b48bf.manifest.json",
+      "detail": "manifest hash matches catalogue; artifact present",
+      "expected_sha256": "7bd26f320dfdb32e8211d7f7ba637f284df73fff7a6cdb552a4b7c8c871b48bf",
+      "observed_sha256": "7bd26f320dfdb32e8211d7f7ba637f284df73fff7a6cdb552a4b7c8c871b48bf",
+      "outcome": "ok",
+      "provider": "lake",
+      "section": "lake",
+      "sha256": "7bd26f320dfdb32e8211d7f7ba637f284df73fff7a6cdb552a4b7c8c871b48bf",
+      "version": "v1"
+    },
+    {
+      "archive_key": "bronze/lake_2/date=2026-08-04/1aeb72814a8142e8287f683ac0ce20f7a114cfaf946d19fcc294b39ad99dabd1.manifest.json",
+      "detail": "manifest hash matches catalogue; artifact present",
+      "expected_sha256": "1aeb72814a8142e8287f683ac0ce20f7a114cfaf946d19fcc294b39ad99dabd1",
+      "observed_sha256": "1aeb72814a8142e8287f683ac0ce20f7a114cfaf946d19fcc294b39ad99dabd1",
+      "outcome": "ok",
+      "provider": "lake",
+      "section": "lake",
+      "sha256": "1aeb72814a8142e8287f683ac0ce20f7a114cfaf946d19fcc294b39ad99dabd1",
+      "version": "v1"
+    }
+  ],
+  "sample_size": 3,
+  "sampled_count": 3,
+  "sampled_keys": [
+    {
+      "archive_key": "entries/26/26a9379ac34a4d82a382d54c62e756deabefcd2d9319302b67df316b90aae234",
+      "archived_sha256": "26a9379ac34a4d82a382d54c62e756deabefcd2d9319302b67df316b90aae234",
+      "provider": "local_a",
+      "sha256": "26a9379ac34a4d82a382d54c62e756deabefcd2d9319302b67df316b90aae234",
+      "version": "v1"
+    },
+    {
+      "archive_key": "entries/d8/d85ead6e9231aea20e625812a6171bb6ee0edb2dfcc8fad0f0ab3de6cbe2e6e8",
+      "archived_sha256": "d85ead6e9231aea20e625812a6171bb6ee0edb2dfcc8fad0f0ab3de6cbe2e6e8",
+      "provider": "local_a",
+      "sha256": "d85ead6e9231aea20e625812a6171bb6ee0edb2dfcc8fad0f0ab3de6cbe2e6e8",
+      "version": "v1"
+    },
+    {
+      "archive_key": "entries/ae/ae3556e5269159cd8258ea0d94e6a5e99df8a4f9ad8d5b97b0dfab6aa301a6cd",
+      "archived_sha256": "ae3556e5269159cd8258ea0d94e6a5e99df8a4f9ad8d5b97b0dfab6aa301a6cd",
+      "provider": "local_a",
+      "sha256": "ae3556e5269159cd8258ea0d94e6a5e99df8a4f9ad8d5b97b0dfab6aa301a6cd",
+      "version": "v1"
+    }
+  ],
+  "seed": 42,
+  "verdict": "PASS"
+}
