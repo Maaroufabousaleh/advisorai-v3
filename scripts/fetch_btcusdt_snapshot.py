@@ -1,4 +1,4 @@
-"""Fetch a Binance public BTCUSDT 1d spot snapshot (owner-run, network).
+"""Fetch a Binance public 1d spot snapshot (default BTCUSDT; owner-run, network).
 
 Downloads monthly archive files, verifies each checksum, and builds a
 frozen snapshot out of tree. Only the manifest hash travels in evidence.
@@ -37,10 +37,11 @@ def main() -> None:
     parser.add_argument("--start", required=True, help="First month YYYY-MM.")
     parser.add_argument("--end", required=True, help="Last month YYYY-MM.")
     parser.add_argument("--out", required=True, help="Snapshot directory (out of tree).")
+    parser.add_argument("--symbol", default="BTCUSDT", help="USDT pair (default BTCUSDT).")
     args = parser.parse_args()
     klines: list[list[str]] = []
     for year, month in _months(args.start, args.end):
-        rows = fetch_month(year, month)
+        rows = fetch_month(year, month, args.symbol)
         print(f"{year}-{month:02d}: {len(rows)} klines, checksum ok")
         klines.extend(rows)
     out = Path(args.out).expanduser()
@@ -48,6 +49,7 @@ def main() -> None:
         klines,
         out,
         fetched_at=datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        symbol=args.symbol,
     )
     manifest = json.loads((out / "manifest.json").read_text())
     print(

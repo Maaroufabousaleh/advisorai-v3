@@ -113,6 +113,67 @@ def test_real_nautilus_backtest_reconciles_engine_oms_and_ledger(tmp_path):
         assert manifest["snapshot_label"] == "FIXTURE-or-other"
 
 
+def _eth_fixture_snapshot_dir(tmp_path: Path) -> Path:
+    from advisorai.research.btc_spot import build_snapshot
+
+    base = datetime(2024, 1, 1, tzinfo=UTC)
+    rows = []
+    for i in range(60):
+        open_ms = int((base + timedelta(days=i)).timestamp() * 1000)
+        price = Decimal("2000") + i * 10
+        rows.append(
+            [
+                str(open_ms),
+                str(price),
+                str(price + 20),
+                str(price - 10),
+                str(price + 5),
+                "100.0",
+                str(open_ms + 86_400_000 - 1),
+                "10000.0",
+                "10",
+                "500.0",
+                "200000.0",
+                "0",
+            ]
+        )
+    root = tmp_path / "fixture-eth-snapshot"
+    build_snapshot(rows, root, fetched_at="2024-03-01T00:00:00Z", symbol="ETHUSDT")
+    return root
+
+
+def test_ethusdt_slice_reconciles_engine_oms_and_ledger(tmp_path):
+    """ETHUSDT leg of I1.1 on the same harness. Fixture input here; the
+    qualified ETHUSDT snapshot (pinned hash) is exercised in evidence."""
+    demo = _load_demo()
+    manifest = demo.run_demo(
+        _eth_fixture_snapshot_dir(tmp_path), tmp_path / "evidence-eth", symbol="ETHUSDT"
+    )
+    assert manifest["symbol"] == "ETHUSDT"
+    assert manifest["base_asset"] == "ETH"
+    assert manifest["snapshot_label"] == "FIXTURE-or-other"
+    assert manifest["nautilus_version"] == "1.231.0"
+    assert manifest["bars_processed"] == 60
+    fills = manifest["fills"]
+    assert len(fills) == 2
+    assert [f["side"] for f in fills] == ["buy", "sell"]
+    assert [f["client_order_id"] for f in fills] == manifest["submitted_client_order_ids"]
+    assert all(Decimal(f["fee"]) > 0 for f in fills)
+    assert Decimal(manifest["engine_final_cash_usdt"]) == Decimal(manifest["expected_cash_usdt"])
+    assert Decimal(manifest["ledger_cash_usdt"]) == Decimal(manifest["expected_cash_usdt"])
+    assert Decimal(manifest["engine_final_base_asset"]) == Decimal(
+        manifest["expected_position_base_asset"]
+    )
+    assert Decimal(manifest["ledger_position_base_asset"]) == Decimal(
+        manifest["expected_position_base_asset"]
+    )
+    assert Decimal(manifest["ledger_fees_usdt"]) == sum(Decimal(f["fee"]) for f in fills)
+    assert manifest["determinism_second_run_fills_equal"] is True
+    assert manifest["determinism_second_run_cash_equal"] is True
+    assert manifest["duplicate_fill_cash_unchanged"] is True
+    assert set(manifest["oms_states"].values()) == {"reconciled"}
+
+
 def test_risk_rejected_orders_produce_zero_engine_submissions(tmp_path):
     demo = _load_demo()
     manifest = demo.run_demo(

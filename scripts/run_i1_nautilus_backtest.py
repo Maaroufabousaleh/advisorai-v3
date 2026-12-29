@@ -1,7 +1,9 @@
 """I1 native demonstration: real NautilusTrader backtest joined to OMS/ledger.
 
 Loads the qualified BTCUSDT snapshot (hash pinned in
-``docs/plans/btc-input-qualification-evidence.md``), runs the pinned upstream
+``docs/plans/btc-input-qualification-evidence.md``) or ETHUSDT snapshot
+(hash pinned below; see ``docs/evidence/i1-ethusdt-2026-12-29.md``), runs
+the pinned upstream
 ``BacktestEngine`` twice over a frozen 60-bar window with deterministic
 planned orders gated by ``RiskKernel.check_order``, records the native fills
 into ``OrderManager`` + ``AccountLedger`` exactly once (provider trade_id is
@@ -52,6 +54,11 @@ from advisorai.ledger.sqlite import SqliteLedgers
 from advisorai.research.replay import load_snapshot_bars
 
 QUALIFIED_BARS_SHA256 = "1ee07b5b24a5640da47e8be89964daf63a9bee86e18e8488fbf7136a10e53dce"
+QUALIFIED_ETH_BARS_SHA256 = "e05980989827b01b4c9a000216f4e543116b3f5146113d39ce75e2a73bc3ab67"
+QUALIFIED_SHA256_BY_SYMBOL = {
+    "BTCUSDT": QUALIFIED_BARS_SHA256,
+    "ETHUSDT": QUALIFIED_ETH_BARS_SHA256,
+}
 STARTING_CASH = Decimal("100000")
 QUANTITY = Decimal("0.01")
 BUY_BAR = 10
@@ -64,19 +71,24 @@ def _order_id(tag: str) -> UUID:
     return uuid.uuid5(_NS, tag)
 
 
-def make_planned(window) -> tuple[list[PlannedNativeOrder], dict[UUID, Order], InstrumentIdentity]:
+def make_planned(
+    window, *, symbol: str = "BTCUSDT"
+) -> tuple[list[PlannedNativeOrder], dict[UUID, Order], InstrumentIdentity]:
+    if not symbol.endswith("USDT") or len(symbol) <= 4:
+        raise ValueError(f"symbol must be a USDT pair like BTCUSDT/ETHUSDT, got {symbol!r}")
+    base_asset = symbol[:-4]
     instrument = InstrumentIdentity(
-        canonical_id="crypto:BTC-USDT:approved-venue:spot",
+        canonical_id=f"crypto:{base_asset}-USDT:approved-venue:spot",
         asset_class=AssetClass.CRYPTO,
         venue="approved-venue",
-        venue_symbol="BTCUSDT",
-        base_asset="BTC",
+        venue_symbol=symbol,
+        base_asset=base_asset,
         quote_asset="USDT",
     )
     planned: list[PlannedNativeOrder] = []
     orders: dict[UUID, Order] = {}
     for side, trigger in (("buy", BUY_BAR), ("sell", SELL_BAR)):
-        oid = _order_id(f"i1-demo-{side}")
+        oid = _order_id(f"i1-demo-{symbol.lower()}-{side}")
         planned.append(
             PlannedNativeOrder(
                 advisor_order_id=oid, side=side, quantity=QUANTITY, trigger_bar_index=trigger
@@ -101,7 +113,7 @@ def make_planned(window) -> tuple[list[PlannedNativeOrder], dict[UUID, Order], I
             order_type="market",
             price=prior_close,
             time_in_force="GTC",
-            idempotency_key=f"i1-demo-{side}",
+            idempotency_key=f"i1-demo-{symbol.lower()}-{side}",
         )
         # Order identity is the pre-mapped UUID: patch artifact_id via model copy
         # is impossible (generated), so rebuild with explicit artifact id field.
@@ -117,9 +129,15 @@ def run_demo(
     kill_switch: bool = False,
     stale: bool = False,
     second_run: bool = True,
+    symbol: str = "BTCUSDT",
 ):
     bars_by_symbol, snapshot_hash = load_snapshot_bars(snapshot_dir)
-    bars = list(bars_by_symbol["BTCUSDT"])
+    if symbol not in bars_by_symbol:
+        raise ValueError(
+            f"snapshot has no {symbol} rows (available: {sorted(bars_by_symbol)})"
+        )
+    base_asset = symbol[:-4]
+    bars = list(bars_by_symbol[symbol])
     window = bars[-WINDOW_BARS:]
     # materialize close datetimes for order/risk timestamps
     from datetime import UTC, datetime, timedelta
@@ -132,7 +150,7 @@ def run_demo(
         }
         for b in window
     ]
-    planned, orders, instrument = make_planned(window)
+    planned, orders, instrument = make_planned(window, symbol=symbol)
 
     work_dir.mkdir(parents=True, exist_ok=True)
     ledgers = SqliteLedgers(work_dir / "ledgers.sqlite")
@@ -176,7 +194,11 @@ def run_demo(
 
     started = time.perf_counter()
     result = run_nautilus_backtest(
-        window, planned_orders=planned, risk_gate=risk_gate, starting_cash_usdt=STARTING_CASH
+        window,
+        planned_orders=planned,
+        risk_gate=risk_gate,
+        starting_cash_usdt=STARTING_CASH,
+        symbol=symbol,
     )
     elapsed = time.perf_counter() - started
     if second_run:
@@ -185,6 +207,7 @@ def run_demo(
             planned_orders=planned,
             risk_gate=lambda oid, p, t: gate_verdicts[oid],
             starting_cash_usdt=STARTING_CASH,
+            symbol=symbol,
         )
     else:
         result2 = result
@@ -219,11 +242,14 @@ def run_demo(
             oms.reconcile(oid)
 
     snapshot = account_ledger.account.snapshot()
+    qualified_pin = QUALIFIED_SHA256_BY_SYMBOL.get(symbol)
     manifest = {
+        "symbol": symbol,
+        "base_asset": base_asset,
         "snapshot_hash": snapshot_hash,
-        "snapshot_is_qualified_pin": snapshot_hash == QUALIFIED_BARS_SHA256,
+        "snapshot_is_qualified_pin": qualified_pin is not None and snapshot_hash == qualified_pin,
         "snapshot_label": "QUALIFIED"
-        if snapshot_hash == QUALIFIED_BARS_SHA256
+        if qualified_pin is not None and snapshot_hash == qualified_pin
         else "FIXTURE-or-other",
         "window": {
             "bars": len(window),
@@ -261,10 +287,15 @@ def run_demo(
         "determinism_second_run_cash_equal": result2.final_cash_usdt == result.final_cash_usdt,
         "engine_final_cash_usdt": str(result.final_cash_usdt),
         "engine_final_btc": str(result.final_btc),
+        "engine_final_base_asset": str(result.final_base_asset),
         "expected_cash_usdt": str(expected_cash_after_fills(STARTING_CASH, result.fills)),
         "expected_position_btc": str(expected_position_after_fills(result.fills)),
+        "expected_position_base_asset": str(expected_position_after_fills(result.fills)),
         "ledger_cash_usdt": str(account_ledger.account.cash),
         "ledger_position_btc": str(
+            account_ledger.account.positions.get(instrument.canonical_id, Decimal(0))
+        ),
+        "ledger_position_base_asset": str(
             account_ledger.account.positions.get(instrument.canonical_id, Decimal(0))
         ),
         "ledger_fees_usdt": str(sum(f.fee for f in result.fills)),
@@ -279,7 +310,9 @@ def run_demo(
     return manifest
 
 
-def run_restart_replay(snapshot_dir: Path, work_dir: Path) -> dict:
+def run_restart_replay(
+    snapshot_dir: Path, work_dir: Path, *, symbol: str = "BTCUSDT"
+) -> dict:
     """Restart leg: hydrate OMS/ledger from disk, replay commands, submit nothing.
 
     The Nautilus `BacktestEngine` is ephemeral; the canonical persistence is
@@ -288,7 +321,7 @@ def run_restart_replay(snapshot_dir: Path, work_dir: Path) -> dict:
     so replaying the identical planned orders (same deterministic
     ClientOrderIds) is refused by the gate before any engine submission.
     """
-    first = run_demo(snapshot_dir, work_dir, second_run=False)
+    first = run_demo(snapshot_dir, work_dir, second_run=False, symbol=symbol)
     bars_by_symbol, _ = load_snapshot_bars(snapshot_dir)
     from datetime import UTC, datetime, timedelta
 
@@ -298,9 +331,9 @@ def run_restart_replay(snapshot_dir: Path, work_dir: Path) -> dict:
             "_close_dt": datetime.fromisoformat(str(b["date"])).replace(tzinfo=UTC)
             + timedelta(days=1),
         }
-        for b in bars_by_symbol["BTCUSDT"][-WINDOW_BARS:]
+        for b in bars_by_symbol[symbol][-WINDOW_BARS:]
     ]
-    planned, _orders, _instrument = make_planned(window)
+    planned, _orders, _instrument = make_planned(window, symbol=symbol)
     ledgers2 = SqliteLedgers(work_dir / "ledgers.sqlite")
     oms2 = OrderManager(ledgers2, PaperVenueAdapter())
     account2 = AccountLedger(
@@ -313,6 +346,7 @@ def run_restart_replay(snapshot_dir: Path, work_dir: Path) -> dict:
         planned_orders=planned,
         risk_gate=lambda oid, p, t: oid not in filled_order_ids,
         starting_cash_usdt=STARTING_CASH,
+        symbol=symbol,
     )
     return {
         "first_leg_fills": first["fills"],
@@ -343,11 +377,13 @@ def main() -> None:
     parser.add_argument("--snapshot-dir", required=True)
     parser.add_argument("--work-dir", default="/tmp/i1-nautilus-evidence")
     parser.add_argument("--max-order-notional", default="100000")
+    parser.add_argument("--symbol", default="BTCUSDT", help="USDT pair in snapshot.")
     args = parser.parse_args()
     manifest = run_demo(
         Path(args.snapshot_dir),
         Path(args.work_dir),
         max_order_notional=Decimal(args.max_order_notional),
+        symbol=args.symbol,
     )
     out = Path(args.work_dir) / "manifest.json"
     Path(args.work_dir).mkdir(parents=True, exist_ok=True)
