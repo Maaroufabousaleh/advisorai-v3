@@ -1238,3 +1238,15 @@ remains OPEN (FRED/ALFRED key-blocked).
 Next: PAPER-V1 tracker claims audit vs repo evidence. Still
 blocked: Kronos GPU bench (hold file). Owner-only: P06 arming,
 IBKR, BEA rotation, cooling/power check.
+
+## ATT33 continuation (#400-#401) — 2026-12-29, safety protocol holds
+
+#400 `66ce1f8` ATT32 log. #401 `2046866` PAPER-V1 tracker audit:
+all gate claims traced to on-main evidence (21/21 paths verified);
+P01-P05+P07 DONE supported, P06/P08/P09/P10 supported OPEN — 6/10,
+NOT READY, no upgrades/downgrades; P04 picomatch rationale corrected
+to historical (GHSA withdrawn 2026-11-18, gate intact, not a fix).
+
+Next: Kronos-small CPU real-market origin extension (bounded,
+--skip-gpu path; GPU bench still hold-blocked). Owner-only: P06
+arming, IBKR, BEA rotation, cooling/power check.
