@@ -1,0 +1,741 @@
+"""Local searchable storage catalogue (slice S3, incl. S4 snapshots).
+
+A rebuildable SQLite *projection* over existing AdvisorAI data assets —
+lake datasets (``*.manifest.json``), spool/compaction archives
+(``*.tar.gz.manifest.json``), evidence manifests, and research artifacts.
+Manifests and files remain the truth; nothing here moves, copies, or
+deletes real data, and the catalogue can always be rebuilt from a scan
+(``rebuild_from_scan``). This is deliberately not DuckLake, which was
+measured and rejected (gate-matrix:1051); the shape follows the
+``ResearchRegistry`` WAL/idempotent pattern and the inventory memo
+(docs/evidence/storage-lifecycle-inventory-2026-12-29.md, S3/S4/S7).
+
+Schema axes kept separate, per inventory §1.5: ``tier`` here is the
+*placement* tier (``hot``/``warm``/``cold``); the lake's processing tier
+(bronze/silver/gold) is ``processing_tier``.
+
+Identity: a row is unique on ``(sha256, version)``. Re-registering the
+same checksum+version is a no-op returning the existing row; the same
+checksum under a different version coexists as its own row.
+
+Default DB location: ``$ADVISORAI_STATE_DIR/catalogue.sqlite3`` when the
+env var is set, else ``<repo>/var/advisorai/catalogue.sqlite3`` (the
+gitignored checkout state root). Tests and evidence runs pass an
+explicit path under tmp. Stdlib ``sqlite3`` only.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import sqlite3
+from collections.abc import Iterable, Sequence
+from dataclasses import dataclass, field, replace
+from datetime import UTC, date, datetime
+from pathlib import Path
+
+SCHEMA = "advisorai.storage-catalogue.v1"
+SNAPSHOT_SCHEMA = "advisorai.storage-catalogue-snapshot.v1"
+CHUNK_BYTES = 1024 * 1024
+PLACEMENT_TIERS = ("hot", "warm", "cold")
+_HEX = set("0123456789abcdef")
+
+
+class CatalogueError(RuntimeError):
+    """Catalogue integrity failure (bad snapshot hash, corrupt manifest…)."""
+
+
+def _now_iso() -> str:
+    return datetime.now(UTC).isoformat()
+
+
+def _iso(value: date | datetime | str | None) -> str | None:
+    if value is None:
+        return None
+    if isinstance(value, datetime):
+        if value.tzinfo is None or value.utcoffset() is None:
+            raise ValueError("datetime values must include a timezone")
+        return value.astimezone(UTC).isoformat()
+    if isinstance(value, date):
+        return value.isoformat()
+    return str(value)
+
+
+def _sha256_file(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as handle:
+        for chunk in iter(lambda: handle.read(CHUNK_BYTES), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def _canonical(value: object) -> bytes:
+    return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode()
+
+
+def _fsync_dir(path: Path) -> None:
+    fd = os.open(path, os.O_RDONLY)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
+@dataclass(frozen=True, slots=True)
+class CatalogueEntry:
+    """One catalogued data asset. ``sha256``+``version`` is its identity."""
+
+    dataset_id: str
+    dataset_name: str
+    sha256: str
+    version: str = "v1"
+    provider: str | None = None
+    source: str | None = None  # source family / origin label
+    tier: str = "warm"  # placement: hot|warm|cold
+    processing_tier: str | None = None  # lake bronze|silver|gold, when known
+    tickers: tuple[str, ...] = ()
+    date_start: str | None = None  # ISO date or datetime
+    date_end: str | None = None
+    experiment_ref: str | None = None  # experiment / campaign ref
+    artifact_type: str = "file"
+    size_bytes: int = 0
+    provenance: str | None = None  # source path / URL / run that produced it
+    source_path: str | None = None
+    created_at: str | None = None
+    registered_at: str | None = None  # filled by the catalogue on insert
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "sha256", self.sha256.lower())
+        object.__setattr__(self, "tickers", tuple(sorted({t.upper() for t in self.tickers})))
+        object.__setattr__(self, "date_start", _iso(self.date_start))  # type: ignore[arg-type]
+        object.__setattr__(self, "date_end", _iso(self.date_end))  # type: ignore[arg-type]
+        if not self.dataset_id.strip() or not self.dataset_name.strip():
+            raise ValueError("dataset_id and dataset_name are required")
+        if len(self.sha256) != 64 or any(c not in _HEX for c in self.sha256):
+            raise ValueError("sha256 must be a lowercase 64-hex SHA-256 digest")
+        if self.tier not in PLACEMENT_TIERS:
+            raise ValueError(f"tier must be one of {PLACEMENT_TIERS}")
+        if not self.version.strip():
+            raise ValueError("version is required")
+        if self.size_bytes < 0:
+            raise ValueError("size_bytes cannot be negative")
+        if self.date_start and self.date_end and self.date_end < self.date_start:
+            raise ValueError("date_end precedes date_start")
+
+    def to_dict(self) -> dict[str, object]:
+        return {
+            "dataset_id": self.dataset_id,
+            "dataset_name": self.dataset_name,
+            "provider": self.provider,
+            "source": self.source,
+            "tier": self.tier,
+            "processing_tier": self.processing_tier,
+            "tickers": list(self.tickers),
+            "date_start": self.date_start,
+            "date_end": self.date_end,
+            "experiment_ref": self.experiment_ref,
+            "artifact_type": self.artifact_type,
+            "sha256": self.sha256,
+            "size_bytes": self.size_bytes,
+            "provenance": self.provenance,
+            "source_path": self.source_path,
+            "version": self.version,
+            "created_at": self.created_at,
+            "registered_at": self.registered_at,
+        }
+
+    @classmethod
+    def from_dict(cls, payload: dict[str, object]) -> CatalogueEntry:
+        known = {f for f in cls.__dataclass_fields__}  # type: ignore[attr-defined]
+        kwargs = {
+            k: (tuple(v) if k == "tickers" and v is not None else v)
+            for k, v in payload.items()
+            if k in known
+        }
+        return cls(**kwargs)  # type: ignore[arg-type]
+
+
+@dataclass(frozen=True, slots=True)
+class RebuildReport:
+    root: str
+    registered: int = 0
+    already_present: int = 0
+    manifest_entries: int = 0
+    file_entries: int = 0
+    skipped: tuple[dict[str, object], ...] = field(default_factory=tuple)
+
+    def to_dict(self) -> dict[str, object]:
+        return {
+            "root": self.root,
+            "registered": self.registered,
+            "already_present": self.already_present,
+            "manifest_entries": self.manifest_entries,
+            "file_entries": self.file_entries,
+            "skipped": list(self.skipped),
+        }
+
+
+def entry_from_lake_manifest(manifest_path: Path, lake_root: Path) -> CatalogueEntry:
+    """Hash-pinned entry from a DataLake ``*.manifest.json`` (truth = manifest)."""
+    try:
+        payload = json.loads(manifest_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        raise CatalogueError(f"unreadable lake manifest {manifest_path}: {exc}") from exc
+    required = ("dataset", "content_hash", "tier", "uri", "first_available_at")
+    missing = [k for k in required if k not in payload]
+    if missing:
+        raise CatalogueError(f"lake manifest {manifest_path} missing {missing}")
+    artifact = lake_root / str(payload["uri"])
+    size = artifact.stat().st_size if artifact.is_file() else 0
+    day = str(payload["first_available_at"])[:10]
+    return CatalogueEntry(
+        dataset_id=str(payload.get("artifact_id") or payload["content_hash"]),
+        dataset_name=str(payload["dataset"]),
+        provider=None,
+        source=None,
+        tier="warm",
+        processing_tier=str(payload["tier"]),
+        date_start=day,
+        date_end=day,
+        artifact_type="lake-parquet",
+        sha256=str(payload["content_hash"]),
+        size_bytes=size,
+        provenance=str(manifest_path.resolve()),
+        source_path=str(artifact.resolve()) if artifact.is_file() else str(payload["uri"]),
+        version=str(payload.get("schema_version") or "v1"),
+        created_at=str(payload["first_available_at"]),
+    )
+
+
+def entry_from_compaction_manifest(manifest_path: Path) -> CatalogueEntry:
+    """Entry for a spool compaction archive from its ``*.tar.gz.manifest.json``."""
+    try:
+        payload = json.loads(manifest_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        raise CatalogueError(f"unreadable compaction manifest {manifest_path}: {exc}") from exc
+    # Suffix chain is "<name>.tar.gz.manifest.json": name.tar.gz is the archive.
+    archive = Path(str(manifest_path)[: -len(".manifest.json")])
+    digest = str(payload.get("archive_sha256") or "")
+    if len(digest) != 64:
+        # Fall back to hashing the archive itself; never guess a checksum.
+        if not archive.is_file():
+            raise CatalogueError(f"compaction manifest {manifest_path} has no archive hash")
+        digest = _sha256_file(archive)
+    size = archive.stat().st_size if archive.is_file() else int(payload.get("archive_bytes") or 0)
+    return CatalogueEntry(
+        dataset_id=archive.stem or archive.name,
+        dataset_name=archive.name.removesuffix(".tar.gz") or "spool-compaction",
+        tier="cold",
+        artifact_type="spool-archive",
+        sha256=digest,
+        size_bytes=size,
+        provenance=str(manifest_path.resolve()),
+        source_path=str(archive.resolve()),
+        version=str(payload.get("schema") or "v1"),
+    )
+
+
+class StorageCatalogue:
+    """SQLite catalogue (WAL). Idempotent registration on (sha256, version)."""
+
+    def __init__(self, database_path: Path) -> None:
+        self.database_path = Path(database_path)
+        self.database_path.parent.mkdir(parents=True, exist_ok=True)
+        self._initialize()
+
+    # -- plumbing ---------------------------------------------------------
+    def _connect(self) -> sqlite3.Connection:
+        conn = sqlite3.connect(self.database_path)
+        conn.row_factory = sqlite3.Row
+        conn.execute("PRAGMA journal_mode=WAL")
+        conn.execute("PRAGMA busy_timeout=5000")
+        conn.execute("PRAGMA synchronous=FULL")
+        conn.execute("PRAGMA foreign_keys=ON")
+        return conn
+
+    def _initialize(self) -> None:
+        with self._connect() as conn:
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS catalogue_entries (
+                    row_id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    dataset_id TEXT NOT NULL,
+                    dataset_name TEXT NOT NULL,
+                    provider TEXT,
+                    source TEXT,
+                    tier TEXT NOT NULL,
+                    processing_tier TEXT,
+                    date_start TEXT,
+                    date_end TEXT,
+                    experiment_ref TEXT,
+                    artifact_type TEXT NOT NULL,
+                    sha256 TEXT NOT NULL,
+                    size_bytes INTEGER NOT NULL DEFAULT 0,
+                    provenance TEXT,
+                    source_path TEXT,
+                    version TEXT NOT NULL,
+                    created_at TEXT,
+                    registered_at TEXT NOT NULL,
+                    UNIQUE (sha256, version)
+                )
+                """
+            )
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS catalogue_tickers (
+                    row_id INTEGER NOT NULL REFERENCES catalogue_entries(row_id) ON DELETE CASCADE,
+                    ticker TEXT NOT NULL,
+                    PRIMARY KEY (row_id, ticker)
+                )
+                """
+            )
+            for col in (
+                "dataset_name",
+                "provider",
+                "tier",
+                "processing_tier",
+                "artifact_type",
+                "experiment_ref",
+                "date_start",
+                "date_end",
+                "sha256",
+            ):
+                conn.execute(
+                    f"CREATE INDEX IF NOT EXISTS idx_cat_{col} ON catalogue_entries({col})"
+                )
+
+    # -- registration -----------------------------------------------------
+    def register(self, entry: CatalogueEntry) -> tuple[CatalogueEntry, bool]:
+        """Insert idempotently. Returns (stored entry, created?)."""
+        stored = replace(entry, registered_at=entry.registered_at or _now_iso())
+        with self._connect() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            existing = conn.execute(
+                "SELECT row_id FROM catalogue_entries WHERE sha256=? AND version=?",
+                (stored.sha256, stored.version),
+            ).fetchone()
+            if existing is not None:
+                row_id = int(existing["row_id"])
+                created = False
+            else:
+                cur = conn.execute(
+                    """INSERT INTO catalogue_entries
+                       (dataset_id,dataset_name,provider,source,tier,processing_tier,
+                        date_start,date_end,experiment_ref,artifact_type,sha256,size_bytes,
+                        provenance,source_path,version,created_at,registered_at)
+                       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                    (
+                        stored.dataset_id,
+                        stored.dataset_name,
+                        stored.provider,
+                        stored.source,
+                        stored.tier,
+                        stored.processing_tier,
+                        stored.date_start,
+                        stored.date_end,
+                        stored.experiment_ref,
+                        stored.artifact_type,
+                        stored.sha256,
+                        stored.size_bytes,
+                        stored.provenance,
+                        stored.source_path,
+                        stored.version,
+                        stored.created_at,
+                        stored.registered_at,
+                    ),
+                )
+                row_id = int(cur.lastrowid)
+                conn.executemany(
+                    "INSERT OR IGNORE INTO catalogue_tickers(row_id,ticker) VALUES (?,?)",
+                    [(row_id, t) for t in stored.tickers],
+                )
+                created = True
+        return self._get_by_row(row_id), created
+
+    def register_path(
+        self,
+        path: Path,
+        *,
+        dataset_name: str | None = None,
+        dataset_id: str | None = None,
+        provider: str | None = None,
+        source: str | None = None,
+        tier: str = "warm",
+        processing_tier: str | None = None,
+        tickers: Iterable[str] = (),
+        date_start: date | datetime | str | None = None,
+        date_end: date | datetime | str | None = None,
+        experiment_ref: str | None = None,
+        artifact_type: str = "file",
+        version: str = "v1",
+        provenance: str | None = None,
+        sha256: str | None = None,
+    ) -> tuple[CatalogueEntry, bool]:
+        """Register a real file, hashing it (streaming) unless ``sha256`` given."""
+        path = Path(path)
+        if path.is_symlink() or not path.is_file():
+            raise CatalogueError(f"not a regular file: {path}")
+        stat = path.stat()
+        entry = CatalogueEntry(
+            dataset_id=dataset_id or path.stem or path.name,
+            dataset_name=dataset_name or path.stem or path.name,
+            provider=provider,
+            source=source,
+            tier=tier,
+            processing_tier=processing_tier,
+            tickers=tuple(tickers),
+            date_start=_iso(date_start),
+            date_end=_iso(date_end),
+            experiment_ref=experiment_ref,
+            artifact_type=artifact_type,
+            sha256=sha256 or _sha256_file(path),
+            size_bytes=stat.st_size,
+            provenance=provenance or str(path.resolve()),
+            source_path=str(path.resolve()),
+            version=version,
+            created_at=datetime.fromtimestamp(stat.st_mtime, UTC).isoformat(),
+        )
+        return self.register(entry)
+
+    def register_manifest(
+        self,
+        manifest_path: Path,
+        *,
+        lake_root: Path | None = None,
+        **overrides: object,
+    ) -> tuple[CatalogueEntry, bool]:
+        """Register from an existing manifest (lake or compaction pattern)."""
+        path = Path(manifest_path)
+        if path.name.endswith(".tar.gz.manifest.json"):
+            entry = entry_from_compaction_manifest(path)
+        elif path.name.endswith(".manifest.json"):
+            entry = entry_from_lake_manifest(path, lake_root or path.parent)
+        else:
+            raise CatalogueError(f"unrecognized manifest name: {path.name}")
+        if overrides:
+            entry = replace(entry, **overrides)  # type: ignore[arg-type]
+        return self.register(entry)
+
+    # -- query ------------------------------------------------------------
+    def query(
+        self,
+        *,
+        dataset_id: str | None = None,
+        dataset_name: str | None = None,
+        provider: str | None = None,
+        source: str | None = None,
+        ticker: str | None = None,
+        date_start: date | datetime | str | None = None,
+        date_end: date | datetime | str | None = None,
+        checksum_prefix: str | None = None,
+        sha256: str | None = None,
+        artifact_type: str | None = None,
+        tier: str | None = None,
+        processing_tier: str | None = None,
+        experiment_ref: str | None = None,
+        version: str | None = None,
+        limit: int | None = None,
+    ) -> list[CatalogueEntry]:
+        """Filter by any field combination. Date bounds use overlap semantics:
+        an entry matches when its [date_start, date_end] intersects the query
+        window (NULL bounds are open-ended)."""
+        clauses: list[str] = []
+        params: list[object] = []
+        for column, value in (
+            ("dataset_id", dataset_id),
+            ("dataset_name", dataset_name),
+            ("provider", provider),
+            ("source", source),
+            ("artifact_type", artifact_type),
+            ("tier", tier),
+            ("processing_tier", processing_tier),
+            ("experiment_ref", experiment_ref),
+            ("version", version),
+        ):
+            if value is not None:
+                clauses.append(f"e.{column}=?")
+                params.append(value)
+        if sha256 is not None:
+            clauses.append("e.sha256=?")
+            params.append(sha256.lower())
+        if checksum_prefix is not None:
+            prefix = checksum_prefix.lower()
+            if not prefix or any(c not in _HEX for c in prefix):
+                raise ValueError("checksum_prefix must be non-empty hex")
+            clauses.append("e.sha256 LIKE ?")
+            params.append(prefix + "%")
+        q_start, q_end = _iso(date_start), _iso(date_end)  # type: ignore[arg-type]
+        if q_end is not None:
+            clauses.append("(e.date_start IS NULL OR e.date_start<=?)")
+            params.append(q_end)
+        if q_start is not None:
+            clauses.append("(e.date_end IS NULL OR e.date_end>=?)")
+            params.append(q_start)
+        join = ""
+        if ticker is not None:
+            join = "JOIN catalogue_tickers t ON t.row_id=e.row_id AND t.ticker=?"
+            params.append(ticker.upper())
+        where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+        sql = (
+            f"SELECT e.* FROM catalogue_entries e {join} {where} ORDER BY e.registered_at, e.row_id"
+        )
+        if limit is not None:
+            sql += " LIMIT ?"
+            params.append(limit)
+        with self._connect() as conn:
+            rows = conn.execute(sql, params).fetchall()
+            return [self._row_to_entry(conn, r) for r in rows]
+
+    def count(self) -> int:
+        with self._connect() as conn:
+            return int(conn.execute("SELECT COUNT(*) FROM catalogue_entries").fetchone()[0])
+
+    def _get_by_row(self, row_id: int) -> CatalogueEntry:
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT * FROM catalogue_entries WHERE row_id=?", (row_id,)
+            ).fetchone()
+            if row is None:
+                raise CatalogueError(f"catalogue row {row_id} vanished")
+            return self._row_to_entry(conn, row)
+
+    @staticmethod
+    def _row_to_entry(conn: sqlite3.Connection, row: sqlite3.Row) -> CatalogueEntry:
+        tickers = tuple(
+            r[0]
+            for r in conn.execute(
+                "SELECT ticker FROM catalogue_tickers WHERE row_id=? ORDER BY ticker",
+                (row["row_id"],),
+            )
+        )
+        return CatalogueEntry(
+            dataset_id=row["dataset_id"],
+            dataset_name=row["dataset_name"],
+            provider=row["provider"],
+            source=row["source"],
+            tier=row["tier"],
+            processing_tier=row["processing_tier"],
+            tickers=tickers,
+            date_start=row["date_start"],
+            date_end=row["date_end"],
+            experiment_ref=row["experiment_ref"],
+            artifact_type=row["artifact_type"],
+            sha256=row["sha256"],
+            size_bytes=int(row["size_bytes"]),
+            provenance=row["provenance"],
+            source_path=row["source_path"],
+            version=row["version"],
+            created_at=row["created_at"],
+            registered_at=row["registered_at"],
+        )
+
+    # -- snapshot export/import -------------------------------------------
+    def export_snapshot(self, destination: Path) -> dict[str, object]:
+        """Write a canonical JSON snapshot + its SHA-256. Exclusive-create."""
+        destination = Path(destination)
+        entries = [e.to_dict() for e in self.query()]
+        digest = hashlib.sha256(_canonical(entries)).hexdigest()
+        snapshot: dict[str, object] = {
+            "schema": SNAPSHOT_SCHEMA,
+            "exported_at": _now_iso(),
+            "count": len(entries),
+            "snapshot_sha256": digest,
+            "entries": entries,
+        }
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        tmp = destination.with_suffix(destination.suffix + ".tmp")
+        tmp.write_bytes(_canonical(snapshot))
+        with tmp.open("rb") as fh:
+            os.fsync(fh.fileno())
+        os.replace(tmp, destination)
+        _fsync_dir(destination.parent)
+        return snapshot
+
+    def import_snapshot(
+        self,
+        source: Path | None = None,
+        *,
+        entries: Sequence[dict[str, object]] | None = None,
+        expected_sha256: str | None = None,
+    ) -> dict[str, int]:
+        """Verify a snapshot's SHA-256, then idempotently register its rows.
+
+        Reads the snapshot at ``source`` unless ``entries`` is given (then
+        ``expected_sha256`` is required and verified against them).
+        """
+        payload: dict[str, object] = {}
+        if entries is None:
+            if source is None:
+                raise CatalogueError("import_snapshot needs a source path or entries")
+            try:
+                payload = json.loads(Path(source).read_text(encoding="utf-8"))
+            except (OSError, ValueError) as exc:
+                raise CatalogueError(f"unreadable catalogue snapshot {source}: {exc}") from exc
+            if payload.get("schema") != SNAPSHOT_SCHEMA:
+                raise CatalogueError(f"snapshot schema mismatch: {payload.get('schema')!r}")
+            raw_entries = payload.get("entries")
+            expected = payload.get("snapshot_sha256")
+            if not isinstance(raw_entries, list) or not isinstance(expected, str):
+                raise CatalogueError("snapshot missing entries/snapshot_sha256")
+            entries = raw_entries
+        else:
+            if expected_sha256 is None:
+                raise CatalogueError("entries import requires expected_sha256")
+            expected = expected_sha256
+        actual = hashlib.sha256(_canonical(list(entries))).hexdigest()
+        if actual != expected:
+            raise CatalogueError("catalogue snapshot sha256 mismatch; refusing import")
+        if "count" in payload and payload["count"] != len(entries):
+            raise CatalogueError("catalogue snapshot count mismatch; refusing import")
+        created = existing = 0
+        for raw in entries:
+            _, was_created = self.register(CatalogueEntry.from_dict(dict(raw)))
+            created += was_created
+            existing += not was_created
+        return {"created": created, "existing": existing, "total": len(entries)}
+
+    # -- rebuild from scan --------------------------------------------------
+    def rebuild_from_scan(
+        self,
+        root: Path,
+        *,
+        tier: str = "warm",
+        provider: str | None = None,
+        experiment_ref: str | None = None,
+        hash_files: bool = True,
+        max_files: int | None = None,
+    ) -> RebuildReport:
+        """Read-only scan of ``root``: register every lake/compaction manifest
+        (hash-pinned from the manifest itself) and, with ``hash_files``,
+        every other regular file (streaming SHA-256). Symlinks, the
+        catalogue DB itself, and unreadable entries are skipped with a
+        recorded reason. Nothing under ``root`` is written or moved."""
+        root = Path(root).resolve()
+        registered = already = manifest_n = file_n = 0
+        skipped: list[dict[str, object]] = []
+
+        def note_skip(path: Path, reason: str) -> None:
+            skipped.append({"path": str(path), "reason": reason})
+
+        # Collect first, then process manifests before loose files so an
+        # artifact pinned by its manifest is not double-counted as a file.
+        candidates: list[Path] = []
+        for dirpath, dirnames, filenames in os.walk(root):
+            dirnames.sort()
+            candidates.extend(Path(dirpath) / n for n in sorted(filenames))
+        manifests = [p for p in candidates if p.name.endswith(".manifest.json")]
+        loose = [p for p in candidates if not p.name.endswith(".manifest.json")]
+        covered: set[Path] = set()
+        seen = 0
+
+        def take_slot(path: Path) -> bool:
+            nonlocal seen
+            if path.resolve() == self.database_path.resolve():
+                note_skip(path, "catalogue_db_itself")
+                return False
+            if path.name.endswith((".sqlite3", "-wal", "-shm")):
+                note_skip(path, "sqlite_sidecar_or_db")
+                return False
+            if max_files is not None and seen >= max_files:
+                note_skip(path, "max_files_cap")
+                return False
+            seen += 1
+            return True
+
+        for path in manifests:
+            if not take_slot(path):
+                continue
+            try:
+                if path.is_symlink():
+                    note_skip(path, "symlink")
+                    continue
+                entry = self._entry_for_manifest(path)
+                _, created = self.register(entry)
+                manifest_n += 1
+                if entry.source_path:
+                    covered.add(Path(entry.source_path).resolve())
+            except (CatalogueError, OSError, ValueError) as exc:
+                note_skip(path, f"error: {exc}")
+                continue
+            if created:
+                registered += 1
+            else:
+                already += 1
+
+        for path in loose:
+            if path.resolve() in covered:
+                note_skip(path, "covered_by_manifest")
+                continue
+            if not take_slot(path):
+                continue
+            try:
+                if path.is_symlink():
+                    note_skip(path, "symlink")
+                    continue
+                if not hash_files:
+                    note_skip(path, "hash_files_disabled")
+                    continue
+                _, created = self.register_path(
+                    path, tier=tier, provider=provider, experiment_ref=experiment_ref
+                )
+                file_n += 1
+            except (CatalogueError, OSError, ValueError) as exc:
+                note_skip(path, f"error: {exc}")
+                continue
+            if created:
+                registered += 1
+            else:
+                already += 1
+        return RebuildReport(
+            root=str(root),
+            registered=registered,
+            already_present=already,
+            manifest_entries=manifest_n,
+            file_entries=file_n,
+            skipped=tuple(skipped),
+        )
+
+    def _entry_for_manifest(self, manifest_path: Path) -> CatalogueEntry:
+        if manifest_path.name.endswith(".tar.gz.manifest.json"):
+            return entry_from_compaction_manifest(manifest_path)
+        # Lake manifest: uri is relative to the lake root; walk ancestors
+        # (manifest lives at <root>/<tier>/<dataset>/date=<d>/<hash>.manifest.json)
+        payload = json.loads(manifest_path.read_text(encoding="utf-8"))
+        uri = str(payload.get("uri") or "")
+        for ancestor in manifest_path.parents:
+            if uri and (ancestor / uri).is_file():
+                return entry_from_lake_manifest(manifest_path, ancestor)
+        # Layout <root>/<tier>/<dataset>/date=<d>/<hash>.manifest.json.
+        lake_root = (
+            manifest_path.parents[3] if len(manifest_path.parents) > 3 else manifest_path.parent
+        )
+        return entry_from_lake_manifest(manifest_path, lake_root)
+
+
+def default_catalogue_path(state_root: Path | None = None) -> Path:
+    """$ADVISORAI_STATE_DIR/catalogue.sqlite3, else <repo>/var/advisorai/…
+
+    ``state_root`` overrides both (tests/evidence pass an explicit tmp path).
+    """
+    if state_root is not None:
+        return Path(state_root) / "catalogue.sqlite3"
+    env = os.environ.get("ADVISORAI_STATE_DIR")
+    if env:
+        return Path(env) / "catalogue.sqlite3"
+    # src/advisorai/lake/catalogue.py -> repo root is parents[3]
+    return Path(__file__).resolve().parents[3] / "var" / "advisorai" / "catalogue.sqlite3"
+
+
+__all__ = [
+    "PLACEMENT_TIERS",
+    "SCHEMA",
+    "SNAPSHOT_SCHEMA",
+    "CatalogueEntry",
+    "CatalogueError",
+    "RebuildReport",
+    "StorageCatalogue",
+    "default_catalogue_path",
+    "entry_from_compaction_manifest",
+    "entry_from_lake_manifest",
+]
