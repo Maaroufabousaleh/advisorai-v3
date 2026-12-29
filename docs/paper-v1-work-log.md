@@ -1075,3 +1075,20 @@ docs-only diff); rerun green, noted for monitoring.
 Next: Qlib corrected screening (bounded, informational-only). Still
 blocked: Kronos GPU bench (hold file). Deferred: Campaign 5.
 Owner-only: P06 arming, IBKR, BEA rotation, cooling/power check.
+
+## ATT21 continuation (#373-#375) — 2026-12-29, safety protocol holds
+
+#373 `d85e56a` ATT20 log (quiet-canary phase/full-suite flake on first
+CI run, rerun green — second occurrence, monitoring). #374 `b58b827`
+no — Qlib screen BLOCKED evidence + runner (pyqlib absent from lock;
+incumbent reproduced 0.01785/+417.42%). #375 `17a534b` Qlib sidecar
+screen executed (pyqlib 0.9.7 pinned sidecar, main lock untouched):
+Alpha158+LightGBM IC 0.02154 (Δ+0.0037 vs incumbent) but net +354.61%
+< incumbent +417.42% on turnover 220 vs 42 (5bps) — H1 narrow, H2
+fails, informational-only, no promotion.
+
+Next candidates (CPU-serial queue): turnover-aware Qlib variant as
+preregistered Campaign-5 hypothesis source; quiet-canary flake
+watch; weekly lifecycle refresh. Still blocked: Kronos GPU bench
+(hold file `~/.config/advisorai/gpu-bench.disabled`). Owner-only:
+P06 arming, IBKR paper acct, BEA rotation, cooling/power check.
