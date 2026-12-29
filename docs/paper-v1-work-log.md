@@ -1109,7 +1109,7 @@ cooling/power check.
 
 ## ATT23 continuation (#378-#380) — 2026-12-29, safety protocol holds
 
-#378 `3e4f6d2` ATT22 log. #379 `7ce1d37` lifecycle weekly refresh2:
+#378 `5994899` ATT22 log. #379 `7ce1d37` lifecycle weekly refresh2:
 462/15 unchanged, 0 flips, council chain intact, single GET zero
 inference. #380 `6793609` quiet-canary de-flake: root cause measured
 (~0.09s wall-clock margin; outcome due only at second hourly cycle),
