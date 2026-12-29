@@ -1,0 +1,120 @@
+{
+ "calendar_dev": [
+  "2010-01-04",
+  "2022-12-30",
+  3272
+ ],
+ "comparison": null,
+ "dev_years": [
+  2016,
+  2017,
+  2018,
+  2019,
+  2020,
+  2021,
+  2022
+ ],
+ "elapsed_s": 6.547403812408447,
+ "incumbent_mom12_1": {
+  "ew_net_pct": 281.3631924957098,
+  "fold_wins_vs_ew": 5,
+  "folds": {
+   "2016": {
+    "beat_ew": false,
+    "comp_net_pct": 24.0325642872693,
+    "ew_universe_net_pct": 31.054479250447507,
+    "max_drawdown_pct": -17.814974851304257,
+    "mean_ic": -0.023361999040409802,
+    "spy_net_pct": 20.02837492057601
+   },
+   "2017": {
+    "beat_ew": true,
+    "comp_net_pct": 48.48753862607038,
+    "ew_universe_net_pct": 36.10810866740084,
+    "max_drawdown_pct": -9.28520636373349,
+    "mean_ic": 0.06574021233525713,
+    "spy_net_pct": 22.728865660970076
+   },
+   "2018": {
+    "beat_ew": true,
+    "comp_net_pct": 4.696928949749513,
+    "ew_universe_net_pct": 1.9993454409593214,
+    "max_drawdown_pct": -24.661167263139717,
+    "mean_ic": 0.024957573798501522,
+    "spy_net_pct": -5.835454754445369
+   },
+   "2019": {
+    "beat_ew": true,
+    "comp_net_pct": 40.34527149309795,
+    "ew_universe_net_pct": 37.84442220888886,
+    "max_drawdown_pct": -10.387302183379177,
+    "mean_ic": 0.006531486964447596,
+    "spy_net_pct": 29.168337943287238
+   },
+   "2020": {
+    "beat_ew": true,
+    "comp_net_pct": 64.53977847891146,
+    "ew_universe_net_pct": 46.60748965601012,
+    "max_drawdown_pct": -34.840407510765935,
+    "mean_ic": 0.022981056596174405,
+    "spy_net_pct": 20.03925605753196
+   },
+   "2021": {
+    "beat_ew": false,
+    "comp_net_pct": 2.9102933969581857,
+    "ew_universe_net_pct": 26.236323004224495,
+    "max_drawdown_pct": -19.579486541677294,
+    "mean_ic": -0.03320658023828669,
+    "spy_net_pct": 24.026268536214058
+   },
+   "2022": {
+    "beat_ew": true,
+    "comp_net_pct": 12.644823130172833,
+    "ew_universe_net_pct": -14.394275064392447,
+    "max_drawdown_pct": -17.588691666359267,
+    "mean_ic": 0.06293945676964545,
+    "spy_net_pct": -15.970245754848001
+   }
+  },
+  "max_date_used": "2022-12-30",
+  "max_interval_end": "2022-12-27",
+  "mean_eligible": 98.25619834710744,
+  "mean_ic": 0.017849379935796203,
+  "n_folds": 7,
+  "n_ic_signals": 363,
+  "n_intervals": 363,
+  "one_way_turnover": 42.10000000000003,
+  "pooled_gross_pct": 439.6674813213712,
+  "pooled_max_drawdown_pct": -34.8404075107659,
+  "pooled_net_pct": 417.4174104823662,
+  "span": [
+   "2016-01-11",
+   "2022-12-27"
+  ],
+  "spy_net_pct": 124.82645190602418,
+  "window_end": "2022-12-31"
+ },
+ "informational_only": true,
+ "instruments": 105,
+ "label_expr": "Ref($open,-6)/Ref($open,-1)-1",
+ "manifest_verified_files": 632,
+ "n_jobs": 1,
+ "promotion_path": null,
+ "provider_root": "/home/maaro/omp-campaign3-data/qlib-universe",
+ "qlib": null,
+ "qlib_blocker": {
+  "message": "No module named 'qlib'",
+  "note": "qlib path stopped at import/init in locked env; no pip installs attempted",
+  "traceback_tail": "Traceback (most recent call last):\n  File \"/tmp/omp-qlib-screen/scripts/run_qlib_alpha158_screen.py\", line 279, in main\n    scores, qdiag = run_qlib_path(\n                    ^^^^^^^^^^^^^^\n  File \"/tmp/omp-qlib-screen/scripts/run_qlib_alpha158_screen.py\", line 101, in run_qlib_path\n    import qlib\nModuleNotFoundError: No module named 'qlib'\n",
+  "type": "ModuleNotFoundError"
+ },
+ "screen": "qlib-alpha158-screen-2026-12-29",
+ "survivorship": "HIGH (105 present-day tickers, 0 delisted; not PIT)",
+ "thread_env": {
+  "CUDA_VISIBLE_DEVICES": "",
+  "MKL_NUM_THREADS": "1",
+  "OMP_NUM_THREADS": "1",
+  "OPENBLAS_NUM_THREADS": "1"
+ },
+ "window_label": "dev <=2022-12-31 only; sealed 2023+ never read"
+}
