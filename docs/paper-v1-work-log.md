@@ -1186,3 +1186,15 @@ layers.
 Next: Hermes consumer E2E over streamed endpoint (≤2 calls).
 Still blocked: Kronos GPU bench (hold file). Owner-only: P06, IBKR,
 BEA, cooling/power check.
+
+## ATT29 continuation (#391-#392) — 2026-12-29, safety protocol holds
+
+#391 `7f67b39` ATT28 log. #392 `fc98cd5` Hermes streamed-endpoint
+E2E: leg PASSED over buffered SSE (pairing intact, validator passed,
+2/2 dispatches $0); true incremental unreachable for tool-bearing
+turns — exact 3-link chain recorded (endpoint TEXT/no-tools guard,
+harness wrapper hides stream_complete, adapter tool-delta assembly
+deferred). No incremental claim made.
+
+Next: streaming phase-3 tool-delta assembly. Still blocked: Kronos
+GPU bench (hold file). Owner-only: P06, IBKR, BEA, cooling check.
