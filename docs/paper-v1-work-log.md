@@ -1079,8 +1079,8 @@ Owner-only: P06 arming, IBKR, BEA rotation, cooling/power check.
 ## ATT21 continuation (#373-#375) — 2026-12-29, safety protocol holds
 
 #373 `d85e56a` ATT20 log (quiet-canary phase/full-suite flake on first
-CI run, rerun green — second occurrence, monitoring). #374 `b58b827`
-no — Qlib screen BLOCKED evidence + runner (pyqlib absent from lock;
+CI run, rerun green — second occurrence, monitoring). #374 Qlib
+screen BLOCKED evidence + runner (pyqlib absent from lock;
 incumbent reproduced 0.01785/+417.42%). #375 `17a534b` Qlib sidecar
 screen executed (pyqlib 0.9.7 pinned sidecar, main lock untouched):
 Alpha158+LightGBM IC 0.02154 (Δ+0.0037 vs incumbent) but net +354.61%
