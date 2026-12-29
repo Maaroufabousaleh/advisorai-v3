@@ -1,0 +1,151 @@
+{
+  "item": "I5-BARS",
+  "date": "2026-12-29",
+  "scope": "Hash-pinned AAPL/SPY/TLT bars manifest from EXISTING on-disk snapshots only; no fetch performed (I5 demo text requires qualified dated bars but sanctions no bounded bars fetch for this task; default no-fetch applied)",
+  "source_snapshot": {
+    "name": "etf-daily-2015-2025-v1",
+    "source": "yahoo-finance-chart-v8",
+    "endpoint": "https://query1.finance.yahoo.com/v8/finance/chart",
+    "interval": "1d",
+    "events": "div,split",
+    "currency": "USD",
+    "period1": 1420070400,
+    "period1_utc": "2015-01-01T00:00:00+00:00",
+    "period2": 1767225600,
+    "period2_utc_exclusive": "2026-01-01T00:00:00+00:00",
+    "frozen_at": "2026-11-14T00:54:40.933178+00:00",
+    "license_note": "vendor redistribution terms apply; receipts retained for provenance, not redistributed claims (snapshot manifest verbatim). Bars bytes stay outside git; only hashes/aggregates are committed here.",
+    "local_path_pattern": "~/private-advisorai-data/etf-daily-2015-2025-v1/",
+    "in_git": false,
+    "files": {
+      "bars.json": {
+        "bytes": 830299,
+        "sha256": "86183246194fb71274114b5ef98fe713963ffd98825ceb0592ac06a3af1231e3",
+        "matches_snapshot_manifest_bars_sha256": true,
+        "matches_roadmap_and_test_i7_pin": true
+      },
+      "SPY.raw.json": {
+        "bytes": 305046,
+        "sha256": "3b5ce12539bdb9897f2374635345352cf4a57bff87ae709bd1d11a04fad17e80",
+        "matches_snapshot_manifest_receipt": true
+      },
+      "TLT.raw.json": {
+        "bytes": 310964,
+        "sha256": "32f6e305c4a67032900c649b5a1a5aee3cebb6d020caae0f47f8a9760fff2962",
+        "matches_snapshot_manifest_receipt": true
+      },
+      "manifest.json": {
+        "bytes": 729,
+        "sha256": "b2b5d3388324265a6103fe0f01a9ed59aea58b928b51144155126d312891bb22"
+      }
+    },
+    "verification": "streaming sha256 (64 KiB chunks) under CUDA_VISIBLE_DEVICES='' OMP/MKL/OPENBLAS=1 nice -n 15, 2026-12-29; `sha256sum ~/private-advisorai-data/etf-daily-2015-2025-v1/bars.json` reproduces 86183246...1e3"
+  },
+  "symbols": {
+    "SPY": {
+      "status": "PRESENT_IN_EXISTING_SNAPSHOT",
+      "row_count": 2766,
+      "date_span": ["2015-01-02", "2025-12-31"],
+      "fields_per_bar": ["date", "open", "high", "low", "adj_close", "volume"],
+      "raw_file": "SPY.raw.json",
+      "raw_sha256": "3b5ce12539bdb9897f2374635345352cf4a57bff87ae709bd1d11a04fad17e80",
+      "raw_timestamp_count": 2766,
+      "exchange_per_raw_meta": "NYSEArca",
+      "exchange_timezone_per_raw_meta": "America/New_York",
+      "instrument_type_per_raw_meta": "ETF",
+      "dates_sorted_ascending": true,
+      "duplicate_dates": 0,
+      "null_rows": 0,
+      "adj_close_outside_low_high_count": 0,
+      "max_calendar_gap_days": 4,
+      "max_gap_example": ["2025-08-29", "2025-09-02"]
+    },
+    "TLT": {
+      "status": "PRESENT_IN_EXISTING_SNAPSHOT",
+      "row_count": 2766,
+      "date_span": ["2015-01-02", "2025-12-31"],
+      "fields_per_bar": ["date", "open", "high", "low", "adj_close", "volume"],
+      "raw_file": "TLT.raw.json",
+      "raw_sha256": "32f6e305c4a67032900c649b5a1a5aee3cebb6d020caae0f47f8a9760fff2962",
+      "raw_timestamp_count": 2766,
+      "exchange_per_raw_meta": "NasdaqGM",
+      "exchange_timezone_per_raw_meta": "America/New_York",
+      "instrument_type_per_raw_meta": "ETF",
+      "dates_sorted_ascending": true,
+      "duplicate_dates": 0,
+      "null_rows": 0,
+      "adj_close_outside_low_high_count": 0,
+      "max_calendar_gap_days": 4,
+      "max_gap_example": ["2025-08-29", "2025-09-02"]
+    },
+    "cross_symbol": {
+      "date_sets_identical": true,
+      "note": "same 2766 trading dates for SPY and TLT; max gap 4 calendar days is consistent with holiday weekends but no exchange calendar is stored in the snapshot to verify against"
+    },
+    "AAPL": {
+      "status": "MISSING_NO_BARS_SNAPSHOT_ON_DISK",
+      "row_count": 0,
+      "date_span": null,
+      "bars_sha256": null,
+      "searched": [
+        "~/private-advisorai-data/ (only etf-daily-2015-2025-v1/, symbols SPY/TLT only)",
+        "/tmp/omp-i5-bars worktree (repo tree; no data/research-replay/snapshots/etf-daily-2015-2025-v1/ present)",
+        "/mnt/c/projects/advisorai-v3 + advisorai-v3-continuation + advisorai-v3-research + advisorai-v3-s2-research (filename search *AAPL*/*bars*.json|csv|parquet, depth<=5)",
+        "docs/evidence AAPL manifests are SEC EDGAR submissions/company-facts (i5-sec-edgar-aapl-manifest.json, i5-sec-facts-aapl-assets-manifest.json), not bars",
+        "synthetic-daily-2015-2025-v1 snapshot in sibling checkouts: symbols SPY/TLT only, labelled synthetic-deterministic-v1 NOT market data"
+      ],
+      "note": "No AAPL bars fabricated and none fetched in this task."
+    }
+  },
+  "gaps_vs_i5_demo": [
+    {
+      "id": "G1",
+      "severity": "blocker_for_demo_leg",
+      "gap": "AAPL bars absent: I5 demo requires 'qualified dated AAPL, SPY and TLT bars'; only SPY/TLT bars exist on disk. AAPL exists only as SEC filings/facts snapshots, which are not bars.",
+      "remedy": "A future sanctioned bounded fetch/snapshot for AAPL daily bars (same Yahoo chart-v8 path or a qualified feed per I5 tool choices), frozen with raw receipt + manifest, then append here. Not done in this task (no-fetch default)."
+    },
+    {
+      "id": "G2",
+      "severity": "coverage",
+      "gap": "SPY/TLT bars end 2025-12-31 (period2 2026-01-01 exclusive, frozen 2026-11-14). No 2026 bars; any demo cutoff in 2026 has no bars leg for any of the three symbols.",
+      "remedy": "Extend the frozen snapshot with a re-fetch under a new versioned snapshot id; do not mutate etf-daily-2015-2025-v1 (its hash is pinned by roadmap/test_i7_qlib)."
+    },
+    {
+      "id": "G3",
+      "severity": "qualification",
+      "gap": "No per-bar PIT availability: bars.json carries date only; first_available_at/event/ingestion timestamps required by I5 Tests are absent (snapshot-level frozen_at only). replay.py assigns first_available_at=obs.cutoff by construction. 'Read as it would have been known at a historical cutoff' is therefore inferred from bar date, not recorded.",
+      "remedy": "Normalizer that stamps per-bar first_available_at (e.g. close of bar date in America/New_York) + ingestion time at freeze, from the existing raw receipts."
+    },
+    {
+      "id": "G4",
+      "severity": "qualification",
+      "gap": "No exchange calendar stored: 4-day max gaps are holiday-weekend-consistent but unverified against NYSE/Nasdaq calendars in-snapshot; missing-range detection at demo time cannot distinguish holiday from outage.",
+      "remedy": "Record calendar id/version in the snapshot manifest and assert expected trading days == present days at freeze."
+    },
+    {
+      "id": "G5",
+      "severity": "qualification",
+      "gap": "Single publisher (Yahoo chart v8); no independent secondary-feed comparison for these bars. I5 Tests require not counting two wrappers of one publisher as independent.",
+      "remedy": "Cross-check a bounded slice against a second qualified feed (I5 tool choices: Alpaca historical SIP / secondary EOD) and record agreement."
+    },
+    {
+      "id": "G6",
+      "severity": "adjustments",
+      "gap": "No separate unadjusted close: bars store open/high/low/adj_close/volume only. Prior audit (roadmap I7.1c) refuted adjusted-close mixing (adj_close inside [low,high] 2766/2766 per symbol, re-verified here 0 outside), but unadjusted prices cannot be reconstructed from this snapshot; corporate-action handling is events=div,split at fetch, not per-bar flags.",
+      "remedy": "If a consumer needs unadjusted OHLC, freeze raw + adjusted series side by side in a successor snapshot."
+    },
+    {
+      "id": "G7",
+      "severity": "provenance",
+      "gap": "Bytes are private/local only (~/private-advisorai-data/, license note in snapshot manifest); not in git and not reproducible from the repo alone. This manifest pins hashes/aggregates only, following the established pattern.",
+      "remedy": "None without rights review; consumers must reproduce the fetch or obtain the frozen snapshot out-of-band and verify bars_sha256=86183246...1e3."
+    }
+  ],
+  "not_claimed": [
+    "I5 PASS or qualified/PIT-complete bars (gaps G1-G7 open)",
+    "AAPL bars of any provenance",
+    "2026 bars coverage",
+    "redistribution rights for the private bars bytes",
+    "any fetch, credential use, or order"
+  ]
+}
