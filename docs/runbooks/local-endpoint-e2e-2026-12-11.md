@@ -742,3 +742,33 @@ Gate refusal (exit 2 without the env flag, no evidence written) is
 covered by `tests/native_delivery/test_paper_to_code_endpoint.py`.
 CPU-only serial execution (`CUDA_VISIBLE_DEVICES=""`, thread caps,
 `nice -n 15`) was used for the recorded run.
+
+## Addendum 2026-12-29 — Hermes consumer over the true-streamed endpoint (post-#390)
+
+One bounded leg (branch `omp/hermes-stream`, base `fc91db8` incl. #390):
+same #347 shape (`--direct-streaming --phases hermes-only`, super-vl
+primary, `--max-output-tokens 8192`, 180 s wall, retries 0, ≥20 s
+spacing, $0 ceilings). Full record:
+`local-endpoint-e2e-hermes-stream-true-2026-12-29.md` + `.json`;
+offline probe: `local-endpoint-e2e-hermes-stream-probe-2026-12-29.json`.
+
+| Item | Result |
+|---|---|
+| Dispatches | **2 / 2** counted at dispatch, retries 0, $0 billed/estimated both turns |
+| Turn 1 | `tool_optional`, tools present, `write_file` first-try (`tool_calls` finish), Nvidia `nemotron-3.5-super-vl-20261015:free`, 25.534 s delegate elapsed |
+| Turn 2 | Same tools/mode, plain-text `stop`; tool-result `tool_call_id` == turn-1 call id `call-fc1f2785-…` (pairing intact); Hermes exit 0, `completed=true` |
+| Artifact | SHA-256 `7b534f8e…cb7e6`; validator **passed** |
+| Streaming path actually taken | **Buffered SSE**, not incremental (runner records `direct_endpoint_buffered_sse`) |
+
+Exact cause (no Hermes rejection; nothing forced): the endpoint relays
+incrementally only for TEXT + no-tools requests
+(`local_endpoint.py` streaming guard), the harness
+`LoggingCacheDelegate` exposes no `stream_complete` (inner FreeFirst
+does, post-#390), and adapter/relay tool streaming is the deferred
+phase-1 slice. Offline gated probe (0 dispatches): TEXT/no-tools →
+first content 33 ms vs total 1036 ms (incremental ✓); tools present →
+`stream_complete` 0 calls, all events after `complete()` returns
+(buffered). Recommendation recorded in the evidence file: keep buffered
+fallback for tool-bearing `stream=true` until the tool-streaming slice
+lands; Hermes incremental tool-call acceptance remains unproven/
+unreachable today.
