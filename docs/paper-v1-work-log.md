@@ -1319,3 +1319,14 @@ session end. Preparation for I9 test 3/P09, not closure.
 
 Next ranked CPU item: I5 split/dividend fixture. Still blocked:
 Kronos GPU bench (hold file). Owner-only: P06, IBKR, BEA, cooling.
+
+## ATT40 continuation (#414-#415) — 2026-12-29, safety protocol holds
+
+#414 `22e83de` ATT39 log. #415 `5a3c1f6` I5 split/dividend fixture
+(I5-SPLITFIX): PIT-adjusted series derived only from actions known
+at cutoff (both timestamps gated), split/dividend math hand-verified,
+fail-closed set pinned, existing loaders reused. Fixture leg only;
+I5 demo not claimed closed.
+
+Next ranked CPU item: I5 SEC amendment chain. Still blocked: Kronos
+GPU bench (hold file). Owner-only: P06, IBKR, BEA, cooling.
