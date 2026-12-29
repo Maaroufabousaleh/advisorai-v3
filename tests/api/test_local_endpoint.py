@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import hashlib
 import json
+import queue
 import subprocess
 import sys
+import threading
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -630,6 +632,244 @@ def test_stream_false_unchanged_json() -> None:
     assert response.json()["object"] == "chat.completion"
     assert response.json()["choices"][0]["message"]["content"] == "echo:hello"
     assert len(fast.requests) == 1
+
+
+def test_stream_chunk_ordering_terminator_and_usage_position() -> None:
+    """Buffered SSE invariants Hermes/OpenAI parsers depend on: role chunk
+    first, content chunks in order, exactly one finish chunk, the optional
+    usage chunk last, and exactly one [DONE] terminator as the final bytes.
+    """
+
+    for include_usage in (False, True):
+        client, fast, *_ = _client_and_fakes()
+        extra: dict[str, object] = {"stream": True}
+        if include_usage:
+            extra["stream_options"] = {"include_usage": True}
+        response = client.post(
+            "/v1/chat/completions",
+            json=_chat(ADVISOR_FAST, **extra),
+            headers=_auth("owner-secret"),
+        )
+        assert response.status_code == 200
+        body = response.text
+        assert body.count("data: [DONE]") == 1
+        assert body.rstrip().endswith("data: [DONE]")
+        events, done = _parse_sse(body)
+        assert done
+        assert events[0]["choices"][0]["delta"] == {"role": "assistant", "content": ""}
+        assert all(
+            event["id"] == events[0]["id"]
+            and event["object"] == "chat.completion.chunk"
+            and event["model"] == events[0]["model"]
+            and event["created"] == events[0]["created"]
+            for event in events
+        )
+        finish_positions = [
+            index
+            for index, event in enumerate(events)
+            if event.get("choices") and event["choices"][0].get("finish_reason")
+        ]
+        expected_finish = len(events) - 2 if include_usage else len(events) - 1
+        assert finish_positions == [expected_finish]
+        finish_event = events[expected_finish]
+        assert finish_event["choices"][0]["delta"] == {}
+        assert finish_event["choices"][0]["finish_reason"] == "stop"
+        assert all(
+            event["choices"][0].get("finish_reason") is None
+            for index, event in enumerate(events)
+            if index != expected_finish and event.get("choices")
+        )
+        if include_usage:
+            assert events[-1].get("choices") == []
+            assert events[-1]["usage"]["total_tokens"] == 8
+        else:
+            assert all("usage" not in event for event in events)
+        assert len(fast.requests) == 1
+
+
+class _ExactContentGateway:
+    """Returns one fixed content verbatim; never touches a network."""
+
+    name = "exact_gateway"
+
+    def __init__(self, content: str) -> None:
+        self.route = GatewayRoute(
+            provider="fake-provider", model="exact-model", gateway="fake-gateway"
+        )
+        self.content = content
+        self.requests: list[GatewayRequest] = []
+
+    def complete(self, request: GatewayRequest) -> GatewayResponse:
+        self.requests.append(request)
+        return GatewayResponse(
+            request_id=request.request_id,
+            route=request.route,
+            requested_route=request.route,
+            content=self.content,
+            latency_ms=1,
+            input_tokens=3,
+            output_tokens=5,
+            estimated_cost_usd=0,
+            actual_provider=self.route.provider,
+            actual_model=self.route.model,
+            actual_gateway=self.route.gateway,
+        )
+
+
+# Leading/trailing whitespace is stripped at the typed GatewayResponse
+# boundary (str_strip_whitespace in ports.py) before either renderer runs;
+# these cases pin losslessness of everything inside that contract.
+@pytest.mark.parametrize(
+    "content",
+    [
+        "padded  double  spaces",
+        "tabs\tnewlines\nand\r\nCRLF end",
+        "héllo 🌍 ünïcode ✓",
+        "oneword",
+    ],
+)
+def test_stream_reassembly_is_lossless_and_matches_nonstream(content: str) -> None:
+    exact = _ExactContentGateway(content)
+    app = create_local_endpoint_app(
+        tokens=(_token("owner", "owner-secret", privacy="restricted"),),
+        profiles=_profiles(exact, FakeGateway()),  # type: ignore[arg-type]
+    )
+    client = TestClient(app)
+    streamed = client.post(
+        "/v1/chat/completions",
+        json=_chat(ADVISOR_FAST, stream=True),
+        headers=_auth("owner-secret"),
+    )
+    assert streamed.status_code == 200
+    events, done = _parse_sse(streamed.text)
+    assert done
+    assert _sse_content(events) == content
+
+    plain = client.post(
+        "/v1/chat/completions",
+        json=_chat(ADVISOR_FAST, stream=False),
+        headers=_auth("owner-secret"),
+    )
+    assert plain.status_code == 200
+    assert plain.json()["choices"][0]["message"]["content"] == content
+    assert len(exact.requests) == 2
+
+
+def test_stream_true_is_buffered_no_chunk_before_complete_returns() -> None:
+    """Gap pin (2026-12-29): stream=true emits nothing until complete() returns.
+
+    Delegates on ModelGatewayPort expose complete() only (no token-streaming
+    surface anywhere in the policy/tier/free-first/adapter chain), so
+    time-to-first-token equals full generation time by construction. When a
+    true streaming surface lands, flip this test to assert incremental
+    emission before completion. See
+    docs/runbooks/local-endpoint-streaming-gap-2026-12-29.md.
+    """
+
+    release = threading.Event()
+    entered = threading.Event()
+    recorder = GatewayRecorder()
+
+    class GatedGateway:
+        name = "gated_gateway"
+
+        def __init__(self) -> None:
+            self.route = GatewayRoute(
+                provider="fake-provider", model="gated-model", gateway="fake-gateway"
+            )
+            self.requests: list[GatewayRequest] = []
+
+        def complete(self, request: GatewayRequest) -> GatewayResponse:
+            self.requests.append(request)
+            entered.set()
+            assert release.wait(timeout=10)
+            return GatewayResponse(
+                request_id=request.request_id,
+                route=request.route,
+                requested_route=request.route,
+                content="echo:gated",
+                latency_ms=1,
+                input_tokens=3,
+                output_tokens=5,
+                estimated_cost_usd=0,
+                actual_provider=self.route.provider,
+                actual_model=self.route.model,
+                actual_gateway=self.route.gateway,
+            )
+
+    gated = GatedGateway()
+    app = create_local_endpoint_app(
+        tokens=(_token("owner", "owner-secret", privacy="restricted"),),
+        profiles=_profiles(gated, FakeGateway()),  # type: ignore[arg-type]
+        recorder=recorder,
+    )
+    received: queue.Queue[object] = queue.Queue()
+
+    def consume() -> None:
+        try:
+            with TestClient(app).stream(
+                "POST",
+                "/v1/chat/completions",
+                json=_chat(ADVISOR_FAST, stream=True),
+                headers=_auth("owner-secret"),
+            ) as response:
+                assert response.status_code == 200
+                for chunk in response.iter_bytes():
+                    received.put(chunk)
+        except Exception as exc:  # surfaced in the main thread below
+            received.put(exc)
+
+    worker = threading.Thread(target=consume, daemon=True)
+    worker.start()
+    try:
+        assert entered.wait(timeout=10)
+        with pytest.raises(queue.Empty):
+            received.get(timeout=0.75)
+    finally:
+        release.set()
+    worker.join(timeout=10)
+    assert not worker.is_alive()
+    parts: list[bytes] = []
+    while not received.empty():
+        item = received.get_nowait()
+        if isinstance(item, Exception):
+            raise item
+        assert isinstance(item, bytes)
+        parts.append(item)
+    events, done = _parse_sse(b"".join(parts).decode())
+    assert done
+    assert _sse_content(events) == "echo:gated"
+    assert len(gated.requests) == 1
+    assert len(recorder.calls) == 1
+    assert recorder.calls[0].succeeded is True
+
+
+def test_stream_failure_never_emits_sse_bytes_and_records_one_failed_call() -> None:
+    """Mid-stream errors cannot occur in the buffered path: a dispatch
+    failure is a typed JSON error rendered before any chunk, with no
+    ``data:`` framing and no [DONE] terminator in the body."""
+
+    recorder = GatewayRecorder()
+    failing = FakeGateway("boom-model", fail=True)
+    app = create_local_endpoint_app(
+        tokens=(_token("owner", "owner-secret", privacy="restricted"),),
+        profiles=_profiles(failing, FakeGateway()),
+        recorder=recorder,
+    )
+    response = TestClient(app).post(
+        "/v1/chat/completions",
+        json=_chat(ADVISOR_FAST, stream=True),
+        headers=_auth("owner-secret"),
+    )
+    assert response.status_code == 502
+    assert response.headers["content-type"].startswith("application/json")
+    assert response.json()["error"]["code"] == "gateway_failure"
+    assert "data: " not in response.text
+    assert "[DONE]" not in response.text
+    assert "upstream credential" not in response.text
+    assert len(failing.requests) == 1
+    assert len(recorder.calls) == 1
+    assert recorder.calls[0].succeeded is False
 
 
 def test_tools_only_pass_when_profile_allows() -> None:
