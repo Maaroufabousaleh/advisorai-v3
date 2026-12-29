@@ -32,14 +32,20 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from advisorai.collectors.sec_edgar_pit import (  # noqa: E402
     coverage_report as filings_coverage,
+)
+from advisorai.collectors.sec_edgar_pit import (
     fetch_submissions as fetch_sub_v1,
+)
+from advisorai.collectors.sec_edgar_pit import (
     normalize_submissions,
 )
 from advisorai.collectors.sec_facts_pit import (  # noqa: E402
     acceptance_map_from_submissions,
-    coverage_report as facts_coverage,
     fetch_companyconcept,
     normalize_companyconcept,
+)
+from advisorai.collectors.sec_facts_pit import (
+    coverage_report as facts_coverage,
 )
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
