@@ -156,9 +156,9 @@ class LoggingCacheDelegate:
         self._request_is_cacheable = request_is_cacheable
         self._response_is_valid = response_is_valid_for_cache
 
-    def complete(self, request):
+    def _base_entry(self, request):
         messages = [[m.role, m.content] for m in request.messages]
-        entry: dict[str, object] = {
+        return {
             "phase": self._pacing.label,
             "at": datetime.now(UTC).isoformat(),
             "requested_route_model": request.route.model,
@@ -175,6 +175,105 @@ class LoggingCacheDelegate:
             } for m in request.messages],
             "user_contents": [c for r, c in messages if r == "user"],
         }
+
+    @property
+    def supports_tool_streaming(self) -> bool:
+        return getattr(self._inner, "supports_tool_streaming", False) is True
+
+    def stream_complete(self, request):
+        """Getattr-discovered passthrough to the inner delegate's streaming.
+
+        Streamed calls bypass the exact cache entirely (no lookup, no
+        store — mirroring PolicyGateway) but keep the harness bounds: the
+        upstream cap is checked and pacing applied before the inner
+        stream is pulled, and attempts are counted from the recorder at
+        terminal/failure. When the inner delegate has no
+        ``stream_complete``, fall back to the buffered default: one
+        terminal chunk from ``complete()`` (cache/pacing/log included).
+        """
+        from advisorai.ports import GatewayChunk
+
+        inner_stream = getattr(self._inner, "stream_complete", None)
+        if not callable(inner_stream):
+            response = self.complete(request)
+            yield GatewayChunk(
+                request_id=request.request_id,
+                content_delta=response.content,
+                finish_reason=response.finish_reason,
+                input_tokens=response.input_tokens,
+                output_tokens=response.output_tokens,
+                reasoning_tokens=response.reasoning_tokens,
+                provider_request_id=response.provider_request_id,
+                response=response,
+            )
+            return
+        entry = self._base_entry(request)
+        entry.update({"cache_hit": False, "streamed": True})
+        if self._pacing.upstream_attempts >= self._pacing.cap:
+            entry.update({"refused": "e2e_upstream_cap_exhausted"})
+            self._log.append(entry)
+            raise RuntimeError("e2e_upstream_cap_exhausted")
+        self._pacing.pace()
+        before = len(self._recorder.calls)
+        entry["dispatch_started_at"] = datetime.now(UTC).isoformat()
+        self._log.append(entry)
+        started = time.monotonic()
+        spent_done = False
+
+        def _spend() -> int:
+            nonlocal spent_done
+            if spent_done:
+                return int(entry.get("upstream_attempts") or 0)
+            spent_done = True
+            attempts = max(1, len(self._recorder.calls) - before)
+            self._pacing.spent(attempts)
+            entry["upstream_attempts"] = attempts
+            return attempts
+
+        try:
+            for chunk in inner_stream(request):
+                if chunk.response is not None:
+                    response = chunk.response
+                    _spend()
+                    entry.update({
+                        "actual_provider": response.actual_provider,
+                        "actual_model": response.actual_model,
+                        "actual_gateway": response.actual_gateway,
+                        "finish_reason": response.finish_reason,
+                        "tool_calls": [str(c.get("name")) for c in response.tool_calls],
+                        "estimated_cost_usd": response.estimated_cost_usd,
+                        "billed_cost_usd": response.billed_cost_usd,
+                        "input_tokens": response.input_tokens,
+                        "output_tokens": response.output_tokens,
+                        "elapsed_seconds": round(time.monotonic() - started, 3),
+                        "routing_metadata": {k: response.routing_metadata.get(k)
+                                              for k in ("cache_hit", "fallback_reason")},
+                    })
+                    yield chunk
+                    return
+                yield chunk
+            _spend()
+            entry.update({"error": "RuntimeError: provider failure",
+                          "elapsed_seconds": round(time.monotonic() - started, 3)})
+            raise RuntimeError("e2e_stream_ended_without_terminal_chunk")
+        except Exception as exc:
+            _spend()
+            entry.update({"error": f"{type(exc).__name__}: provider failure",
+                          "failure_reason": str(getattr(exc, "reason", "")) or None,
+                          "failure_metadata": getattr(exc, "failure_metadata", None),
+                          "attempt_metadata": getattr(exc, "attempt_metadata", None),
+                          "attempt_records": [
+                              {"model": c.model, "succeeded": c.succeeded,
+                               "error_class": c.error_class, "latency_ms": c.latency_ms}
+                              for c in self._recorder.calls[before:]],
+                          "elapsed_seconds": round(time.monotonic() - started, 3)})
+            raise
+        finally:
+            if not spent_done:
+                _spend()
+
+    def complete(self, request):
+        entry: dict[str, object] = self._base_entry(request)
         cache_key = None
         if self._request_is_cacheable(request):
             cache_key = self._exact_cache_key(
@@ -497,12 +596,14 @@ def run_hermes_leg(smoke, *, hermes_token: str, hermes_venv: Path, hermes_clone:
         if direct_streaming:
             relay_target_port = ENDPOINT_PORT
             result["streaming"] = {
-                "mode": "direct_endpoint_buffered_sse",
+                "mode": "direct_endpoint_streaming",
                 "shim_used": False,
                 "relay_target": f"{ENDPOINT_HOST}:{ENDPOINT_PORT}",
                 "hermes_wall_seconds_cap": wall_seconds,
-                "note": "stream=true accepted by shipped endpoint (#326); "
-                        "buffered: first byte after delegate completes",
+                "note": "stream=true accepted by shipped endpoint; relayed "
+                        "incrementally when the delegate attests tool/text "
+                        "streaming, otherwise buffered SSE after complete() "
+                        "(see delegate_log streamed flag)",
             }
         else:
             shim_server, shim_port = start_stream_shim(shim_stats)

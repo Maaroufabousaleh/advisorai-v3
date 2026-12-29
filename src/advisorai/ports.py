@@ -910,8 +910,10 @@ class GatewayChunk(BaseModel):
     ``content_delta`` is verbatim provider text, including leading and
     trailing whitespace, so no whitespace stripping applies to it (the
     whole-response ``GatewayResponse.content`` contract is unchanged).
-    Tool-call fragments are carried by ``tool_call_index`` for a future
-    assembler; the phase-1 adapter is TEXT-only and never emits them.
+    Tool-call fragments are carried by ``tool_call_index`` (id/name are
+    deltas, arguments concatenate verbatim); concrete adapters emit them
+    only for admitted tool-streaming shapes, and the assembler validates
+    the whole assembled call before the terminal chunk.
     Only the terminal chunk carries ``response``: the fully validated
     whole response (identity, usage, cost) built from the assembled
     deltas, so phase-2 wiring never has to re-derive it.

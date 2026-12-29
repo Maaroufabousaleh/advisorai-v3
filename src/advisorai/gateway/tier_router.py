@@ -941,6 +941,21 @@ class TierRouter:
             attempt_metadata=tuple(attempts),
         )
 
+    @property
+    def supports_tool_streaming(self) -> bool:
+        """True only when every routed delegate attests tool streaming.
+
+        Conservative conjunction across tiers: any complete-only delegate
+        keeps tools-bearing streams on the caller's buffered rendering.
+        """
+        delegates = tuple(
+            entry.adapter for entries in self._delegates.values() for entry in entries
+        )
+        return bool(delegates) and all(
+            getattr(delegate, "supports_tool_streaming", False) is True
+            for delegate in delegates
+        )
+
     def stream_complete(self, request: GatewayRequest) -> Iterator[GatewayChunk]:
         """Stream through the same tier/price/quota gates as ``complete()``.
 

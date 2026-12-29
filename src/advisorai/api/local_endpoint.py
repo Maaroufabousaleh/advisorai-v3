@@ -22,7 +22,14 @@ finished completion is then rendered as OpenAI-compatible chunks, so
 time-to-first-token equals full generation time.  When the delegate exposes
 ``stream_complete`` (getattr-discovered) and the request is TEXT mode with
 no tools, chunks are relayed incrementally as they arrive through the same
-policy/tier/free-first wrappers and recording path; failures before the
+policy/tier/free-first wrappers and recording path; a tools-bearing
+request is relayed incrementally only when the delegate attests
+``supports_tool_streaming`` (a capability distinct from TEXT streaming),
+the mode is TOOL_OPTIONAL/TOOL_REQUIRED, and no structured
+``response_format`` is present — complete-only delegates stay on the
+buffered rendering. Tool-call fragments are forwarded as OpenAI
+``tool_calls`` deltas and the terminal chunk still passes through the
+unchanged whole-response validation/recording path; failures before the
 first chunk stay typed JSON, failures after it terminate the stream without
 ``[DONE]``, and ``first_token_latency_ms`` is recorded additively (buffered
 delegates record ``None``).  See
@@ -1150,12 +1157,19 @@ def create_local_endpoint_app(
                 except StopIteration:
                     return stream_end
 
+            tool_indices_sent: set[int] = set()
             try:
                 while True:
                     chunk = pending
                     pending = None
                     content_delta = chunk.content_delta or ""
-                    if content_delta and first_token_ms is None:
+                    tool_index = chunk.tool_call_index
+                    has_tool_fragment = tool_index is not None and (
+                        chunk.tool_call_id is not None
+                        or chunk.tool_call_name_delta
+                        or chunk.tool_call_arguments_delta
+                    )
+                    if (content_delta or has_tool_fragment) and first_token_ms is None:
                         first_token_ms = max(
                             0, (time.perf_counter_ns() - started_ns) // 1_000_000
                         )
@@ -1164,6 +1178,21 @@ def create_local_endpoint_app(
                         yield _delta_event({"role": "assistant", "content": ""})
                     if content_delta:
                         yield _delta_event({"content": content_delta})
+                    if has_tool_fragment:
+                        assert tool_index is not None
+                        tool_indices_sent.add(tool_index)
+                        tool_delta: dict[str, object] = {"index": tool_index}
+                        if chunk.tool_call_id:
+                            tool_delta["id"] = chunk.tool_call_id
+                            tool_delta["type"] = "function"
+                        function_delta: dict[str, object] = {}
+                        if chunk.tool_call_name_delta:
+                            function_delta["name"] = chunk.tool_call_name_delta
+                        if chunk.tool_call_arguments_delta:
+                            function_delta["arguments"] = chunk.tool_call_arguments_delta
+                        if function_delta:
+                            tool_delta["function"] = function_delta
+                        yield _delta_event({"tool_calls": [tool_delta]})
                     if chunk.response is not None:
                         validated = GatewayResponse.model_validate(chunk.response)
                         state.record(
@@ -1175,6 +1204,37 @@ def create_local_endpoint_app(
                             first_token_latency_ms=first_token_ms,
                         )
                         recorded = True
+                        missing_calls = [
+                            (call_index, call)
+                            for call_index, call in enumerate(validated.tool_calls)
+                            if call_index not in tool_indices_sent
+                        ]
+                        if missing_calls:
+                            yield _delta_event(
+                                {
+                                    "tool_calls": [
+                                        {
+                                            "index": call_index,
+                                            "id": str(
+                                                call.get("id")
+                                                or f"call_{gateway_request.request_id.hex[:16]}_{call_index}"
+                                            ),
+                                            "type": "function",
+                                            "function": {
+                                                "name": str(call.get("name", "")),
+                                                "arguments": (
+                                                    call.get("arguments")
+                                                    if isinstance(call.get("arguments"), str)
+                                                    else json.dumps(
+                                                        call.get("arguments", {}), sort_keys=True
+                                                    )
+                                                ),
+                                            },
+                                        }
+                                        for call_index, call in missing_calls
+                                    ]
+                                }
+                            )
                         yield _delta_event(
                             {},
                             finish_reason=chunk.finish_reason
@@ -1330,11 +1390,19 @@ def create_local_endpoint_app(
         started = time.perf_counter_ns()
         adapter_name = str(getattr(delegate, "name", type(delegate).__name__))
         stream_complete = getattr(delegate, "stream_complete", None) if payload.stream else None
-        if (
-            payload.stream
-            and callable(stream_complete)
-            and not tools
-            and gateway_request.invocation_mode is GatewayInvocationMode.TEXT
+        tool_stream_eligible = (
+            bool(tools)
+            and gateway_request.invocation_mode
+            in {GatewayInvocationMode.TOOL_OPTIONAL, GatewayInvocationMode.TOOL_REQUIRED}
+            and payload.response_format is None
+            and getattr(delegate, "supports_tool_streaming", False) is True
+        )
+        if payload.stream and callable(stream_complete) and (
+            (
+                not tools
+                and gateway_request.invocation_mode is GatewayInvocationMode.TEXT
+            )
+            or tool_stream_eligible
         ):
             stream_options = (payload.model_extra or {}).get("stream_options")
             include_usage = isinstance(stream_options, Mapping) and bool(
