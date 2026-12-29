@@ -72,3 +72,19 @@ archival:
   max_entries_per_job: 100
   required_providers_irreplaceable: 2
   providers: [provider_a, provider_b]
+
+# Durable transfer queue (slice S9; loaded by
+# advisorai.lake.transfer_queue.TransferQueueConfig.from_yaml, sibling of
+# the blocks above). Serial executor for S8 jobs: per-entry put + re-read
+# re-hash verify, verified archive_events only after verification, bounded
+# exponential-backoff retries, resumable across restarts. COLD stays NOT
+# QUALIFIED (S13 open): no provider is qualified by default here, so the
+# queue refuses to run against any provider (incl. the rclone-crypt
+# provider_a/provider_b wiring) unless it is listed in qualified_providers
+# or an explicit operator override is passed per run (loudly logged).
+transfer_queue:
+  max_attempts: 3
+  base_delay_seconds: 1.0
+  max_delay_seconds: 60.0
+  qualified_providers: []
+  allow_unqualified_override: false
