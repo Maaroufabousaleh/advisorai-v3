@@ -1000,3 +1000,18 @@ Hermes clean 2-turn (#346/#347) and council pin-flip (#352) recorded
 in ATT14 entry above. Next CPU-safe candidates queued: two-family
 council lineage, lifecycle weekly refresh. GPU bench still blocked
 by hold file pending owner cooling/power check.
+
+## ATT16 continuation (#357-#359) — 2026-12-29, safety protocol holds
+
+#357 `51a183e` ATT15 log. #358 `7e33eb7` two-family council lineage:
+one frozen_packet served by super-vl x3 + lfm skeptic; gate/proposal
+end-to-end (plumbing demonstrated), but lfm skeptic abstained with no
+dissent retained — strictly worse than super-vl skeptic (#348); no pin
+change, all-super-vl (#352) stands. #359 `ea1942d` lifecycle weekly:
+462 entries/15 verified-free unchanged, 0 flips, quarantine empty;
+super-vl+lfm chain intact.
+
+Queued CPU-safe next: skeptic dissent-retention bounded run
+(super-vl, packet variants). Campaign 5 deferred (deterministic sweep
+#356 + campaign 4 #351 both negative on same families; gates unmet).
+GPU bench still blocked by hold file pending owner cooling/power check.
