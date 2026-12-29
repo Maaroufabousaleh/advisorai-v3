@@ -659,43 +659,68 @@ class OpenAICompatibleGatewayAdapter(TypedGatewayAdapter):
         # A valid tool call is sufficient in either tool mode.  Providers may
         # include explanatory text beside one, and treating that text as a
         # mandatory JSON payload would incorrectly reject an otherwise
-        # reviewed call.  Structured-output responses, and optional-tool
-        # responses without a call, still require typed JSON.
-        parse_typed_content = content.strip() and (
+        # reviewed call.
+        #
+        # Typed JSON is required only when the provider was actually asked
+        # for it (see _build_payload): STRUCTURED_OUTPUT always sends the
+        # strict response_format, and TOOL_OPTIONAL sends it only in the
+        # admitted combined tools+structured mode.  An unadmitted
+        # TOOL_OPTIONAL request is OpenAI tool_choice=auto, so a plain-text
+        # final answer (e.g. a local-endpoint text-profile turn after a
+        # tool result) is a valid reply, not malformed typed JSON.  Such
+        # content is still opportunistically parsed when it is a JSON
+        # object, so typed TOOL_OPTIONAL callers keep their typed_payload;
+        # a JSON object that violates the selected schema fails closed
+        # exactly as before.
+        typed_required = not calls and (
             request.invocation_mode is GatewayInvocationMode.STRUCTURED_OUTPUT
-            or (request.invocation_mode is GatewayInvocationMode.TOOL_OPTIONAL and not calls)
             or (
-                request.route.schema_mode == "typed_json"
-                and request.invocation_mode is not GatewayInvocationMode.TEXT
-                and not calls
+                request.invocation_mode is GatewayInvocationMode.TOOL_OPTIONAL
+                and request.response_format_with_tools_admitted
             )
         )
-        if parse_typed_content:
-            try:
-                parsed = json.loads(content)
-            except json.JSONDecodeError as exc:
-                raise GatewayTransportError(
-                    "direct model gateway returned malformed typed JSON",
-                    failure_metadata={"error_type": "malformed_typed_json", **provider_observation},
-                ) from exc
-            if not isinstance(parsed, Mapping):
-                raise GatewayTransportError(
-                    "direct model gateway typed output must be an object",
-                    failure_metadata={
-                        "error_type": "typed_output_not_object",
-                        **provider_observation,
-                    },
-                )
-            try:
-                typed_payload = validate_gateway_output(request.output_kind, parsed)
-            except (TypeError, ValueError) as exc:
-                raise GatewayTransportError(
-                    "direct model gateway typed output violates the selected schema",
-                    failure_metadata={"error_type": "invalid_typed_output", **provider_observation},
-                ) from exc
+        if content.strip() and not calls:
+            parsed: object = None
+            if typed_required:
+                try:
+                    parsed = json.loads(content)
+                except json.JSONDecodeError as exc:
+                    raise GatewayTransportError(
+                        "direct model gateway returned malformed typed JSON",
+                        failure_metadata={
+                            "error_type": "malformed_typed_json",
+                            **provider_observation,
+                        },
+                    ) from exc
+                if not isinstance(parsed, Mapping):
+                    raise GatewayTransportError(
+                        "direct model gateway typed output must be an object",
+                        failure_metadata={
+                            "error_type": "typed_output_not_object",
+                            **provider_observation,
+                        },
+                    )
+            elif request.invocation_mode is GatewayInvocationMode.TOOL_OPTIONAL:
+                try:
+                    candidate = json.loads(content)
+                except json.JSONDecodeError:
+                    candidate = None
+                if isinstance(candidate, Mapping):
+                    parsed = candidate
+            if isinstance(parsed, Mapping):
+                try:
+                    typed_payload = validate_gateway_output(request.output_kind, parsed)
+                except (TypeError, ValueError) as exc:
+                    raise GatewayTransportError(
+                        "direct model gateway typed output violates the selected schema",
+                        failure_metadata={
+                            "error_type": "invalid_typed_output",
+                            **provider_observation,
+                        },
+                    ) from exc
         if (
             request.invocation_mode is GatewayInvocationMode.TOOL_OPTIONAL
-            and not calls
+            and typed_required
             and typed_payload is None
         ):
             raise GatewayTransportError(

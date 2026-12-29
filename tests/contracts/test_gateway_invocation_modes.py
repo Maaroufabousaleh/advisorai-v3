@@ -18,6 +18,7 @@ from advisorai.ports import (
     GatewayResponse,
     GatewayRoute,
     GatewayTool,
+    GatewayToolCall,
     GenerationBudget,
     ToolExecutionStatus,
 )
@@ -188,6 +189,91 @@ def test_tool_optional_typed_result_records_that_no_tool_was_used():
     assert record.tool_called is False
     assert record.tool_execution_status is ToolExecutionStatus.NOT_EXECUTED
     assert record.invocation_mode is GatewayInvocationMode.TOOL_OPTIONAL
+
+
+def test_tool_optional_plain_text_turn_after_tool_result_is_accepted():
+    # Local-endpoint text profile (advisor-fast) shape from PR #344: tools
+    # send the request as TOOL_OPTIONAL with no admitted response_format,
+    # turn 1 returns a tool call, and turn 2 is a plain-text final answer
+    # carrying tool_call_id/tool_calls history.  The provider was never
+    # asked for typed JSON, so prose must not become malformed_typed_json.
+    calls: list[dict[str, object]] = []
+    request = _request(
+        mode=GatewayInvocationMode.TOOL_OPTIONAL,
+        tools=(_tool(),),
+        messages=(
+            GatewayMessage(role="user", content="write the artifact"),
+            GatewayMessage(
+                role="assistant",
+                content="",
+                tool_calls=(
+                    GatewayToolCall(
+                        id="call-1",
+                        name="read_evidence",
+                        arguments='{"evidence_id":"e-1"}',
+                    ),
+                ),
+            ),
+            GatewayMessage(role="tool", content="evidence text", tool_call_id="call-1"),
+        ),
+    )
+    response = _adapter(
+        [(200, _success(content="Done. The artifact is written."), ())], calls
+    ).complete(request)
+
+    assert response.content == "Done. The artifact is written."
+    assert response.typed_payload is None
+    assert response.tool_used is False
+    assert "response_format" not in calls[0]
+    sent_messages = calls[0]["messages"]
+    assert isinstance(sent_messages, list)
+    tool_message = sent_messages[-1]
+    assert tool_message["role"] == "tool"
+    assert tool_message["tool_call_id"] == "call-1"
+
+
+def test_tool_optional_admitted_combined_mode_still_requires_typed_json():
+    calls: list[dict[str, object]] = []
+    adapter = _adapter([(200, _success(content="plain prose, not typed"), ())], calls)
+    request = _request(
+        mode=GatewayInvocationMode.TOOL_OPTIONAL,
+        tools=(_tool(),),
+        response_format_with_tools_admitted=True,
+    )
+
+    with pytest.raises(GatewayTransportError) as caught:
+        adapter.complete(request)
+
+    assert caught.value.failure_metadata["error_type"] == "malformed_typed_json"
+    assert calls[0]["response_format"]["json_schema"]["strict"] is True
+
+
+def test_tool_optional_json_object_violating_schema_still_fails_closed():
+    calls: list[dict[str, object]] = []
+    adapter = _adapter([(200, _success(content='{"nope": 1}'), ())], calls)
+    request = _request(
+        mode=GatewayInvocationMode.TOOL_OPTIONAL,
+        tools=(_tool(),),
+        output_kind=GatewayOutputKind.CLAIM_LIST,
+    )
+
+    with pytest.raises(GatewayTransportError) as caught:
+        adapter.complete(request)
+
+    assert caught.value.failure_metadata["error_type"] == "invalid_typed_output"
+
+
+def test_structured_output_malformed_content_still_fails_closed_non_retryable():
+    calls: list[dict[str, object]] = []
+    adapter = _adapter([(200, _success(content="not typed json"), ())], calls)
+
+    with pytest.raises(GatewayTransportError) as caught:
+        adapter.complete(_request())
+
+    assert caught.value.failure_metadata["error_type"] == "malformed_typed_json"
+    # Unchanged rotation contract: typed-JSON failures stay terminal in
+    # FreeFirst (retryable=False), so structured strictness is preserved.
+    assert caught.value.retryable is False
 
 
 def test_structured_output_unexpected_tool_call_fails_closed():
