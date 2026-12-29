@@ -189,24 +189,43 @@ class RawHttpSpool:
         self._dedup_store = ContentAddressedStore(dedup_root) if dedup_root is not None else None
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self._records: dict[str, RawHttpRecord] = {}
+
+        def _add_line(line: str, line_number: int) -> None:
+            if not line.strip():
+                return
+            try:
+                record = RawHttpRecord.model_validate_json(line)
+            except (ValueError, TypeError, json.JSONDecodeError) as exc:
+                raise RuntimeError(
+                    f"raw HTTP spool is corrupted at line {line_number}"
+                ) from exc
+            prior = self._records.get(record.message_id)
+            if prior is not None and prior != record:
+                raise RuntimeError(
+                    "raw HTTP spool reuses a response hash with different content"
+                )
+            self._records[record.message_id] = record
+
         if self.path.exists():
             for line_number, line in enumerate(
                 self.path.read_text(encoding="utf-8").splitlines(), start=1
             ):
-                if not line.strip():
-                    continue
-                try:
-                    record = RawHttpRecord.model_validate_json(line)
-                except (ValueError, TypeError, json.JSONDecodeError) as exc:
-                    raise RuntimeError(
-                        f"raw HTTP spool is corrupted at line {line_number}"
-                    ) from exc
-                prior = self._records.get(record.message_id)
-                if prior is not None and prior != record:
-                    raise RuntimeError(
-                        "raw HTTP spool reuses a response hash with different content"
-                    )
-                self._records[record.message_id] = record
+                _add_line(line, line_number)
+        # Sealed-spool compaction (S6): a compacted cycle file reads back
+        # through its verified tar.gz archive (discovered via the sibling
+        # manifest); identical records merge/dedup by message_id above.
+        from advisorai.collectors.compaction import find_archived_member_lines
+
+        for line_number, raw_line in enumerate(
+            find_archived_member_lines(self.path), start=1
+        ):
+            try:
+                line = raw_line.decode("utf-8")
+            except UnicodeDecodeError as exc:
+                raise RuntimeError(
+                    f"raw HTTP spool is corrupted at line {line_number}"
+                ) from exc
+            _add_line(line, line_number)
 
     def append(self, response: HttpResponse) -> bool:
         record = RawHttpRecord.from_response(response)
