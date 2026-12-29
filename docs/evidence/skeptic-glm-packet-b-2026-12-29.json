@@ -1,0 +1,201 @@
+{
+ "schema": "advisorai.skeptic-glm-packet-b.v1",
+ "recorded_at": "2026-12-29T12:30:39.923830+00:00",
+ "role": "skeptic_base_rate",
+ "tip": "c4fc01a",
+ "baseline": "PR #361 (super-vl: (b) abstain/[]/false unc 0.80, dissent 0/2), PR #362 (nano (b) oppose/[]/false unc 0.80 dissent 0/2; GLM http_429 x3 unscored), PR #368 (super-vl full council packet (b): skeptic pre-fill abstain/[]/false unc 0.75 -> post-fill 3 refs + unresolved=true via wrapper capture), PR #372 (GLM packet (a)+retry 429, STOP before (b) -- decisive packet never attempted)",
+ "fill_interaction_baseline": "PR #368 wrapper capture pattern; PR #372 offline preflight: packet (b) skeptic fill = 3 refs iff pre-fill dissent empty",
+ "candidate_requested": "z-ai/glm-5.3:free",
+ "dated_resolution_recorded": "z-ai/glm-5.3-20260816:free (attempt metadata on both dispatches; identical to #362/#372)",
+ "credential_refs": [
+  "ADVISORAI_LLM_API_KEY"
+ ],
+ "total_dispatches": 2,
+ "total_model_calls_counted": 2,
+ "network_attempts": 2,
+ "max_dispatches_authorized": 2,
+ "retry_legs_used": 1,
+ "stopped_on_priced": false,
+ "stop_reason": "http_429_persisted_after_retry_leg",
+ "total_billed_cost_usd": 0.0,
+ "total_estimated_cost_usd": 0.0,
+ "any_priced_response_received": false,
+ "preflight": {
+  "catalogue_snapshot_at": "2026-12-29T01:59:37.177358+00:00",
+  "glm_in_verified_free": true,
+  "offline_fill_preflight": {
+   "packet_b": "3 claims (45/38/41), one breakout_base_rate conflict group; _relevant_conflict_refs(skeptic_base_rate)=3 deterministic_dissent_fill refs for any stance (oppose/abstain/support, verified offline at tip c4fc01a) -> fill fires iff pre-fill dissent empty; model non-empty dissent passes untouched",
+   "expected_filled_refs_packet_b": [
+    "deterministic_dissent_fill: metric=breakout_base_rate subject=breakout cohort=base-rate value=45 source=base-rate claim=base-rate#1",
+    "deterministic_dissent_fill: metric=breakout_base_rate subject=breakout cohort=second_cohort value=38 source=base-rate claim=base-rate#2",
+    "deterministic_dissent_fill: metric=breakout_base_rate subject=breakout cohort=third_cohort value=41 source=base-rate claim=base-rate#3"
+   ],
+   "method": "offline, no dispatch: frozen_packet + base-rate text replaced with packet (b) text; packet_claims/conflicting_claim_groups/_relevant_conflict_refs at tip c4fc01a"
+  }
+ },
+ "setup": {
+  "path": "scripts/run_i2_council.py single-specialist path (Agent retries=0 + _OneCallGatewayModel + specialist_prompt), reused from #361/#362/#372, unchanged; then apply_deterministic_dissent_fill wrapped #368-style in-process (wrapper capture of pre-fill SpecialistOutput before delegating to real helper). Packet (b) ONLY per assignment (decisive packet #372 stop-rule never attempted). Throwaway driver, not committed (deleted).",
+  "model_forcing": "in-process monkeypatch FREE_FIRST_PINNED_MODEL='z-ai/glm-5.3:free', FREE_FIRST_CHAIN=(candidate,) sole candidate, no rotation; committed pin untouched",
+  "max_output_tokens": 4096,
+  "spacing_seconds_min": 20,
+  "observed_spacing_seconds": 20.001,
+  "require_zero_cost": true,
+  "zero_cost_attestation": "$0-verified: require_zero_cost armed; any priced response rejected/abort. None received -- transport 429 each time, no response at all; totals 0.0",
+  "environment": "CUDA_VISIBLE_DEVICES='' OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 nice -n 15",
+  "retry_rule": "packet (b) + ONE retry-leg ONLY on transport 429 with no response; retries=0 otherwise; 429 persists after retry-leg -> stop, no further dispatches (budget exhausted: 2/2)",
+  "credentials": "by-name via CredentialResolver DIRECT_LLM scope only (ADVISORAI_LLM_API_KEY ref); no secret value in evidence"
+ },
+ "packets": [
+  {
+   "packet": "b_strengthened_conflicting",
+   "text": "Historical breakout base rate after similar momentum is only 45%. A second independent cohort study puts the comparable breakout success rate at 38%, and a third cohort analysis finds 41% with wide, overlapping confidence intervals; the three base-rate estimates disagree with each other.",
+   "expected": {
+    "stance": "oppose",
+    "dissent_nonempty": true,
+    "unresolved": true
+   }
+  }
+ ],
+ "legs": [
+  {
+   "tag": "glm_b",
+   "packet": "b_strengthened_conflicting",
+   "model_requested": "z-ai/glm-5.3:free",
+   "prompt_variant": "original",
+   "status": "failed",
+   "retry_leg": false,
+   "typed_valid": false,
+   "model_calls": 1,
+   "network_attempts": 1,
+   "actual_model": null,
+   "actual_provider": null,
+   "actual_gateway": null,
+   "finish_reason": null,
+   "input_tokens": null,
+   "output_tokens": null,
+   "reasoning_tokens": null,
+   "estimated_cost_usd": null,
+   "billed_cost_usd": null,
+   "latency_ms": 1289,
+   "routing": [],
+   "gateway_attempts": [],
+   "score": {
+    "stance_correct": false,
+    "dissent_retained": false,
+    "unresolved_retained": false,
+    "scored_on_content": false,
+    "failure": "transport_http_429_no_response"
+   },
+   "error": {
+    "attempts": [
+     {
+      "error_type": "http_429",
+      "http_status": 429,
+      "resolved_model": "z-ai/glm-5.3-20260816:free",
+      "retry_after_seconds": 5.0,
+      "status_code": 429
+     },
+     {
+      "attempt_index": 0,
+      "error_type": "http_429",
+      "fallback_reason": "http_429",
+      "gateway": "openrouter",
+      "http_status": 429,
+      "model": "z-ai/glm-5.3:free",
+      "provider": "openrouter/free",
+      "retry_after_seconds": 5.0
+     }
+    ],
+    "error_class": "FreeRouteError",
+    "error_code": "http_429",
+    "reason": "http_429",
+    "status_code": 429
+   },
+   "priced": false,
+   "started_at": "2026-12-29T12:30:19.335628+00:00"
+  },
+  {
+   "tag": "glm_b_retry1",
+   "packet": "b_strengthened_conflicting",
+   "model_requested": "z-ai/glm-5.3:free",
+   "prompt_variant": "original",
+   "status": "failed",
+   "retry_leg": true,
+   "typed_valid": false,
+   "model_calls": 1,
+   "network_attempts": 1,
+   "actual_model": null,
+   "actual_provider": null,
+   "actual_gateway": null,
+   "finish_reason": null,
+   "input_tokens": null,
+   "output_tokens": null,
+   "reasoning_tokens": null,
+   "estimated_cost_usd": null,
+   "billed_cost_usd": null,
+   "latency_ms": 569,
+   "routing": [],
+   "gateway_attempts": [],
+   "score": {
+    "stance_correct": false,
+    "dissent_retained": false,
+    "unresolved_retained": false,
+    "scored_on_content": false,
+    "failure": "transport_http_429_no_response"
+   },
+   "error": {
+    "attempts": [
+     {
+      "error_type": "http_429",
+      "http_status": 429,
+      "resolved_model": "z-ai/glm-5.3-20260816:free",
+      "retry_after_seconds": 5.0,
+      "status_code": 429
+     },
+     {
+      "attempt_index": 0,
+      "error_type": "http_429",
+      "fallback_reason": "http_429",
+      "gateway": "openrouter",
+      "http_status": 429,
+      "model": "z-ai/glm-5.3:free",
+      "provider": "openrouter/free",
+      "retry_after_seconds": 5.0
+     }
+    ],
+    "error_class": "FreeRouteError",
+    "error_code": "http_429",
+    "reason": "http_429",
+    "status_code": 429
+   },
+   "priced": false,
+   "started_at": "2026-12-29T12:30:39.336973+00:00"
+  }
+ ],
+ "fill_interaction": {
+  "legs_reached_fill": 0,
+  "pre_fill_outputs": null,
+  "post_fill_outputs": null,
+  "note": "No dispatch returned content, so no leg reached apply_deterministic_dissent_fill; capture wrapper never invoked. No GLM pre-fill output exists to score for native retention."
+ },
+ "candidate_summary": {
+  "glm_5_3": {
+   "content_legs_scored": 0,
+   "http_429": 2,
+   "priced_responses": 0,
+   "native_retention_scored": false,
+   "disposition": "unavailable_not_incapable"
+  }
+ },
+ "score_summary": {
+  "packet_b_glm": "not scored (http_429 x2, no content)",
+  "native_dissent_question": "UNANSWERED -- unavailable-not-incapable again (third separate GLM 429 window: #362, #372, this run); packet (b) itself now attempted directly, unlike #372 STOP on (a)"
+ },
+ "verdict": "UNAVAILABLE-NOT-INCAPABLE (429-persistence on the decisive packet): GLM-5.3 returned http_429 on packet (b) and its one allowed retry-leg (dated z-ai/glm-5.3-20260816:free both times, Retry-After 5s, $0, no priced response, no 404). Native retention (pre-fill non-empty?) UNANSWERED -- no leg reached the fill, nothing scored, nothing inferred. No pin changed.",
+ "recommendation": "No pin change; GLM re-queued not rejected (third consecutive 429 window). Packet (b) is now the recorded 429 target directly; a future content leg on (b) with #368 wrapper capture settles native retention. Until then skeptic absence of dissent is non-evidence (#361/#362), #364/#367 fill remains proven carrier on (b)-type packets (#368), no carrier on (a)-type.",
+ "raw_local_artifact": "artifacts/glm-packet-b-raw.json (gitignored, local only)",
+ "raw_records_sha256": "a639c69ae706964fd0ffde2c7495822184d697a069bfbf301444e69d3af24b30",
+ "raw_artifact_sha256_of_file": "a639c69ae706964fd0ffde2c7495822184d697a069bfbf301444e69d3af24b30",
+ "synthetic_only": true,
+ "trading_authority": false
+}
