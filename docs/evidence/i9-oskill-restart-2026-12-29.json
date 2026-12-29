@@ -1,0 +1,311 @@
+{
+  "append_only_prefix_verified": {
+    "account": true,
+    "capability": true,
+    "incident": true,
+    "mission": true,
+    "model": true,
+    "order": true,
+    "venue": true
+  },
+  "checkpoint_hashes_recompute_valid": {
+    "post_restart": true,
+    "pre_kill": true
+  },
+  "checkpoints_post_restart": [
+    {
+      "checkpoint_hash": "70b5f7d233964edab2c9f83aee60cf04608ca4f09b95bfb680e490ccdd41ed80",
+      "cutoff": "2026-12-11T00:00:00+00:00",
+      "ledger_offsets": {
+        "account": 1,
+        "capability": 0,
+        "incident": 0,
+        "mission": 17,
+        "model": 0,
+        "order": 9,
+        "venue": 2
+      },
+      "session_role": "killed"
+    },
+    {
+      "checkpoint_hash": "81bd0c8f72d2cda76ddf81070e37215ee74bacf6f2e6f17ad7e49e5863f30599",
+      "cutoff": "2026-12-11T01:00:00+00:00",
+      "ledger_offsets": {
+        "account": 1,
+        "capability": 0,
+        "incident": 0,
+        "mission": 22,
+        "model": 1,
+        "order": 9,
+        "venue": 2
+      },
+      "session_role": "killed"
+    },
+    {
+      "checkpoint_hash": "a40745288e3530da0d1a7a09c4fc861d3f2b552f3fc12b960e924991a493b847",
+      "cutoff": "2026-12-11T02:00:00+00:00",
+      "ledger_offsets": {
+        "account": 1,
+        "capability": 0,
+        "incident": 0,
+        "mission": 27,
+        "model": 1,
+        "order": 9,
+        "venue": 2
+      },
+      "session_role": "killed"
+    },
+    {
+      "checkpoint_hash": "0174ff617a9d5fed676bc434f875c3dd8f206c938d1b35db17c38f763fb703c3",
+      "cutoff": "2026-12-11T03:00:00+00:00",
+      "ledger_offsets": {
+        "account": 1,
+        "capability": 0,
+        "incident": 0,
+        "mission": 37,
+        "model": 1,
+        "order": 9,
+        "venue": 2
+      },
+      "session_role": "restarted"
+    },
+    {
+      "checkpoint_hash": "23d612fe12631bcff3a18130c7c8c5c010a006356a8a82dc7a297f57c898bcb1",
+      "cutoff": "2026-12-11T04:00:00+00:00",
+      "ledger_offsets": {
+        "account": 1,
+        "capability": 0,
+        "incident": 0,
+        "mission": 42,
+        "model": 1,
+        "order": 9,
+        "venue": 2
+      },
+      "session_role": "restarted"
+    },
+    {
+      "checkpoint_hash": "7ada420f4b66e4ac3c2717e67a726cb32c54e1168ae076fe9f61b1dca340877f",
+      "cutoff": "2026-12-11T05:00:00+00:00",
+      "ledger_offsets": {
+        "account": 1,
+        "capability": 0,
+        "incident": 0,
+        "mission": 47,
+        "model": 1,
+        "order": 9,
+        "venue": 2
+      },
+      "session_role": "restarted"
+    },
+    {
+      "checkpoint_hash": "b7e340edaba2a192732c56f3840185067b583e618a12819df9e81b8e17d2e2d0",
+      "cutoff": "2026-12-11T06:00:00+00:00",
+      "ledger_offsets": {
+        "account": 1,
+        "capability": 0,
+        "incident": 0,
+        "mission": 52,
+        "model": 1,
+        "order": 9,
+        "venue": 2
+      },
+      "session_role": "restarted"
+    },
+    {
+      "checkpoint_hash": "cc8974eae5b1f9d1ae416cc328f5e36265faa351064da7d556616589ef834473",
+      "cutoff": "2026-12-11T07:00:00+00:00",
+      "ledger_offsets": {
+        "account": 1,
+        "capability": 0,
+        "incident": 0,
+        "mission": 57,
+        "model": 1,
+        "order": 9,
+        "venue": 2
+      },
+      "session_role": "restarted"
+    },
+    {
+      "checkpoint_hash": "cd757a4f2c8fb82c841338e53c28660a304f84acc35b53e266f7e9fdb7b67d7a",
+      "cutoff": "2026-12-11T08:00:00+00:00",
+      "ledger_offsets": {
+        "account": 1,
+        "capability": 0,
+        "incident": 0,
+        "mission": 62,
+        "model": 1,
+        "order": 9,
+        "venue": 2
+      },
+      "session_role": "restarted"
+    },
+    {
+      "checkpoint_hash": "a0dd0bdf14c29fb47edb66b1ff724f00bcf11bf61678ef90e3bb2f82876b5eac",
+      "cutoff": "2026-12-11T09:00:00+00:00",
+      "ledger_offsets": {
+        "account": 1,
+        "capability": 0,
+        "incident": 0,
+        "mission": 67,
+        "model": 1,
+        "order": 9,
+        "venue": 2
+      },
+      "session_role": "restarted"
+    }
+  ],
+  "checkpoints_pre_kill": [
+    {
+      "checkpoint_hash": "70b5f7d233964edab2c9f83aee60cf04608ca4f09b95bfb680e490ccdd41ed80",
+      "cutoff": "2026-12-11T00:00:00+00:00",
+      "ledger_offsets": {
+        "account": 1,
+        "capability": 0,
+        "incident": 0,
+        "mission": 17,
+        "model": 0,
+        "order": 9,
+        "venue": 2
+      },
+      "session_role": "killed"
+    },
+    {
+      "checkpoint_hash": "81bd0c8f72d2cda76ddf81070e37215ee74bacf6f2e6f17ad7e49e5863f30599",
+      "cutoff": "2026-12-11T01:00:00+00:00",
+      "ledger_offsets": {
+        "account": 1,
+        "capability": 0,
+        "incident": 0,
+        "mission": 22,
+        "model": 1,
+        "order": 9,
+        "venue": 2
+      },
+      "session_role": "killed"
+    },
+    {
+      "checkpoint_hash": "a40745288e3530da0d1a7a09c4fc861d3f2b552f3fc12b960e924991a493b847",
+      "cutoff": "2026-12-11T02:00:00+00:00",
+      "ledger_offsets": {
+        "account": 1,
+        "capability": 0,
+        "incident": 0,
+        "mission": 27,
+        "model": 1,
+        "order": 9,
+        "venue": 2
+      },
+      "session_role": "killed"
+    }
+  ],
+  "commands": {
+    "child": "python scripts/run_i9_oskill_child.py --db <work>/oskill.sqlite3 --state-dir <work>/state --lock-identity i9-oskill --cycle-delay-seconds <delay> --reason <reason>",
+    "kill": "os.killpg(pgid, SIGKILL) after verifying pgid == child pid and /proc/<pid>/cmdline names run_i9_oskill_child.py (pid numbers not recorded)",
+    "test": "PYTHONPATH=src .venv/bin/python -m pytest tests/native_delivery/test_i9_oskill_restart.py -q"
+  },
+  "duplicate_idempotency_keys_post": {
+    "account": 0,
+    "capability": 0,
+    "incident": 0,
+    "mission": 0,
+    "model": 0,
+    "order": 0,
+    "venue": 0
+  },
+  "event_counts_post_restart": {
+    "account": 1,
+    "capability": 0,
+    "incident": 0,
+    "mission": 79,
+    "model": 1,
+    "order": 9,
+    "venue": 2
+  },
+  "event_counts_pre_kill": {
+    "account": 1,
+    "capability": 0,
+    "incident": 0,
+    "mission": 30,
+    "model": 1,
+    "order": 9,
+    "venue": 2
+  },
+  "fills": {
+    "distinct_post_restart": 1,
+    "post_restart": 1,
+    "pre_kill": 1,
+    "pre_kill_subset_of_post": true
+  },
+  "identity_verified_before_kill": {
+    "cmdline_verified": true,
+    "pgid_is_child_pid": true
+  },
+  "kill_returncode": -9,
+  "label": "I9-OSKILL: OS-level SIGKILL/restart over the stage-5 virtual session harness",
+  "ledger_chain_sha256": {
+    "post_restart": {
+      "account": "a8238d135abbc8e7e85d3314057dd1c81ce09e5a028ce166ad79c3ffc2a3af73",
+      "capability": "4286af593a574530a1a0a3a74186473fca7ea869514c276b7cd0ed02ef23f084",
+      "incident": "4286af593a574530a1a0a3a74186473fca7ea869514c276b7cd0ed02ef23f084",
+      "mission": "138095d29e09f2ab855885d26d0a49fbc867a28bb1d9be5847b26fe34cb6fc8f",
+      "model": "1c72212c7721c7e22c52e34904d928dbc7376735d4ef069d2293bdb6628cae0b",
+      "order": "a03e72bd287b7f9d0faa73d1c6925fd95f795e11fce4c7ce0024de30086771bf",
+      "venue": "8967852c51435b86f02f06673c375efd2a86e490d668f252d105433a36f1b4a3"
+    },
+    "pre_kill": {
+      "account": "a8238d135abbc8e7e85d3314057dd1c81ce09e5a028ce166ad79c3ffc2a3af73",
+      "capability": "4286af593a574530a1a0a3a74186473fca7ea869514c276b7cd0ed02ef23f084",
+      "incident": "4286af593a574530a1a0a3a74186473fca7ea869514c276b7cd0ed02ef23f084",
+      "mission": "3c364a73ac338b19e7c60e7e0fffe3dc8e2c9d26907012b9daa819dbd31ec189",
+      "model": "1c72212c7721c7e22c52e34904d928dbc7376735d4ef069d2293bdb6628cae0b",
+      "order": "a03e72bd287b7f9d0faa73d1c6925fd95f795e11fce4c7ce0024de30086771bf",
+      "venue": "8967852c51435b86f02f06673c375efd2a86e490d668f252d105433a36f1b4a3"
+    }
+  },
+  "orders": {
+    "created_post_restart": 1,
+    "created_pre_kill": 1,
+    "distinct_post_restart": 1,
+    "pre_kill_subset_of_post": true
+  },
+  "restart_log_tail": [
+    "OSKILL_CHILD_READY",
+    "session_id=9fb3eff5-561f-419b-b167-aeb22b0fd36e",
+    "classification=crash_recovery",
+    "recovery_mode=recovery",
+    "decision=reconcile_before_new_proposals",
+    "SESSION READY. Stop with: python -m advisorai.app stop",
+    "stop_reason=runtime_deadline_reached",
+    "session_id=9fb3eff5-561f-419b-b167-aeb22b0fd36e",
+    "outcome=clean",
+    "reconciliation=reconciled",
+    "leases_released=True"
+  ],
+  "restart_returncode": 0,
+  "scope": "Synthetic virtual-clock rehearsal (SYNTHETIC_VIRTUAL_CLOCK_NOT_REAL_DURATION lineage); simulated venue only; no credentials/network; proves worker-death/unclean-shutdown recovery for I9 test 3 preparation. Does NOT close I9 test 3, I9 test 1, or any PAPER-V1 row.",
+  "sessions": {
+    "killed": {
+      "classification": "first_start",
+      "ended_post_restart": false,
+      "ended_pre_kill": false
+    },
+    "restarted": {
+      "classification": "crash_recovery",
+      "end": {
+        "leases_released": true,
+        "open_orders": [],
+        "outcome": "clean",
+        "reconciliation_state": "reconciled"
+      },
+      "prior_session_is_killed": true,
+      "recovery_mode": "recovery"
+    }
+  },
+  "sqlite_integrity_check": "ok",
+  "timings_seconds": {
+    "kill_wait_seconds": 0.016,
+    "restart_seconds": 17.907,
+    "to_kill_seconds": 17.675,
+    "total_seconds": 35.588
+  }
+}
