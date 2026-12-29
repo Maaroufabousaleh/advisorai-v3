@@ -18,6 +18,13 @@ from .integrity_drills import (
 from .placement import PlacementConfig, PlacementPlan, plan_placement
 from .point_in_time import PointInTimeViolation, SnapshotBuilder
 from .query import LakeQuery
+from .retention import (
+    RetentionConfig,
+    RetentionPlan,
+    RetentionRule,
+    plan_retention,
+    plan_retention_for_catalogue,
+)
 from .retrieval_cache import (
     PinnedEntry,
     RetrievalCache,
@@ -55,6 +62,9 @@ __all__ = [
     "RetrievalCacheError",
     "RetrievalIntegrityError",
     "RetrievalResult",
+    "RetentionConfig",
+    "RetentionPlan",
+    "RetentionRule",
     "UnqualifiedProviderError",
     "RawBar",
     "SnapshotBuilder",
@@ -67,6 +77,8 @@ __all__ = [
     "pit_adjusted_series",
     "plan_archival_for_catalogue",
     "plan_archival_transfers",
+    "plan_retention",
+    "plan_retention_for_catalogue",
     "build_rclone_backends",
     "plan_placement",
     "run_integrity_drill",
