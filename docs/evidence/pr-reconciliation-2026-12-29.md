@@ -142,7 +142,8 @@ commits/branch merges on `main`; `mergedAt`/`mergeCommit` null for all).
   2026-12-11) and `AGENTS.md` ("Free-first inference policy"). Provider
   authority/PIT classification landed as ADR 0011
   (`docs/decisions/0011-provider-source-authority-and-pit.md`), and
-  prompt-tier design continued in #307 (draft) and
+  prompt-tier design continued in #307 (merged 2026-12-12, merge
+  `c50689c`: opt-in PromptCompiler + exact-response cache) and
   `prompt-routing-eval-2026-12-11.md` /
   `structured-output-streaming-decision-2026-12-29.md`.
 - **Overlap/conflict:** Highest of the five. Textually clean, but
@@ -153,7 +154,7 @@ commits/branch merges on `main`; `mergedAt`/`mergeCommit` null for all).
   whose addendum explicitly "supersedes conflicting earlier routing
   assignments". Merging or rebasing wholesale is therefore wrong even
   though it applies cleanly.
-- **Recommendation: close-as-superseded** (in part, by #287/#290/#291/#306
+- **Recommendation: close-as-superseded** (in part, by #287/#290/#291/#306/#307
   and the model-gateway policy) **with the still-missing requirements
   below salvaged into the backlog** — not rebased as a plan. Drop or
   replace on salvage: the six-tier table (use L0–L6), all dated
