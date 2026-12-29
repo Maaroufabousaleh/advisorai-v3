@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import base64
 import json
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 
 import pytest
@@ -23,6 +24,7 @@ from advisorai.integrations import (
 )
 from advisorai.ledger import LedgerNamespace, SqliteLedgers
 from advisorai.session.application import OwnerApplicationConfig, PaperOwnerApplication
+from advisorai.session.clock import VirtualSessionClock
 from advisorai.session.testnet_launch import (
     SandboxLaunchRequest,
     build_testnet_owner_application,
@@ -1392,7 +1394,13 @@ def test_restart_with_moved_cutoff_blocks_despite_matching_fill(
 def test_quiet_canary_cycles_abstain_with_reasons_and_record_no_traffic_outcomes(
     tmp_path, monkeypatch, capsys
 ) -> None:
-    """Decision path: ABSTAINED cycles with reasons, no-traffic outcomes, clean stop."""
+    """Decision path: ABSTAINED cycles with reasons, no-traffic outcomes, clean stop.
+
+    Runs on a virtual clock: an outcome is only due once the first
+    decision's 1h horizon closes, i.e. at the second hourly cycle, so a
+    wall-clock deadline makes that cycle load-sensitive (see
+    docs/evidence/quiet-canary-flake-2026-12-29.md).
+    """
     monkeypatch.setattr(
         PaperOwnerApplication, "_apply_resource_envelope", staticmethod(lambda: None)
     )
@@ -1423,13 +1431,20 @@ def test_quiet_canary_cycles_abstain_with_reasons_and_record_no_traffic_outcomes
         config=OwnerApplicationConfig(
             scenario="quiet",
             interval_seconds=0.5,
-            max_runtime_seconds=2,
+            accelerated_clock=True,
+            max_runtime_seconds=7200,
         ),
         resolver=_resolver(),
         launch=launch,
         transport=transport,
         baseline=baseline,
         baseline_balance_cutoff=balance_cutoff,
+        # Hour-aligned, just after the fake baseline snapshot
+        # (2026-11-16T00:05Z); virtual elapsed advances only when the
+        # scheduler runs, so exactly two hourly cycles elapse.
+        clock=VirtualSessionClock(
+            datetime(2026, 11, 16, 1, tzinfo=UTC), timedelta(hours=1)
+        ),
     )
     exit_code = app.run(reason="p02 decision-path test")
     capsys.readouterr()
