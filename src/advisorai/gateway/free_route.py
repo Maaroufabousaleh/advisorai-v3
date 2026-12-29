@@ -7,10 +7,12 @@ only changes *which verified-free model* a request is dispatched to:
 
 * candidates are the configured pinned model, then an explicitly
   configured router alias (only when ``router_model``/chain names it),
-  then an explicit free-model fallback chain (default: the three
-  structured-capable zero-price ids ``meta/muse-ember-1.1:free``,
-  ``nvidia/nemotron-3.5-super-vl:free``, ``liquid/lfm-3-1.7b:free`` —
-  revalidated against the live catalogue at call time).  The
+  then an explicit free-model fallback chain (default: the two
+  structured-capable zero-price ids ``nvidia/nemotron-3.5-super-vl:free``,
+  ``liquid/lfm-3-1.7b:free`` — the former ``meta/muse-ember-1.1:free``
+  primary was retired upstream, HTTP 404, and removed; its paid slug is
+  never substituted — revalidated against the live catalogue at call
+  time).  The
   ``openrouter/free`` router alias is never a default candidate: when
   explicitly configured, its resolved model must still verify
   post-dispatch (see ``_response_cost_verdict``);
@@ -87,7 +89,6 @@ FREE_ROUTER_MODEL = "openrouter/free"
 #: Default explicit chain (all pricing-zero, structured-capable at diagnosis
 #: time; still re-verified against the live catalogue on every call).
 DEFAULT_FREE_FALLBACK_MODELS: tuple[str, ...] = (
-    "meta/muse-ember-1.1:free",
     "nvidia/nemotron-3.5-super-vl:free",
     "liquid/lfm-3-1.7b:free",
 )

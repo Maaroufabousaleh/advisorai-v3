@@ -54,10 +54,12 @@ evidence may be present. Stage reviewed paths explicitly.
   OpenRouter paid balance without explicit owner authorization.
 - Programme base model (primary/base route; owner's "Level 1" shorthand
   denotes fallback-chain position only, NOT the TierLevel L1 capability
-  class - muse is TierLevel L2):
-  `meta/muse-ember-1.1:free` via OpenRouter — pin it first for council,
-  smoke, and research tasks; fall back only across explicitly listed
-  zero-price models on 429/breaker, recording every attempt.
+  class - super-vl is TierLevel L2):
+  `nvidia/nemotron-3.5-super-vl:free` via OpenRouter — pin it first for
+  council, smoke, and research tasks; fall back only across explicitly
+  listed zero-price models on 429/breaker, recording every attempt.
+  (The former primary `meta/muse-ember-1.1:free` was retired upstream
+  and must fail closed, never fall back to its paid slug.)
 - Respect shared scheduling: concurrency 1 on the free route, global
   ~10 req/min budget (account ceiling 20/min, 1000 free req/day),
   honor Retry-After uncapped within deadline, exponential backoff
@@ -102,7 +104,7 @@ draft PRs #307/#308 remain branch-only.
   only, no live qualification).
 - **Logical alias principle (implemented in part, verified #290/#291):**
   callers name a logical alias (e.g. the primary/base route
-  `meta/muse-ember-1.1:free`, TierLevel L2);
+  `nvidia/nemotron-3.5-super-vl:free`, TierLevel L2);
   the gateway resolves the dated snapshot, and `actual_model` is recorded
   per call. Aliases never bypass price/terms verification.
 - **Prompt levels P0-P4 (adopted-design, planned):** P0 minimal context is
