@@ -1119,3 +1119,17 @@ assertions altered) — flake class closed.
 Next: I5 third-issuer SEC snapshot (AMZN Assets + submissions).
 Still blocked: Kronos GPU bench (hold file). Owner-only: P06 arming,
 IBKR, BEA rotation, cooling/power check.
+
+## ATT24 continuation (#381-#382) — 2026-12-29, safety protocol holds
+
+#381 `383cd9d` ATT23 log. #382 `471bf72` I5 AMZN snapshot: Assets
+facts 16 (4×10-K/12×10-Q) + submissions 12 filings, cross-paired raw
+identity, 0 acceptance fallbacks; AAPL/MSFT/AMZN PIT SEC coverage now
+3 issuers. I5 remains OPEN (FRED/ALFRED key-blocked).
+
+Remaining CPU-serial queue is thin by design: Campaign 5 only on a
+genuinely new hypothesis source (sticky-Qlib net leg passed but
+turnover/IC-floor legs failed — hypothesis-generating, not a tuning
+license); GLM/intellect skeptic retry on quota reset; weekly
+lifecycle rhythm. Kronos GPU bench blocked by owner hold file.
+Owner-only: P06 arming, IBKR, BEA rotation, cooling/power check.
