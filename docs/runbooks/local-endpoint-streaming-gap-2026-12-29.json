@@ -1,0 +1,52 @@
+{
+  "schema": "local-endpoint-streaming-gap-v1",
+  "date": "2026-12-29",
+  "branch": "omp/endpoint-stream2",
+  "base_commit": "442ed96",
+  "verdict": "not_implemented_gap_recorded",
+  "summary": "No token-streaming primitive exists at any layer of the gateway chain (port, policy, tier router, free-first, typed/OpenAI-compatible adapters, SafeHttpClient). stream=true remains buffered SSE over the identical complete() dispatch; TTFT equals full generation time. Endpoint-local fake streaming rejected: it would bypass or duplicate cache/fallback/redaction/cost/recording semantics.",
+  "live_calls_spent": 0,
+  "cost_usd": 0,
+  "live_ttft_measured": false,
+  "layers": [
+    {"layer": "endpoint", "surface": "delegate.complete(gateway_request) then pre-rendered SSE events", "ref": "src/advisorai/api/local_endpoint.py:1154, _respond, _chat_completion_sse_events"},
+    {"layer": "port", "surface": "ModelGatewayPort.complete only; no chunk type, no iterator", "ref": "src/advisorai/ports.py:908-914, GatewayResponse ports.py:744"},
+    {"layer": "policy_gateway", "surface": "complete only; redaction + exact-cache + profile fallback over whole responses", "ref": "src/advisorai/gateway/policy.py:1401,1557,1598-1630"},
+    {"layer": "tier_router", "surface": "complete only", "ref": "src/advisorai/gateway/tier_router.py:720"},
+    {"layer": "free_first", "surface": "FreeFirstGatewayAdapter.complete only", "ref": "src/advisorai/gateway/free_route.py:996"},
+    {"layer": "typed_adapter", "surface": "transport: Callable[[GatewayRequest], Mapping] (one whole payload)", "ref": "src/advisorai/gateway/adapters.py:16-30"},
+    {"layer": "openai_adapter", "surface": "forces stream:false upstream, Accept application/json, post_json, whole-JSON _parse_success", "ref": "src/advisorai/integrations/llm.py:286,356,138,165,562"},
+    {"layer": "http_transport", "surface": "_urllib_request read(max+1) -> (status, bytes, headers); request() returns one HttpResponse; no incremental read", "ref": "src/advisorai/integrations/http.py:113-135,263,363"},
+    {"layer": "capability_metadata", "surface": "RouteProfile.supports_streaming recorded but consumed by no dispatch path", "ref": "src/advisorai/gateway/lifecycle.py:165,367"},
+    {"layer": "production_wiring", "surface": "LoggingCacheDelegate(FreeFirst(OpenAICompatible), ExactResponseCache), all complete-only", "ref": "scripts/run_local_endpoint_e2e.py:260-293"},
+    {"layer": "existing_pin", "surface": "asserts upstream payload stream is False", "ref": "tests/contracts/test_gateway_followup2.py:306"}
+  ],
+  "required_design_order": [
+    "ports: GatewayChunk + optional stream_complete protocol beside complete()",
+    "http: streaming line-yielding POST keeping host/size/circuit/rate guards; never retry after first byte; abort closes upstream",
+    "adapters: stream:true + include_usage, SSE line parse, tool-delta assembly by index, final-chunk usage/identity; TEXT-mode first slice (structured/tool validation is whole-response today)",
+    "policy/tier/free-first/cache: stream-aware wrappers; cache-hit replay, miss tee+store-on-clean-finish; fallback/escalation only before first chunk",
+    "endpoint: async generator over sync iterator; pre-first-chunk errors stay typed JSON; post-first-chunk errors terminate without [DONE]; disconnect closes upstream, records once",
+    "metrics: additive GatewayCallRecord.first_token_latency_ms from first content chunk; None for buffered delegates"
+  ],
+  "tests_added": [
+    "test_stream_true_is_buffered_no_chunk_before_complete_returns",
+    "test_stream_chunk_ordering_terminator_and_usage_position",
+    "test_stream_reassembly_is_lossless_and_matches_nonstream[x4]",
+    "test_stream_failure_never_emits_sse_bytes_and_records_one_failed_call"
+  ],
+  "findings": [
+    "Leading/trailing whitespace stripping occurs at GatewayResponse (str_strip_whitespace, ports.py:744) identically for stream and non-stream; the SSE splitter _content_pieces is lossless. Pre-existing typed contract, unchanged."
+  ],
+  "verification": {
+    "tests_api_local_endpoint": "55 passed",
+    "tests_contracts_followup2_pin_and_lifecycle": "16 passed",
+    "environment": "CUDA_VISIBLE_DEVICES= OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 nice -n 15, serial, offline fakes only"
+  },
+  "files_changed": [
+    "tests/api/test_local_endpoint.py",
+    "src/advisorai/api/local_endpoint.py (docstring pointer only)",
+    "docs/runbooks/local-endpoint-streaming-gap-2026-12-29.md",
+    "docs/runbooks/local-endpoint-streaming-gap-2026-12-29.json"
+  ]
+}

@@ -20,7 +20,9 @@ non-streaming dispatch -- every auth, elevation, tool, budget and recording
 gate unchanged -- and the finished completion is then rendered as
 OpenAI-compatible chunks, so time-to-first-token equals full generation time
 (delegates expose ``complete()`` only; there is no token-streaming surface to
-pass through).  Every completed or failed call is recorded through
+pass through -- see ``docs/runbooks/local-endpoint-streaming-gap-2026-12-29.md``
+for the layer-by-layer gap record and the design required for true streaming).
+Every completed or failed call is recorded through
 the existing :class:`GatewayRecorder` path when one is configured, so actual
 model/cost provenance lands in the same ``GatewayCallRecord`` ledger.
 """
