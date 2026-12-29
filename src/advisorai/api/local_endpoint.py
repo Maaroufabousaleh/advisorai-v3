@@ -1158,6 +1158,7 @@ def create_local_endpoint_app(
                     return stream_end
 
             tool_indices_sent: set[int] = set()
+            tool_ids_sent: dict[int, str] = {}
             try:
                 while True:
                     chunk = pending
@@ -1181,10 +1182,23 @@ def create_local_endpoint_app(
                     if has_tool_fragment:
                         assert tool_index is not None
                         tool_indices_sent.add(tool_index)
-                        tool_delta: dict[str, object] = {"index": tool_index}
-                        if chunk.tool_call_id:
-                            tool_delta["id"] = chunk.tool_call_id
-                            tool_delta["type"] = "function"
+                        # First relayed id wins per index: provider id when
+                        # present, else the same synthesized id the buffered
+                        # rendering assigns (``_chat_response`` formula), so
+                        # id-less fragments still yield a non-null,
+                        # consistent client-visible id matching the
+                        # complete() shape. Later fragments repeat it.
+                        effective_id = tool_ids_sent.get(tool_index)
+                        if effective_id is None:
+                            effective_id = chunk.tool_call_id or (
+                                f"call_{gateway_request.request_id.hex[:16]}_{tool_index}"
+                            )
+                            tool_ids_sent[tool_index] = effective_id
+                        tool_delta: dict[str, object] = {
+                            "index": tool_index,
+                            "id": effective_id,
+                            "type": "function",
+                        }
                         function_delta: dict[str, object] = {}
                         if chunk.tool_call_name_delta:
                             function_delta["name"] = chunk.tool_call_name_delta

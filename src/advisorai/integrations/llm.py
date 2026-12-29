@@ -507,19 +507,15 @@ class OpenAICompatibleGatewayAdapter(TypedGatewayAdapter):
                             no_cross_provider_fallback=True,
                         )
                     fragment_chunks: list[GatewayChunk] = []
-                    if delta.get("tool_calls"):
-                        if not request.tools:
-                            raise GatewayTransportError(
-                                "direct model gateway stream returned unexpected tool calls",
-                                failure_metadata={
-                                    "error_type": "unexpected_tool_calls",
-                                    "attempt": attempt_number,
-                                },
-                                attempt_metadata=attempt_metadata,
-                                no_cross_provider_fallback=True,
-                            )
-                        raw_fragments = delta.get("tool_calls")
-                        if not isinstance(raw_fragments, list):
+                    raw_tool_calls = delta.get("tool_calls")
+                    # Present-but-null carries no fragments (normal on
+                    # content chunks). A present non-list value is
+                    # malformed even when falsy (0, "", {}); an empty list
+                    # carries no fragments and the terminal
+                    # ``_parse_success`` validation decides whether a
+                    # finish without calls is acceptable.
+                    if raw_tool_calls is not None:
+                        if not isinstance(raw_tool_calls, list):
                             raise GatewayTransportError(
                                 "direct model gateway stream tool fragments must be a list",
                                 failure_metadata={
@@ -529,7 +525,17 @@ class OpenAICompatibleGatewayAdapter(TypedGatewayAdapter):
                                 attempt_metadata=attempt_metadata,
                                 no_cross_provider_fallback=True,
                             )
-                        for item in raw_fragments:
+                        if raw_tool_calls and not request.tools:
+                            raise GatewayTransportError(
+                                "direct model gateway stream returned unexpected tool calls",
+                                failure_metadata={
+                                    "error_type": "unexpected_tool_calls",
+                                    "attempt": attempt_number,
+                                },
+                                attempt_metadata=attempt_metadata,
+                                no_cross_provider_fallback=True,
+                            )
+                        for item in raw_tool_calls:
                             if not isinstance(item, Mapping):
                                 raise GatewayTransportError(
                                     "direct model gateway stream tool fragment must be an object",
@@ -638,6 +644,24 @@ class OpenAICompatibleGatewayAdapter(TypedGatewayAdapter):
                             if name_delta:
                                 name_parts = entry["name"]
                                 assert isinstance(name_parts, list)
+                                if name_parts:
+                                    # Name is sent once (first fragment)
+                                    # in the OpenAI delta shape; any later
+                                    # name fragment — identical repeat or a
+                                    # different value — is a redefinition
+                                    # and fails closed here, before the
+                                    # fragment can be relayed, rather than
+                                    # corrupting the assembled name and
+                                    # failing only at terminal validation.
+                                    raise GatewayTransportError(
+                                        "direct model gateway stream tool fragment redefines name",
+                                        failure_metadata={
+                                            "error_type": "malformed_tool_fragment",
+                                            "attempt": attempt_number,
+                                        },
+                                        attempt_metadata=attempt_metadata,
+                                        no_cross_provider_fallback=True,
+                                    )
                                 name_parts.append(name_delta)
                             if arguments_delta:
                                 argument_parts = entry["arguments"]

@@ -57,7 +57,13 @@ label (`direct_endpoint_buffered_sse`); the runner label was corrected to
    interleaved indices supported); chunks carry fragments; terminal chunk
    is the fully assembled call validated through the unchanged
    `_parse_success` path. Malformed/conflicting fragments, index gaps,
-   truncated arguments and unexpected tool deltas fail closed.
+   truncated arguments and unexpected tool deltas fail closed. A name
+   fragment arriving for an index whose name is already set (identical
+   repeat or different value) is a redefinition and fails closed at
+   ingestion, before that fragment is relayed — names are sent once, in
+   the first fragment. A present non-list `tool_calls` value (even falsy)
+   is malformed; null/absent carries no fragments and an empty list is
+   left to terminal validation.
    Structured-output streaming remains refused; reasoning deltas are not
    relayed. Capability attested via `supports_tool_streaming = True`,
    distinct from TEXT streaming.
@@ -72,16 +78,27 @@ label (`direct_endpoint_buffered_sse`); the runner label was corrected to
    when the delegate attests `supports_tool_streaming`, mode is
    TOOL_OPTIONAL/TOOL_REQUIRED and no structured `response_format` is
    present; otherwise the buffered rendering is unchanged (canary-pinned).
-   Tool fragments forward as OpenAI `tool_calls` deltas; terminal
+   Tool fragments forward as OpenAI
+   `tool_calls` deltas; terminal
    whole-response validation/recording unchanged, and any call the
    fragments somehow missed is synthesized once at the terminal chunk so
-   the client-visible shape always equals the `complete()` shape.
+   the client-visible shape always equals the `complete()` shape. When
+   the first fragment for an index carries no provider id, the buffered
+   rendering's synthesized id (`call_<request-hex>_<index>`) is assigned
+   at that first relayed delta and repeated on every later fragment for
+   the index, so id-less fragment streams assemble client-side with a
+   non-null, consistent id matching the `complete()` shape (first
+   relayed id wins per index).
 
-Offline: `test_streaming_phase3.py` (10 tests: assembly ordering, truncated
-arguments, index gap, missing index, structured refusal, gated loopback
+Offline: `test_streaming_phase3.py` (15 cases: assembly ordering, truncated
+arguments, index gap, missing index, name-redefinition pre-relay failure,
+present-but-falsy malformed `tool_calls`, structured refusal, gated loopback
 incremental arrival, buffered canary verbatim, stream-vs-complete record
+equality, id-less fragments with synthesized consistent ids + record
 equality, harness passthrough + buffered default) plus the phase-1/2
-streaming suites — all green.
+streaming suites — all green. (Name-redefinition, falsy-`tool_calls` and
+id-less synthesis were reviewer-requested hardening on PR #394 after the
+live leg; no further live calls were spent on them.)
 
 Reproduce (bounded, gated):
 

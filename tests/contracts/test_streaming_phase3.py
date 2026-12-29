@@ -227,7 +227,7 @@ def test_adapter_assembles_interleaved_tool_fragments_by_index() -> None:
                 "index": 1,
                 "id": "call_read",
                 "type": "function",
-                "function": {"name": "read", "arguments": '{"pa'},
+                "function": {"name": "read_file", "arguments": '{"pa'},
             }
         ],
         [
@@ -241,7 +241,7 @@ def test_adapter_assembles_interleaved_tool_fragments_by_index() -> None:
                 },
             }
         ],
-        [{"index": 1, "function": {"name": "_file", "arguments": 'th": "x"}'}}],
+        [{"index": 1, "function": {"arguments": 'th": "x"}'}}],
         [{"index": 0, "function": {"arguments": 'ent": "hi"}'}}],
     ]
     transport = _FakeStreamTransport([(200, _tool_lines(fragments))])
@@ -252,8 +252,8 @@ def test_adapter_assembles_interleaved_tool_fragments_by_index() -> None:
     fragment_chunks = [c for c in chunks if c.tool_call_index is not None]
     assert [c.tool_call_index for c in fragment_chunks] == [1, 0, 1, 0]
     assert fragment_chunks[0].tool_call_id == "call_read"
-    assert fragment_chunks[0].tool_call_name_delta == "read"
-    assert fragment_chunks[2].tool_call_name_delta == "_file"
+    assert fragment_chunks[0].tool_call_name_delta == "read_file"
+    assert fragment_chunks[2].tool_call_name_delta == ""
     assert fragment_chunks[2].tool_call_arguments_delta == 'th": "x"}'
 
     terminal = chunks[-1]
@@ -270,6 +270,49 @@ def test_adapter_assembles_interleaved_tool_fragments_by_index() -> None:
     sent = transport.calls[0]
     assert sent["body"]["stream"] is True
     assert {t["function"]["name"] for t in sent["body"]["tools"]} == {"write_file", "read_file"}
+
+
+def test_adapter_tool_name_redefinition_fails_before_relay() -> None:
+    # Identical repeat of the full name in a later fragment is a
+    # redefinition (name is sent once, in the first fragment): ingestion
+    # fails closed before that fragment is relayed and before any
+    # terminal chunk — it must not concatenate and fail only downstream.
+    fragments = [
+        [
+            {
+                "index": 0,
+                "id": "call_write",
+                "type": "function",
+                "function": {"name": "write_file", "arguments": '{"path":'},
+            }
+        ],
+        [{"index": 0, "function": {"name": "write_file", "arguments": '"/tmp/x"'}}],
+    ]
+    transport = _FakeStreamTransport([(200, _tool_lines(fragments))])
+    adapter = _adapter(transport)
+    seen: list[GatewayChunk] = []
+    with pytest.raises(GatewayTransportError) as excinfo:
+        for chunk in adapter.stream_complete(_request(ADAPTER_ROUTE)):
+            seen.append(chunk)
+    assert excinfo.value.failure_metadata["error_type"] == "malformed_tool_fragment"
+    relayed = [c for c in seen if c.tool_call_index is not None]
+    assert len(relayed) == 1
+    assert relayed[0].tool_call_name_delta == "write_file"
+    assert all(c.response is None for c in seen)
+
+
+@pytest.mark.parametrize("bogus", [0, "", {}])
+def test_adapter_present_but_falsy_tool_calls_is_malformed(bogus: object) -> None:
+    lines = [
+        _sse(choices=[{"delta": {"tool_calls": bogus}, "finish_reason": None}]),
+        _sse(choices=[{"delta": {}, "finish_reason": "tool_calls"}]),
+        b"data: [DONE]\n",
+    ]
+    transport = _FakeStreamTransport([(200, lines)])
+    adapter = _adapter(transport)
+    with pytest.raises(GatewayTransportError) as excinfo:
+        list(adapter.stream_complete(_request(ADAPTER_ROUTE)))
+    assert excinfo.value.failure_metadata["error_type"] == "malformed_tool_fragment"
 
 
 def test_adapter_truncated_tool_arguments_fail_closed() -> None:
@@ -373,6 +416,75 @@ class _ToolStreamingFake:
             input_tokens=3,
             output_tokens=2,
             response=_tool_response(request),
+        )
+
+
+def _idless_response(request: GatewayRequest) -> GatewayResponse:
+    """Terminal response whose calls carry no provider id."""
+    return GatewayResponse(
+        request_id=request.request_id,
+        route=request.route,
+        requested_route=request.route,
+        content="",
+        tool_calls=(
+            {"name": "write_file", "arguments": WRITE_ARGS},
+            {"name": "read_file", "arguments": READ_ARGS},
+        ),
+        finish_reason="tool_calls",
+        invocation_mode=request.invocation_mode,
+        output_kind=request.output_kind,
+        latency_ms=1,
+        input_tokens=3,
+        output_tokens=2,
+        estimated_cost_usd=0,
+        billed_cost_usd=0,
+        actual_provider=request.route.provider,
+        actual_model=request.route.model,
+        actual_gateway=request.route.gateway,
+        actual_endpoint_variant=request.route.endpoint_variant or "endpoint",
+    )
+
+
+class _IdlessToolStreamingFake:
+    """Tool-streaming delegate whose fragments and terminal calls lack ids."""
+
+    name = "idless_tool_streaming_fake"
+    supports_tool_streaming = True
+
+    def __init__(self, route: GatewayRoute = ROUTE) -> None:
+        self.route = route
+        self.complete_calls = 0
+        self.stream_calls = 0
+
+    def complete(self, request: GatewayRequest) -> GatewayResponse:
+        self.complete_calls += 1
+        return _idless_response(request)
+
+    def stream_complete(self, request: GatewayRequest) -> Iterator[GatewayChunk]:
+        self.stream_calls += 1
+        yield GatewayChunk(
+            request_id=request.request_id,
+            tool_call_index=0,
+            tool_call_name_delta="write_file",
+            tool_call_arguments_delta='{"path": "/tmp/x", "cont',
+        )
+        yield GatewayChunk(
+            request_id=request.request_id,
+            tool_call_index=0,
+            tool_call_arguments_delta='ent": "hi"}',
+        )
+        yield GatewayChunk(
+            request_id=request.request_id,
+            tool_call_index=1,
+            tool_call_name_delta="read_file",
+            tool_call_arguments_delta=READ_ARGS,
+        )
+        yield GatewayChunk(
+            request_id=request.request_id,
+            finish_reason="tool_calls",
+            input_tokens=3,
+            output_tokens=2,
+            response=_idless_response(request),
         )
 
 
@@ -619,6 +731,66 @@ def test_endpoint_tool_stream_record_matches_complete_record() -> None:
     assert stream_record == complete_record
     assert recorder.calls[0].first_token_latency_ms is not None
     assert recorder.calls[1].first_token_latency_ms is None
+
+
+def test_endpoint_idless_fragments_get_consistent_synthesized_id() -> None:
+    fake = _IdlessToolStreamingFake()
+    recorder = GatewayRecorder()
+    app = _endpoint_app(fake, recorder)
+    client = TestClient(app)
+    streamed = client.post("/v1/chat/completions", json=_chat_payload(), headers=_AUTH)
+    assert streamed.status_code == 200
+
+    # Raw per-fragment ids: every fragment for an index carries the same
+    # synthesized id, assigned at that index's first relayed delta using
+    # the buffered rendering's formula.
+    request_hex = ""
+    ids_by_index: dict[int, set[object]] = {}
+    for block in streamed.text.split("\n\n"):
+        if not block.strip().startswith("data: "):
+            continue
+        data = block[len("data: ") :]
+        if data == "[DONE]":
+            continue
+        event = json.loads(data)
+        request_hex = str(event["id"]).removeprefix("chatcmpl-local-")
+        for choice in event.get("choices") or []:
+            for delta_call in (choice.get("delta") or {}).get("tool_calls") or []:
+                ids_by_index.setdefault(delta_call["index"], set()).add(delta_call.get("id"))
+    expected = {
+        0: {f"call_{request_hex[:16]}_0"},
+        1: {f"call_{request_hex[:16]}_1"},
+    }
+    assert ids_by_index == expected
+
+    assembled = _assemble_sse_tool_calls(streamed.text)
+    assert [c["id"] for c in assembled] == [next(iter(expected[0])), next(iter(expected[1]))]
+    assert [(c["function"]["name"], c["function"]["arguments"]) for c in assembled] == [
+        ("write_file", WRITE_ARGS),
+        ("read_file", READ_ARGS),
+    ]
+
+    # Client-visible shape matches the buffered complete() rendering
+    # (synthesized ids are request-scoped, so compare shape + pattern).
+    completed = client.post(
+        "/v1/chat/completions", json=_chat_payload(stream=False), headers=_AUTH
+    )
+    assert completed.status_code == 200
+    json_calls = completed.json()["choices"][0]["message"]["tool_calls"]
+    assert [(c["type"], c["function"]["name"], c["function"]["arguments"]) for c in json_calls] == [
+        ("function", "write_file", WRITE_ARGS),
+        ("function", "read_file", READ_ARGS),
+    ]
+    assert all(c["id"] for c in json_calls)
+
+    # Record-shape equality holds (both records carry the id-less calls).
+    assert len(recorder.calls) == 2
+    stream_record = recorder.calls[0].model_dump()
+    complete_record = recorder.calls[1].model_dump()
+    for record in (stream_record, complete_record):
+        for key in ("latency_ms", "first_token_latency_ms", "recorded_at", "request_id"):
+            record.pop(key, None)
+    assert stream_record == complete_record
 
 
 # ---------------------------------------------------------------------------
