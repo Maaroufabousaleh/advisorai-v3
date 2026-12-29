@@ -1,0 +1,32 @@
+{
+  "acceptance_fallback_count": 0,
+  "cik": "0001326801",
+  "coverage_note": "recent-filings window only; older EDGAR citation archives not fetched",
+  "duplicate_accessions_skipped": 0,
+  "earliest_accepted_at": "2024-08-01T00:14:40+00:00",
+  "fact_count": 10,
+  "filing_count": 10,
+  "forms": {
+    "10-K": 2,
+    "10-Q": 8
+  },
+  "latest_accepted_at": "2026-10-22T00:00:08+00:00",
+  "max_gap_between": [
+    "0001628280-25-047240",
+    "0001628280-26-003942"
+  ],
+  "max_gap_days": 91.05787037037037,
+  "missing_report_date_count": 0,
+  "normalized_sha256": "6b72f778d1e7c02bf513627053a72f3d4f1b7e8c159dc37251a6b72c545c9c49",
+  "raw_bytes": 157344,
+  "raw_sha256": "fb8717d1dfbcb000bb2bc307bab409dcee9fcfbc1e9beae5f3e5eab8a8b6d708",
+  "report_date_range": [
+    "2024-06-30",
+    "2026-09-30"
+  ],
+  "retrieved_at": "2026-12-29T14:18:14.766209+00:00",
+  "source": "sec_edgar_submissions",
+  "source_url": "https://data.sec.gov/submissions/CIK0001326801.json",
+  "ticker": "META",
+  "unusable_rows_skipped": 0
+}
