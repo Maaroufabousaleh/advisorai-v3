@@ -1,0 +1,99 @@
+{
+  "schema": "advisorai.storage-s01.v1",
+  "date": "2026-12-29",
+  "branch": "omp/storage-s01",
+  "worktree": "/tmp/omp-storage-s01",
+  "base": "origin/main @ 9c79243",
+  "spec": "docs/evidence/storage-lifecycle-inventory-2026-12-29.md sections 4 (S0, S1) and 5",
+  "state_root_resolution_this_run": {
+    "env_ADVISORAI_STATE_DIR": null,
+    "resolved_default": "/tmp/omp-storage-s01/var/advisorai",
+    "source": "default:checkout_var",
+    "is_checkout_default": true,
+    "exists": false,
+    "note": "Main-checkout var/ measured explicitly below is a scratch checkout dir (516 KiB), not the live state root; live root is ADVISORAI_STATE_DIR when set."
+  },
+  "measured_working_set": {
+    "main_checkout_var": {
+      "path": "/mnt/c/projects/advisorai-v3/var",
+      "total_bytes": 518953,
+      "total_files": 16,
+      "categories": {
+        "ledgers": {"bytes": 516096, "files": 9},
+        "other": {"bytes": 2857, "files": 7}
+      },
+      "hashed": true
+    },
+    "main_checkout_artifacts": {
+      "path": "/mnt/c/projects/advisorai-v3/artifacts",
+      "total_bytes": 15955675474,
+      "total_files": 6698,
+      "categories": {
+        "spool": {"bytes": 15647348982, "files": 3101},
+        "other": {"bytes": 307496237, "files": 3570},
+        "ledgers": {"bytes": 787205, "files": 11},
+        "lake": {"bytes": 14772, "files": 7},
+        "evidence": {"bytes": 28278, "files": 9}
+      },
+      "hashed": false,
+      "largest_file_bytes": 75758896,
+      "repeated_raw_http_copy_bytes": 23345142,
+      "spool_growth_estimate": {
+        "spool_bytes": 15647348982,
+        "mtime_span_seconds": 104554.04190039635,
+        "estimated_bytes_per_day": 12930451348.143194,
+        "method": "spool_bytes / (newest-oldest spool mtime span); crude lower-bound-style estimate over sparse historical span"
+      },
+      "planning_figure_bytes_per_day_approx": 19327352832,
+      "planning_basis": "inventory section 2: four-hour durable runs ~3 GiB of raw-http.jsonl => ~18 GiB/day continuous collection"
+    },
+    "volume_c": {
+      "path": "/mnt/c",
+      "total_bytes": 992173428736,
+      "free_bytes": 17261903872,
+      "note": "~16 GiB free, 99% used; cannot host a 100 GiB tier today"
+    },
+    "volume_tmp_dev_sdd": {
+      "path": "/tmp",
+      "total_gib": 1007,
+      "available_gib_at_measurement": 823
+    }
+  },
+  "budget_config": {
+    "file": "configs/storage.yaml",
+    "total_bytes": 107374182400,
+    "reserve_bytes": 10737418240,
+    "warn_fraction": 0.8,
+    "critical_fraction": 0.95,
+    "enforcement_enabled": false,
+    "categories_bytes": {
+      "lake": 26843545600,
+      "spool": 32212254720,
+      "artifacts": 16106127360,
+      "ledgers": 2147483648,
+      "backups": 10737418240,
+      "evidence": 19327352832
+    },
+    "enforcement_decision": "Inventory S1 is silent on the default. Pressure levels are always computed/reported; refusal of new writes requires explicit enforcement.enabled=true (shipped false). Unknown categories are refused regardless of the flag. With enforcement off, the DataLake hook logs a loud WARNING and proceeds."
+  },
+  "pressure_levels": ["ok", "warning", "critical", "exceeded"],
+  "writer_integration": {
+    "path": "src/advisorai/lake/storage.py DataLake._admit_write",
+    "category": "lake",
+    "trigger": "new artifacts only (verified dedup rewrites return before the gate)",
+    "estimate": "canonical pre-compression payload bytes (over-estimate of landed Parquet bytes)",
+    "default_without_budget": "unchanged legacy behaviour",
+    "deletions": "none; refusal raises before any bytes are written"
+  },
+  "tests": {
+    "file": "tests/resources/test_storage_budget.py",
+    "command": "pytest tests/resources/test_storage_budget.py tests/resources/test_governor.py tests/data/test_immutable_lake.py tests/data/test_lake_query.py -q (serial, CUDA_VISIBLE_DEVICES=\"\" OMP/MKL/OPENBLAS_NUM_THREADS=1 nice -n 15)",
+    "result": "50 passed"
+  },
+  "non_goals": [
+    "no deletions or evictions of real data",
+    "no rclone/Telegram changes; ArchiveAutomation untouched",
+    "local filesystem backend only",
+    "RawHttpSpool not gated this slice (S5/S6 reshape it)"
+  ]
+}

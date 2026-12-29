@@ -1,0 +1,26 @@
+# Storage budgets (slice S1, docs/evidence/storage-lifecycle-inventory-2026-12-29.md).
+# Loaded by advisorai.resources.storage_budget.StorageBudgetConfig.from_yaml.
+#
+# Live state root: ADVISORAI_STATE_DIR when set; otherwise <repo>/var/advisorai
+# is a checkout default only (see advisorai.resources.state_root) and must not
+# be assumed to be the live root.
+#
+# Enforcement decision (inventory S1 is silent on the default): pressure
+# levels are always computed and reported, but refusal of new writes requires
+# enforcement.enabled: true. Defaults are therefore warn-only on this host,
+# where C: has ~14 GiB free and cannot host a 100 GiB tier (inventory §2/§5);
+# raise reserve/total only after the live root moves to a volume that fits.
+storage:
+  total: 100GiB
+  reserve: 10GiB
+  warn_fraction: 0.80
+  critical_fraction: 0.95
+  enforcement:
+    enabled: false
+  categories:
+    lake: 25GiB
+    spool: 30GiB
+    artifacts: 15GiB
+    ledgers: 2GiB
+    backups: 10GiB
+    evidence: 18GiB
