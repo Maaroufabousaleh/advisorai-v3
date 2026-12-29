@@ -40,9 +40,9 @@
     "verification": "Local sizes and sha256 recomputed from snapshot files; safetensors parameter count summed from header only (138 tensors, no load/run)."
   },
   "files_at_pinned_revision": [
-    {"name": ".gitattributes", "size_bytes": 1573, "git_blob": "960810945738657077ab7e470d3eb156c756e69f", "lfs_sha256": null},
+    {"name": ".gitattributes", "size_bytes": 1573, "git_blob": "960810945738657077ab7e470d3eb156c756e69f", "lfs_sha256": null, "local_sha256": "c338e5a27a938615038e0693240a3f7d5a15221162071bb4179f2f40e8d76d36"},
     {"name": "ModernFinBERT.png", "size_bytes": 1249886, "git_blob": "e13c7baebd022c9679e349250f422f12ccf47644", "lfs_sha256": "c0d116114cec58f0d2b3ccf0e59b8aee75f3039cfbfb003ec97def5061856b40"},
-    {"name": "README.md", "size_bytes": 4613, "git_blob": "69e1035f39e4039137311bf3dae5872cdc455669", "lfs_sha256": null, "local_sha256": "effd13979e9dbda7b210caea1c2d342373454d4c19a6f9a125f3039cfbfb003ec97def5061856b40"},
+    {"name": "README.md", "size_bytes": 4613, "git_blob": "69e1035f39e4039137311bf3dae5872cdc455669", "lfs_sha256": null, "local_sha256": "effd13979e9dbda7b210caea1c2d342373454d4c19a6f9a123b2c7949e359c78"},
     {"name": "config.json", "size_bytes": 1388, "git_blob": "5f95af67923d5093c5be9b31a82d2b9a6f141a65", "lfs_sha256": null, "local_sha256": "10a2bab03b002790b6229f8b38a2c61e115bb467706bd56db92c90452bffe3cb"},
     {"name": "model.safetensors", "size_bytes": 598442860, "git_blob": "d50f2ba527e0778260985aa5442722886bb9ab49", "lfs_sha256": "498df8a37d2c2e6c8bb74561b7c670d8bdf37e7595c169b939d1a6825fa78dec", "local_sha256": "498df8a37d2c2e6c8bb74561b7c670d8bdf37e7595c169b939d1a6825fa78dec"},
     {"name": "special_tokens_map.json", "size_bytes": 694, "git_blob": "6bf65ea14185a88eef7e24b41c86a953a58dcbad", "lfs_sha256": null, "local_sha256": "ea97ecdbcc73713039d8d64dbb05e3689495c96657fbd9a18f5bed381be81049"},
@@ -79,7 +79,7 @@
     "added_token_notes": "Whitespace-run tokens ids 50254-50276 and PII redaction placeholders (|||IP_ADDRESS|||, |||EMAIL_ADDRESS|||, |||PHONE_NUMBER|||) in added_tokens_decoder."
   },
   "training_data_claims_upstream": {
-    "statement_verbatim": "A fine-tuned financial sentiment analysis model based on ModernBERT, trained on synthetic and real financial data cleaned through an automated AI agentic pipeline. The model covers diverse financial domains including news, tweets, crypto, and macroeconomics, making it the most general-purpose financial sentiment classifier. Benchmark results show superior performance with up to 48% accuracy improvement over existing models across multiple financial datasets.",
+    "statement_verbatim": "A fine-tuned financial sentiment analysis model based on **ModernBERT**, trained on synthetic and real financial data cleaned through an automated AI agentic pipeline. The model covers diverse financial domains including news, tweets, crypto, and macroeconomics, making it the most general-purpose financial sentiment classifier. Benchmark results show superior performance with up to 48% accuracy improvement over existing models across multiple financial datasets.",
     "card_tags": ["synthetic data", "financial-sentiment-analysis", "sentiment-analysis", "crypto", "stocks", "finbert", "modernfinbert", "synthetic"],
     "absent": [
       "dataset names, revisions, or HF dataset ids (no datasets: field in cardData)",

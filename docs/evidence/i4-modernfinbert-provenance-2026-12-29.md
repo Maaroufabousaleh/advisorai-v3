@@ -79,9 +79,9 @@ change code.
 | `tokenizer.json` | 3,583,228 | `2f4d8583e507…` | `6c8aaa9a542084f2457eab775d4eeb51f92a70c0fd9de28d5edb0ddec3c08d30` |
 | `tokenizer_config.json` | 20,840 | `708dcd477ee1…` | `2966a59b9e9cf122279aec1249e22e5bc7ad8430c754e95031b13fd128d4e560` |
 | `special_tokens_map.json` | 694 | `6bf65ea14185…` | `ea97ecdbcc73713039d8d64dbb05e3689495c96657fbd9a18f5bed381be81049` |
-| `README.md` | 4,613 | `69e1035f39e4…` | `effd13979e9dbda7b210caea1c2d342373454d4c19a6f9a125f3039cfbfb003ec97def5061856b40` |
+| `README.md` | 4,613 | `69e1035f39e4…` | `effd13979e9dbda7b210caea1c2d342373454d4c19a6f9a123b2c7949e359c78` |
 | `ModernFinBERT.png` | 1,249,886 | `e13c7baebd02…` | `c0d116114cec58f0d2b3ccf0e59b8aee75f3039cfbfb003ec97def5061856b40` (= upstream LFS) |
-| `.gitattributes` | 1,573 | `960810945738…` | (782 B text; blob matches upstream) |
+| `.gitattributes` | 1,573 | `960810945738…` | `c338e5a27a938615038e0693240a3f7d5a15221162071bb4179f2f40e8d76d36` |
 
 There is **no `LICENSE` file** in the repo at either revision; the license
 exists only as the model-card field `license: apache-2.0` (API `cardData`
@@ -136,10 +136,7 @@ so no click-through terms apply.
 
 The pinned (and current) card states, verbatim:
 
-> "A fine-tuned financial sentiment analysis model based on **ModernBERT**,
-> trained on synthetic and real financial data cleaned through an automated
-> AI agentic pipeline. The model covers diverse financial domains including
-> news, tweets, crypto, and macroeconomics …"
+> A fine-tuned financial sentiment analysis model based on **ModernBERT**, trained on synthetic and real financial data cleaned through an automated AI agentic pipeline. The model covers diverse financial domains including news, tweets, crypto, and macroeconomics, making it the most general-purpose financial sentiment classifier. Benchmark results show superior performance with up to 48% accuracy improvement over existing models across multiple financial datasets.
 
 Card tags also declare `synthetic data` / `synthetic`. That is the **entire**
 training-data disclosure. Specifically absent from the card and the API
