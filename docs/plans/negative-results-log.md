@@ -480,3 +480,37 @@ proven end-to-end through the canonical endpoint (first real coding
 task on that path; NR-2026-12-11-11 used the LiteLLM proxy).
 Reopen trigger: new preregistration on PIT constituents with forward
 (post-2025) evidence — not tuning on this viewed window.
+
+## NR-2026-12-29-17 — Autoresearch campaign 5: sticky-Qlib formally REJECTED at the frozen gates (2026-12-29)
+
+Evidence: `../evidence/autoresearch-campaign5-2026-12-29.md` (+
+same-name JSON). Preregistered before any trial (commit `96a70c8`,
+distinct from the runner/results commit); single trial (trial_index
+0) of the frozen #377 sticky rule verbatim (K=20, retain held names
+ranked ≤30, fill only from the current Top-20) through the frozen
+campaign gates (adjusted IC ≥ 0.03 + 0.001×trial = 0.030 at trial 0,
+IC ≥ incumbent `mom12_1` + 0.005, net > EW, folds ≥ 4/7; dev
+2016–2022, 2023+ sealed, survivorship HIGH). Signals regenerated via
+the identical #375/#377 path; same-run non-sticky control reproduces
+#375 IC exactly (0.021544954659850776), and sticky/control IC
+equality held — harness sanity clean, no infra failure. One bounded
+run (52.3 s CPU-only serial, $0, calls_used 0, promoted=false;
+factor+experiment persisted REJECTED in the Research Brain,
+retrieval confirmed, promotion count unchanged):
+
+- **Verdict DISCARD — 2 of 4 gate legs pass.** IC legs fail:
+  pooled IC +0.02154 < 0.030 floor and ΔIC vs incumbent +0.00370 <
+  +0.005. Net (+464.04% > EW +281.36%) and folds (4/7) legs pass.
+  This is the preregistered expected outcome, stated before the
+  run: campaign 5 exists to close #377 formally, not to tune it —
+  no sweep was run and none is authorised by this result.
+- **Sticky rule REJECTED FOR PROMOTION at its registered form** on
+  this viewed window. The net leg it fixes (vs #375's non-sticky
+  +354.61%) does not compensate for two failed IC legs; turnover
+  (170.85 vs incumbent 42.10) and drawdown (−50.35%) remain far
+  above the incumbent.
+
+Reopen triggers: a new preregistration on PIT constituents with
+forward (post-2025) evidence — not tuning on this viewed window,
+not rerunning or extending campaign 5, and not weakening the keep
+criteria to accommodate the net leg.
