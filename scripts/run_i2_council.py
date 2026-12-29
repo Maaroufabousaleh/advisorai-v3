@@ -31,8 +31,9 @@ Network access requires ``ADVISORAI_RUN_NETWORK_COUNCIL=1`` explicitly.
 
 Free-first mode (``--free-first``, attempt 3 via PR #287): specialists run
 through ``build_free_first_gateway`` instead of the direct adapter, with
-``meta/muse-ember-1.1:free`` pinned FIRST and the other explicit zero-price
-ids as fallback candidates. The free gateway itself verifies every
+``nvidia/nemotron-3.5-super-vl:free`` pinned FIRST (former primary
+``meta/muse-ember-1.1:free`` retired upstream, #342) and the other explicit
+zero-price ids as fallback candidates. The free gateway itself verifies every
 candidate against the live model catalogue at exactly zero price, owns
 spacing (10/min token bucket), Retry-After/backoff and per-model rotation
 on 429/breaker, and rejects any priced response; this runner additionally
@@ -89,22 +90,27 @@ MAX_MODEL_CALLS = 8
 MIN_SPACING_SECONDS = 20.0
 MAX_TOTAL_COST_USD = 0.10
 PER_CALL_MAX_OUTPUT_TOKENS = 1024
-FREE_FIRST_PINNED_MODEL = "meta/muse-ember-1.1:free"
-# Qualification-matrix chain (#291): L1 muse pinned first, L2 super-vl
-# second (proven on all three qual tasks), then the explicit L3 ultra
-# and router ids. The router id stays in candidate_models (last), NOT
-# the gateway router_model slot, which schedules immediately after the
-# pinned model and would demote super-vl to third.
+FREE_FIRST_PINNED_MODEL = "nvidia/nemotron-3.5-super-vl:free"
+# Council primary (pin flip, evidence council-requal-super-vl-2026-12-28.md
+# / #348: 4/4 specialists typed-validated first-try, $0, no rotation).
+# Former primary ``meta/muse-ember-1.1:free`` was retired upstream (#342)
+# and is removed from the chain, never substituted with its paid slug.
+# Fallback order preserves the prior explicit chain minus the dead slug:
+# super-vl second-now-first, then ultra, then the router id (last, in
+# candidate_models, NOT the gateway router_model slot). All roles —
+# including skeptic_base_rate — are served by this same chain; there is
+# no per-role special case. Skeptic dissent retention is unproven
+# (#348: stance correct, but unresolved/dissent dropped in the n=1
+# smoke) — needs more-data before relying on it, not a dead-muse pin.
 FREE_FIRST_CHAIN: tuple[str, ...] = (
-    "meta/muse-ember-1.1:free",
     "nvidia/nemotron-3.5-super-vl:free",
     "nvidia/nemotron-3-ultra-550b-a55b:free",
     "openrouter/free",
 )
-# Reasoning headroom for free-first mode: at 1024 the pinned muse model
-# consumed the whole cap on reasoning tokens and returned blank content
-# (qual T2, council attempt 3). The merged gateway fix rotates on
-# blank/length; 4096 stops hitting that cap in the first place.
+# Reasoning headroom for free-first mode: at 1024 reasoning tokens could
+# consume the whole cap and return blank content (qual T2, council
+# attempt 3). The merged gateway fix rotates on blank/length; 4096
+# stops hitting that cap in the first place.
 FREE_FIRST_MAX_OUTPUT_TOKENS = 4096
 FREE_FIRST_WALL_BUDGET_SECONDS = 1800.0
 # File-backed daily request budget (gateway default 200/day) pinned to the
@@ -162,7 +168,7 @@ class _PricedResponseRejectedError(RuntimeError):
 def build_free_first_adapter(
     settings: SecretSettings, route: GatewayRoute, *, overall_deadline_seconds: float
 ) -> Any:
-    """Bind the free-first gateway: qual-matrix chain, muse pinned FIRST."""
+    """Bind the free-first gateway: super-vl pinned FIRST, explicit fallback chain."""
     return build_free_first_gateway(
         settings,
         route,
@@ -861,7 +867,7 @@ def main() -> int:
     parser.add_argument(
         "--free-first",
         action="store_true",
-        help="route through the merged free-first gateway (muse-ember pinned first)",
+        help="route through the merged free-first gateway (super-vl pinned first)",
     )
     parser.add_argument("--wall-budget-seconds", type=float, default=None)
     parser.add_argument("--spacing-seconds", type=float, default=None)

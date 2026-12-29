@@ -954,3 +954,15 @@ Merges verified via gh: #342 `7f178ef`, #343 `32bc524`, #344 `dbf58da`,
 Still blocked: Kronos real-market GPU bench (hold file; #340 BLOCKED
 evidence stands). Owner actions unchanged: P06 arming, IBKR paper,
 BEA rotation, council pin-flip decision, cooling/power-delivery check.
+
+## Council pin flip muse→super-vl — 2026-12-29
+
+`scripts/run_i2_council.py`: `FREE_FIRST_PINNED_MODEL` flipped from the
+retired `meta/muse-ember-1.1:free` (#342) to
+`nvidia/nemotron-3.5-super-vl:free` per council re-qualification evidence
+(`docs/evidence/council-requal-super-vl-2026-12-28.md`, #348: 4/4
+typed-validated first-try, $0, no rotation). `FREE_FIRST_CHAIN` preserves
+the prior explicit order minus the dead slug: super-vl → ultra → router.
+All roles including `skeptic_base_rate` use this chain (no per-role
+special case); skeptic dissent retention remains unproven/more-data
+(#348). No live smoke for this flip — #348 live evidence suffices.

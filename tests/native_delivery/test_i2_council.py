@@ -250,7 +250,7 @@ def test_council_script_refuses_network_without_explicit_env_gate(tmp_path):
     assert "refusing network access" in (completed.stderr + completed.stdout)
 
 
-def test_free_first_mode_pins_muse_first_with_zero_budgets(tmp_path, monkeypatch):
+def test_free_first_mode_pins_super_vl_first_with_zero_budgets(tmp_path, monkeypatch):
     captured: dict[str, object] = {}
     adapter = _FakeAdapter()
 
@@ -269,15 +269,22 @@ def test_free_first_mode_pins_muse_first_with_zero_budgets(tmp_path, monkeypatch
     assert payload["status"] == "passed"
     assert payload["mode"] == "free_first"
     assert payload["free_first_pinned_model"] == FREE_FIRST_PINNED_MODEL
-    assert captured["pinned_model"] == "meta/muse-ember-1.1:free"
-    # Qual-matrix chain (#291), exact order: muse L1, super-vl L2, then the
-    # explicit ultra and router L3 ids. No liquid, no router_model slot.
+    # Primary is super-vl (#348: 4/4 first-try $0); retired muse slug is
+    # absent from the council path and never re-pinned as a fallback.
+    assert FREE_FIRST_PINNED_MODEL == "nvidia/nemotron-3.5-super-vl:free"
+    assert captured["pinned_model"] == "nvidia/nemotron-3.5-super-vl:free"
+    assert payload["free_first_pinned_model"] == "nvidia/nemotron-3.5-super-vl:free"
+    # Explicit fallback chain after the primary, prior chain order minus
+    # the dead muse slug: super-vl, ultra, router. No liquid, no
+    # router_model slot, no per-role (skeptic) special case: the same
+    # chain serves every specialist (see run_i2_council pin comment).
     expected_chain = (
-        "meta/muse-ember-1.1:free",
         "nvidia/nemotron-3.5-super-vl:free",
         "nvidia/nemotron-3-ultra-550b-a55b:free",
         "openrouter/free",
     )
+    assert expected_chain[0] == FREE_FIRST_PINNED_MODEL
+    assert "meta/muse-ember-1.1:free" not in expected_chain
     assert tuple(FREE_FIRST_CHAIN) == expected_chain
     assert tuple(captured["candidate_models"]) == expected_chain
     assert payload["free_first_candidate_models"] == list(expected_chain)
@@ -344,7 +351,7 @@ def test_free_first_dispatch_count_uses_attempt_index_not_forwarded_entries(tmp_
                 failure_metadata={"error_type": "transport_error"},
                 attempt_metadata=(
                     {"error_type": "blank_content", "finish_reason": "length"},
-                    {"attempt_index": 0, "model": "meta/muse-ember-1.1:free"},
+                    {"attempt_index": 0, "model": "nvidia/nemotron-3.5-super-vl:free"},
                 ),
             )
         }
@@ -361,4 +368,4 @@ def test_free_first_dispatch_count_uses_attempt_index_not_forwarded_entries(tmp_
     assert payload["model_calls"] == 4
     assert payload["network_attempts"] == 4
     attempts = by_role["data_verifier"]["error"]["attempts"]
-    assert attempts[1]["model"] == "meta/muse-ember-1.1:free"
+    assert attempts[1]["model"] == "nvidia/nemotron-3.5-super-vl:free"
