@@ -2,12 +2,18 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from math import isfinite
 from time import perf_counter_ns
 
-from advisorai.ports import GatewayRequest, GatewayResponse, GatewayRoute, ToolExecutionStatus
+from advisorai.ports import (
+    GatewayChunk,
+    GatewayRequest,
+    GatewayResponse,
+    GatewayRoute,
+    ToolExecutionStatus,
+)
 
 from .prompt_cache import extract_cached_tokens
 
@@ -320,6 +326,31 @@ class TypedGatewayAdapter:
             if isinstance(payload.get("attempt_metadata", ()), Sequence)
             and not isinstance(payload.get("attempt_metadata", ()), (str, bytes))
             else (),
+        )
+
+
+    def stream_complete(self, request: GatewayRequest) -> Iterator[GatewayChunk]:
+        """Buffered streaming default for typed adapters: run ``complete()``
+        once and yield a single terminal chunk carrying the whole response.
+
+        This is the inheritance point structural delegates actually reach
+        (unlike a Protocol body). Concrete streaming adapters override it.
+        Wrapper delegates that do not inherit this class (TierRouter,
+        PolicyGateway, free-first) have no ``stream_complete`` until the
+        stage-4 wiring lands. Fails closed if the completed response
+        carries no finish reason, since a response-bearing chunk is
+        terminal and must record one.
+        """
+        response = self.complete(request)
+        yield GatewayChunk(
+            request_id=request.request_id,
+            content_delta=response.content,
+            finish_reason=response.finish_reason,
+            input_tokens=response.input_tokens,
+            output_tokens=response.output_tokens,
+            reasoning_tokens=response.reasoning_tokens,
+            provider_request_id=response.provider_request_id,
+            response=response,
         )
 
 

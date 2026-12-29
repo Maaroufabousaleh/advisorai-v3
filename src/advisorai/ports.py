@@ -8,7 +8,7 @@ leaking provider-specific objects into the contracts or trading boundary.
 from __future__ import annotations
 
 import json as _json
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from copy import deepcopy
 from datetime import UTC, datetime
 from enum import StrEnum
@@ -904,6 +904,71 @@ class GatewayResponse(BaseModel):
         return self
 
 
+class GatewayChunk(BaseModel):
+    """One incremental delta of a streaming completion.
+
+    ``content_delta`` is verbatim provider text, including leading and
+    trailing whitespace, so no whitespace stripping applies to it (the
+    whole-response ``GatewayResponse.content`` contract is unchanged).
+    Tool-call fragments are carried by ``tool_call_index`` for a future
+    assembler; the phase-1 adapter is TEXT-only and never emits them.
+    Only the terminal chunk carries ``response``: the fully validated
+    whole response (identity, usage, cost) built from the assembled
+    deltas, so phase-2 wiring never has to re-derive it.
+    """
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    request_id: UUID
+    content_delta: str = ""
+    finish_reason: str | None = None
+    input_tokens: int | None = Field(default=None, ge=0)
+    output_tokens: int | None = Field(default=None, ge=0)
+    reasoning_tokens: int | None = Field(default=None, ge=0)
+    provider_request_id: str | None = None
+    tool_call_index: int | None = Field(default=None, ge=0)
+    tool_call_id: str | None = None
+    tool_call_name_delta: str = ""
+    tool_call_arguments_delta: str = ""
+    response: GatewayResponse | None = None
+
+    @field_validator("finish_reason")
+    @classmethod
+    def sanitize_finish_reason(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        normalized = value.strip().lower()
+        if not normalized or any(char.isspace() for char in normalized):
+            raise ValueError("gateway chunk finish_reason must be a short token")
+        return normalized
+
+    @field_validator("provider_request_id", "tool_call_id")
+    @classmethod
+    def require_nonblank_optional(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        if not value.strip():
+            raise ValueError("gateway chunk identifiers cannot be blank")
+        return value.strip()
+
+    @model_validator(mode="after")
+    def check_chunk_shape(self) -> GatewayChunk:
+        if (
+            self.tool_call_id is not None
+            or self.tool_call_name_delta
+            or self.tool_call_arguments_delta
+        ) and self.tool_call_index is None:
+            raise ValueError("gateway chunk tool fragments require a tool_call_index")
+        if self.response is not None:
+            if self.response.request_id != self.request_id:
+                raise ValueError("gateway chunk response must belong to the chunk request")
+            if self.finish_reason is None:
+                # A response-bearing chunk is terminal by definition, so it
+                # must carry the finish reason it terminates with.
+                raise ValueError("terminal gateway chunk requires a finish_reason")
+        return self
+
+
 @runtime_checkable
 class ModelGatewayPort(Protocol):
     """A replaceable API model gateway with route identity in every response."""
@@ -912,6 +977,22 @@ class ModelGatewayPort(Protocol):
 
     def complete(self, request: GatewayRequest) -> GatewayResponse:
         """Complete one typed request or raise a provider-specific failure."""
+
+    def stream_complete(self, request: GatewayRequest) -> Iterator[GatewayChunk]:
+        """Yield incremental chunks for one typed request.
+
+        Optional surface: delegates without this method remain
+        complete-only and callers must discover streaming with
+        ``getattr`` rather than assuming it. There is deliberately no
+        default implementation on the protocol — a protocol body would
+        be unreachable for structural delegates that never inherit it.
+        ``TypedGatewayAdapter`` provides the buffered default (one
+        terminal chunk from ``complete()``) for its real subclasses;
+        wrapper delegates (TierRouter, PolicyGateway, free-first)
+        gain streaming only with the stage-4 wiring. Partial-stream
+        failure semantics belong to concrete streaming implementations
+        and phase-2 wiring, not to this declaration.
+        """
 
 
 class ArchiveObject(BaseModel):

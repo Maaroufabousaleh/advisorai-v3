@@ -6,7 +6,7 @@ import json
 import random
 import re
 import time
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from datetime import UTC
 from email.utils import parsedate_to_datetime
 from math import ceil, isfinite
@@ -16,8 +16,10 @@ from advisorai.gateway.adapters import TypedGatewayAdapter
 from advisorai.gateway.prompt_cache import extract_cached_tokens
 from advisorai.ports import (
     GATEWAY_OUTPUT_SCHEMAS,
+    GatewayChunk,
     GatewayInvocationMode,
     GatewayRequest,
+    GatewayResponse,
     GatewayRoute,
     GatewayTool,
     GenerationBudget,
@@ -268,6 +270,459 @@ class OpenAICompatibleGatewayAdapter(TypedGatewayAdapter):
             failure_metadata={"error_type": "retry_exhausted"},
             attempt_metadata=attempt_metadata,
             no_cross_provider_fallback=True,
+        )
+
+    def stream_complete(self, request: GatewayRequest) -> Iterator[GatewayChunk]:
+        """Yield incremental TEXT-mode chunks from the provider SSE stream.
+
+        Phase 1 scope, deliberately narrow: TEXT invocation mode only (no
+        tools, no structured output, no tool-delta assembly — a tool delta
+        from the provider fails closed), reasoning deltas are not relayed,
+        and ``complete()`` is untouched. Retries (429/503) happen only
+        before the first chunk is yielded; after that any transport or
+        parse failure terminates the stream with ``GatewayTransportError``
+        and no terminal chunk. The terminal chunk carries the validated
+        whole ``GatewayResponse`` built by the same ``_parse_success``
+        checks as the complete path over the assembled deltas.
+        """
+        if request.route != self.route:
+            raise ValueError(
+                f"{self.name} is pinned to {self.route.provider}/{self.route.model}/{self.route.gateway}"
+            )
+        if request.privacy_class.lower() in {"secret", "credential"}:
+            raise PermissionError(f"{self.name} refuses secret or credential-class requests")
+        if request.privacy_class != self.privacy_class:
+            raise PermissionError(f"{self.name} refuses privacy class {request.privacy_class}")
+        if request.invocation_mode is not GatewayInvocationMode.TEXT:
+            raise GatewayTransportError(
+                "streaming is admitted for TEXT mode only in phase 1",
+                failure_metadata={
+                    "error_type": "unsupported_streaming_mode",
+                    "invocation_mode": request.invocation_mode.value,
+                },
+                no_cross_provider_fallback=True,
+            )
+        if request.tools:
+            raise GatewayTransportError(
+                "streaming phase 1 does not admit tool-bearing TEXT requests",
+                failure_metadata={"error_type": "unsupported_streaming_tools"},
+                no_cross_provider_fallback=True,
+            )
+        budget = self._effective_budget(request)
+        payload = self._build_payload(request, budget)
+        payload["stream"] = True
+        payload["stream_options"] = {"include_usage": True}
+        payload.pop("response_format", None)
+        estimated_input = self._estimate_input_tokens(payload)
+        if budget.max_input_tokens is not None and estimated_input > budget.max_input_tokens:
+            raise GatewayTransportError(
+                "input exceeds generation budget",
+                failure_metadata={
+                    "error_type": "budget_exceeded",
+                    "budget": "max_input_tokens",
+                    "estimated_input_tokens": estimated_input,
+                    "max_input_tokens": budget.max_input_tokens,
+                },
+                no_cross_provider_fallback=True,
+            )
+        self._authorize_pre_dispatch_cost(request, budget, estimated_input)
+        body = json.dumps(
+            payload, sort_keys=True, separators=(",", ":"), allow_nan=False
+        ).encode()
+        headers = {
+            "Authorization": f"Bearer {self._api_key}",
+            "Accept": "text/event-stream",
+        }
+        if request.route.gateway.lower() == "openrouter":
+            headers["X-OpenRouter-Metadata"] = "enabled"
+
+        max_attempts = min(budget.maximum_attempts, 3)
+        deadline = self._clock() + budget.timeout_seconds
+        stream_started = self._clock()
+        attempt_metadata: list[dict[str, object]] = []
+        for attempt_number in range(1, max_attempts + 1):
+            remaining = deadline - self._clock()
+            if remaining <= 0:
+                failure = {
+                    "error_type": "deadline_exhausted",
+                    "attempt": attempt_number,
+                    "timeout_seconds": budget.timeout_seconds,
+                }
+                if failure not in attempt_metadata:
+                    attempt_metadata.append(failure)
+                raise GatewayTransportError(
+                    "direct model gateway total deadline exhausted",
+                    failure_metadata=failure,
+                    attempt_metadata=attempt_metadata,
+                    no_cross_provider_fallback=True,
+                )
+            yielded = False
+            lines: Iterator[str] | None = None
+            try:
+                lines = self.client.stream_lines(
+                    "POST",
+                    self._endpoint_url(self.endpoint_path),
+                    headers=headers,
+                    body=body,
+                    acceptable_statuses=frozenset({200}),
+                    timeout_seconds=remaining,
+                )
+                content_parts: list[str] = []
+                finish_reason: str | None = None
+                usage: Mapping[str, object] | None = None
+                provider_request_id: str | None = None
+                top_level_model: str | None = None
+                top_provider: str | None = None
+                endpoint_variant: str | None = None
+                actual_gateway: str | None = None
+                routing_metadata: Mapping[str, object] | None = None
+                done = False
+                for line in lines:
+                    if self._clock() > deadline:
+                        raise GatewayTransportError(
+                            "direct model gateway total deadline exhausted",
+                            failure_metadata={
+                                "error_type": "deadline_exhausted",
+                                "attempt": attempt_number,
+                            },
+                            attempt_metadata=attempt_metadata,
+                            no_cross_provider_fallback=True,
+                        )
+                    stripped = line.strip()
+                    if not stripped or stripped.startswith(":") or stripped.startswith("event:"):
+                        continue
+                    if not stripped.startswith("data:"):
+                        raise GatewayTransportError(
+                            "direct model gateway stream returned a malformed SSE line",
+                            failure_metadata={
+                                "error_type": "malformed_sse_line",
+                                "attempt": attempt_number,
+                            },
+                            attempt_metadata=attempt_metadata,
+                            no_cross_provider_fallback=True,
+                        )
+                    data = stripped[5:].lstrip(" ")
+                    if data == "[DONE]":
+                        done = True
+                        break
+                    try:
+                        decoded_chunk = json.loads(data)
+                    except json.JSONDecodeError as exc:
+                        raise GatewayTransportError(
+                            "direct model gateway stream returned a malformed SSE line",
+                            failure_metadata={
+                                "error_type": "malformed_sse_line",
+                                "attempt": attempt_number,
+                            },
+                            attempt_metadata=attempt_metadata,
+                            no_cross_provider_fallback=True,
+                        ) from exc
+                    if not isinstance(decoded_chunk, Mapping):
+                        raise GatewayTransportError(
+                            "direct model gateway stream chunk must be an object",
+                            failure_metadata={
+                                "error_type": "malformed_sse_chunk",
+                                "attempt": attempt_number,
+                            },
+                            attempt_metadata=attempt_metadata,
+                            no_cross_provider_fallback=True,
+                        )
+                    if provider_request_id is None and isinstance(
+                        decoded_chunk.get("id"), str
+                    ):
+                        provider_request_id = decoded_chunk["id"]
+                    if isinstance(decoded_chunk.get("model"), str):
+                        top_level_model = decoded_chunk["model"]
+                    if isinstance(decoded_chunk.get("provider"), str):
+                        top_provider = decoded_chunk["provider"]
+                    variant = decoded_chunk.get("provider_variant") or decoded_chunk.get(
+                        "actual_endpoint_variant"
+                    )
+                    if isinstance(variant, str) and variant.strip():
+                        endpoint_variant = variant
+                    if isinstance(decoded_chunk.get("actual_gateway"), str):
+                        actual_gateway = decoded_chunk["actual_gateway"]
+                    if isinstance(decoded_chunk.get("openrouter_metadata"), Mapping):
+                        routing_metadata = decoded_chunk["openrouter_metadata"]
+                    if isinstance(decoded_chunk.get("usage"), Mapping):
+                        usage = decoded_chunk["usage"]
+                    choices = decoded_chunk.get("choices")
+                    if choices is None:
+                        continue
+                    if not isinstance(choices, list):
+                        raise GatewayTransportError(
+                            "direct model gateway stream choices must be a list",
+                            failure_metadata={
+                                "error_type": "malformed_sse_chunk",
+                                "attempt": attempt_number,
+                            },
+                            attempt_metadata=attempt_metadata,
+                            no_cross_provider_fallback=True,
+                        )
+                    if not choices:
+                        continue
+                    choice = choices[0]
+                    if not isinstance(choice, Mapping):
+                        raise GatewayTransportError(
+                            "direct model gateway stream choice must be an object",
+                            failure_metadata={
+                                "error_type": "malformed_sse_chunk",
+                                "attempt": attempt_number,
+                            },
+                            attempt_metadata=attempt_metadata,
+                            no_cross_provider_fallback=True,
+                        )
+                    delta = choice.get("delta")
+                    if delta is None:
+                        delta = choice.get("message")
+                    if not isinstance(delta, Mapping):
+                        raise GatewayTransportError(
+                            "direct model gateway stream delta must be an object",
+                            failure_metadata={
+                                "error_type": "malformed_sse_chunk",
+                                "attempt": attempt_number,
+                            },
+                            attempt_metadata=attempt_metadata,
+                            no_cross_provider_fallback=True,
+                        )
+                    if delta.get("tool_calls"):
+                        raise GatewayTransportError(
+                            "direct model gateway stream returned unexpected tool calls",
+                            failure_metadata={
+                                "error_type": "unexpected_tool_calls",
+                                "attempt": attempt_number,
+                            },
+                            attempt_metadata=attempt_metadata,
+                            no_cross_provider_fallback=True,
+                        )
+                    raw_content = delta.get("content")
+                    if raw_content is None:
+                        content_delta = ""
+                    elif isinstance(raw_content, str):
+                        content_delta = raw_content
+                    elif isinstance(raw_content, list):
+                        content_delta = "".join(
+                            part["text"]
+                            for part in raw_content
+                            if isinstance(part, Mapping) and isinstance(part.get("text"), str)
+                        )
+                    else:
+                        raise GatewayTransportError(
+                            "direct model gateway stream content delta is malformed",
+                            failure_metadata={
+                                "error_type": "malformed_sse_chunk",
+                                "attempt": attempt_number,
+                            },
+                            attempt_metadata=attempt_metadata,
+                            no_cross_provider_fallback=True,
+                        )
+                    chunk_finish = self._sanitized_finish_reason(choice)
+                    if chunk_finish is not None:
+                        finish_reason = chunk_finish
+                    if content_delta:
+                        content_parts.append(content_delta)
+                        yielded = True
+                        yield GatewayChunk(
+                            request_id=request.request_id,
+                            content_delta=content_delta,
+                            finish_reason=chunk_finish,
+                            provider_request_id=provider_request_id,
+                        )
+                if not done:
+                    raise GatewayTransportError(
+                        "direct model gateway stream ended before [DONE]",
+                        failure_metadata={
+                            "error_type": "truncated_stream",
+                            "attempt": attempt_number,
+                        },
+                        attempt_metadata=attempt_metadata,
+                        no_cross_provider_fallback=True,
+                    )
+                if finish_reason is None:
+                    raise GatewayTransportError(
+                        "direct model gateway stream omitted a finish reason",
+                        failure_metadata={
+                            "error_type": "truncated_stream",
+                            "attempt": attempt_number,
+                        },
+                        attempt_metadata=attempt_metadata,
+                        no_cross_provider_fallback=True,
+                    )
+                assembled: dict[str, object] = {
+                    "id": provider_request_id,
+                    "model": top_level_model,
+                    "provider": top_provider,
+                    "provider_variant": endpoint_variant,
+                    "actual_gateway": actual_gateway,
+                    "openrouter_metadata": routing_metadata,
+                    "choices": [
+                        {
+                            "message": {"content": "".join(content_parts)},
+                            "finish_reason": finish_reason,
+                        }
+                    ],
+                    "usage": dict(usage) if usage is not None else {},
+                }
+                identity = self._parse_routing_identity(assembled, request, attempt_number)
+                result = self._parse_success(
+                    assembled, request, identity, budget, estimated_input
+                )
+                result["routing_attempt"] = identity["routing_attempt"] or attempt_number
+                result["attempt_metadata"] = tuple(attempt_metadata)
+                latency_ms = max(0, ceil((self._clock() - stream_started) * 1000))
+                response = self._stream_gateway_response(
+                    request, result, latency_ms=latency_ms
+                )
+                yield GatewayChunk(
+                    request_id=request.request_id,
+                    finish_reason=finish_reason,
+                    input_tokens=response.input_tokens,
+                    output_tokens=response.output_tokens,
+                    reasoning_tokens=response.reasoning_tokens,
+                    provider_request_id=response.provider_request_id,
+                    response=response,
+                )
+                return
+            except HttpTransportError as exc:
+                failure = self._failure_metadata(exc, request, attempt_number)
+                attempt_metadata.append(failure)
+                status = exc.status_code
+                if yielded:
+                    raise GatewayTransportError(
+                        "direct model gateway stream failed after partial output",
+                        status_code=status,
+                        failure_metadata=failure,
+                        attempt_metadata=attempt_metadata,
+                        no_cross_provider_fallback=True,
+                    ) from exc
+                if deadline - self._clock() <= 0:
+                    failure["deadline_exhausted"] = True
+                    raise GatewayTransportError(
+                        "direct model gateway total deadline exhausted",
+                        status_code=status,
+                        failure_metadata=failure,
+                        attempt_metadata=attempt_metadata,
+                        no_cross_provider_fallback=True,
+                    ) from exc
+                if status in {429, 503} and attempt_number < max_attempts:
+                    delay = self._retry_delay(failure, attempt_number)
+                    remaining = deadline - self._clock()
+                    if remaining <= 0 or delay >= remaining:
+                        failure["deadline_exhausted"] = True
+                        failure["retry_delay_seconds"] = delay
+                        raise GatewayTransportError(
+                            "direct model gateway total deadline exhausted before retry",
+                            status_code=status,
+                            failure_metadata=failure,
+                            attempt_metadata=attempt_metadata,
+                            no_cross_provider_fallback=True,
+                        ) from exc
+                    self._retry_sleeper(delay)
+                    continue
+                raise GatewayTransportError(
+                    "direct model gateway request failed",
+                    status_code=status,
+                    failure_metadata=failure,
+                    attempt_metadata=attempt_metadata,
+                    retryable=status in {429, 503},
+                    no_cross_provider_fallback=True,
+                ) from exc
+            except GatewayTransportError as exc:
+                metadata = dict(exc.failure_metadata)
+                metadata.setdefault("attempt", attempt_number)
+                if metadata and not exc.attempt_metadata:
+                    attempt_metadata.append(metadata)
+                raise GatewayTransportError(
+                    str(exc),
+                    status_code=exc.status_code,
+                    failure_metadata=metadata,
+                    attempt_metadata=tuple(attempt_metadata) or exc.attempt_metadata,
+                    retryable=False,
+                    no_cross_provider_fallback=True,
+                ) from exc
+            finally:
+                if lines is not None:
+                    close = getattr(lines, "close", None)
+                    if callable(close):
+                        try:
+                            close()
+                        except Exception:
+                            pass
+        raise GatewayTransportError(
+            "direct model gateway request failed",
+            failure_metadata={"error_type": "retry_exhausted"},
+            attempt_metadata=attempt_metadata,
+            no_cross_provider_fallback=True,
+        )
+
+    def _stream_gateway_response(
+        self,
+        request: GatewayRequest,
+        result: Mapping[str, object],
+        *,
+        latency_ms: int,
+    ) -> GatewayResponse:
+        """Build the terminal whole response from a ``_parse_success`` result.
+
+        Mirrors the field mapping ``TypedGatewayAdapter.complete`` applies
+        to the same result shape, restricted to phase-1 TEXT results (no
+        tool calls, no typed payload).
+        """
+        actual_route = self.route.model_copy(
+            update={
+                "provider": result["actual_provider"],
+                "model": result["actual_model"],
+                "gateway": result["actual_gateway"],
+                "endpoint_variant": result["actual_endpoint_variant"],
+                "fallback_chain": self.route.fallback_chain,
+            }
+        )
+        return GatewayResponse(
+            request_id=request.request_id,
+            route=actual_route,
+            requested_route=self.route,
+            content=str(result["content"]),
+            typed_payload=None,
+            tool_calls=(),
+            invocation_mode=request.invocation_mode,
+            tool_used=False,
+            tool_called=False,
+            tool_execution_status=ToolExecutionStatus.NOT_EXECUTED,
+            latency_ms=latency_ms,
+            input_tokens=int(result["input_tokens"]),  # type: ignore[arg-type]
+            output_tokens=int(result["output_tokens"]),  # type: ignore[arg-type]
+            estimated_cost_usd=float(result["estimated_cost_usd"]),  # type: ignore[arg-type]
+            finish_reason=result["finish_reason"],  # type: ignore[arg-type]
+            reasoning_tokens=result["reasoning_tokens"],  # type: ignore[arg-type]
+            provider_request_id=result["provider_request_id"],  # type: ignore[arg-type]
+            output_kind=request.output_kind,
+            actual_provider=result["actual_provider"],  # type: ignore[arg-type]
+            actual_model=result["actual_model"],  # type: ignore[arg-type]
+            actual_gateway=result["actual_gateway"],  # type: ignore[arg-type]
+            requested_provider_selector=result["requested_provider_selector"],  # type: ignore[arg-type]
+            requested_model=result["requested_model"],  # type: ignore[arg-type]
+            requested_gateway=result["requested_gateway"],  # type: ignore[arg-type]
+            requested_endpoint_selector=result["requested_endpoint_selector"],  # type: ignore[arg-type]
+            observed_provider_name=result["observed_provider_name"],  # type: ignore[arg-type]
+            top_level_response_model=result["top_level_response_model"],  # type: ignore[arg-type]
+            resolved_model=result["resolved_model"],  # type: ignore[arg-type]
+            resolved_endpoint_model=result["resolved_endpoint_model"],  # type: ignore[arg-type]
+            endpoint_selector_proof=result["endpoint_selector_proof"],  # type: ignore[arg-type]
+            endpoint_selected=result["endpoint_selected"],  # type: ignore[arg-type]
+            routing_strategy=result["routing_strategy"],  # type: ignore[arg-type]
+            routing_attempt=result["routing_attempt"],  # type: ignore[arg-type]
+            is_byok=result["is_byok"],  # type: ignore[arg-type]
+            endpoint_variant=result["actual_endpoint_variant"],  # type: ignore[arg-type]
+            actual_endpoint_variant=result["actual_endpoint_variant"],  # type: ignore[arg-type]
+            input_price_per_million=result["input_price_per_million"],  # type: ignore[arg-type]
+            output_price_per_million=result["output_price_per_million"],  # type: ignore[arg-type]
+            request_price_usd=result["request_price_usd"],  # type: ignore[arg-type]
+            expected_cost_usd=result["expected_cost_usd"],  # type: ignore[arg-type]
+            billed_cost_usd=result["billed_cost_usd"],  # type: ignore[arg-type]
+            cost_difference_usd=result["cost_difference_usd"],  # type: ignore[arg-type]
+            cost_metadata=dict(result["cost_metadata"]),  # type: ignore[arg-type]
+            routing_metadata=dict(result["routing_metadata"]),  # type: ignore[arg-type]
+            attempt_metadata=tuple(result.get("attempt_metadata", ())),  # type: ignore[arg-type]
         )
 
     def _build_payload(

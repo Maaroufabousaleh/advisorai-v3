@@ -6,7 +6,7 @@ import json
 import math
 import ssl
 import time
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from email.message import Message
@@ -90,6 +90,14 @@ Requester = Callable[
     tuple[int, bytes, Sequence[tuple[str, str]]],
 ]
 
+# Streaming counterpart of ``Requester``: opens the response and yields raw
+# byte lines incrementally. Iteration must stop (and the underlying response
+# must close) when the returned iterator is closed or exhausted.
+StreamRequester = Callable[
+    [str, str, Mapping[str, str], bytes | None, float],
+    tuple[int, Sequence[tuple[str, str]], Iterator[bytes]],
+]
+
 
 class _NoRedirectHandler(HTTPRedirectHandler):
     """Keep an external connector on its operator-reviewed URL."""
@@ -143,6 +151,44 @@ def _urllib_request(
         return int(exc.code), response_body, tuple(exc.headers.items()) if exc.headers else ()
 
 
+def _urllib_stream_request(
+    method: str,
+    url: str,
+    headers: Mapping[str, str],
+    body: bytes | None,
+    timeout: float,
+    *,
+    max_response_bytes: int = 16 * 1024 * 1024,
+) -> tuple[int, Sequence[tuple[str, str]], Iterator[bytes]]:
+    request = Request(url=url, data=body, method=method.upper(), headers=dict(headers))
+    try:
+        response = _NO_REDIRECT_OPENER.open(request, timeout=timeout)
+    except HTTPError as exc:
+        # An error status is still a response: hand its capped body back as a
+        # one-shot iterator so the caller can spool/diagnose it exactly like
+        # the whole-body path, without ever reading past the size limit.
+        response_body = exc.read(max_response_bytes + 1)
+        if len(response_body) > max_response_bytes:
+            raise HttpTransportError(
+                "external connector error response exceeds configured size limit",
+                status_code=int(exc.code),
+                error_type="response_too_large",
+            ) from None
+        return (
+            int(exc.code),
+            tuple(exc.headers.items()) if exc.headers else (),
+            iter((response_body,)),
+        )
+
+    def _lines() -> Iterator[bytes]:
+        try:
+            yield from response
+        finally:
+            response.close()
+
+    return int(response.status), tuple(response.headers.items()), _lines()
+
+
 def _headers_tuple(headers: Sequence[tuple[str, str]] | Message) -> tuple[tuple[str, str], ...]:
     return tuple((str(key), str(value)) for key, value in headers)
 
@@ -156,6 +202,7 @@ class SafeHttpClient:
         *,
         base_url: str | None = None,
         requester: Requester | None = None,
+        stream_requester: StreamRequester | None = None,
         secret_values: Mapping[str, str] | None = None,
         failed_response_sink: Callable[[HttpResponse], object] | None = None,
         clock: Callable[[], float] = time.monotonic,
@@ -173,6 +220,11 @@ class SafeHttpClient:
             requester
             if requester is not None
             else partial(_urllib_request, max_response_bytes=config.max_response_bytes)
+        )
+        self._stream_requester = (
+            stream_requester
+            if stream_requester is not None
+            else partial(_urllib_stream_request, max_response_bytes=config.max_response_bytes)
         )
         self._secret_values = dict(secret_values or {})
         self._failed_response_sink = failed_response_sink
@@ -343,6 +395,157 @@ class SafeHttpClient:
         raise HttpTransportError(
             "external connector request failed", retriable=True
         ) from last_error
+
+    def stream_lines(
+        self,
+        method: str,
+        url: str,
+        *,
+        headers: Mapping[str, str] | None = None,
+        body: bytes | None = None,
+        acceptable_statuses: frozenset[int] = frozenset({200}),
+        timeout_seconds: float | None = None,
+    ) -> Iterator[str]:
+        """Yield decoded response lines incrementally under the same guards
+        as ``request``: HTTPS/host allowlist, pacing, circuit, and the
+        cumulative ``max_response_bytes`` cap (aborted the moment the cap is
+        crossed mid-stream).
+
+        ``timeout_seconds`` keeps the whole-body path's semantics: it is the
+        per-read socket timeout passed to the opener, not a total deadline;
+        callers enforcing a total budget check elapsed time between lines.
+        No retries happen here: retrying after the first yielded line could
+        duplicate output, so any pre-first-byte retry policy belongs to the
+        caller. Validation and dispatch are deferred until the first
+        ``next()``; an unacceptable status is raised (after spooling the
+        capped error body through the failed-response sink, mirroring
+        ``request``) before any line is yielded. Closing the returned
+        iterator closes the underlying response.
+        """
+        self._validate_url(url)
+        request_headers = {"User-Agent": self.config.user_agent, **dict(headers or {})}
+        timeout = self.config.timeout_seconds if timeout_seconds is None else timeout_seconds
+        if timeout <= 0 or timeout > 120:
+            raise ValueError("per-request timeout must be between 0 and 120 seconds")
+        self._before_request()
+        started_at = self._clock()
+        recorded = False
+        failed = False
+        byte_lines: Iterator[bytes] | None = None
+        try:
+            self.request_count += 1
+            try:
+                status, response_headers, byte_lines = self._stream_requester(
+                    method.upper(), url, request_headers, body, timeout
+                )
+            except HttpTransportError:
+                failed = True
+                self._failure()
+                raise
+            except (OSError, URLError, TimeoutError) as exc:
+                failed = True
+                self._failure()
+                raise HttpTransportError(
+                    "external connector request failed",
+                    retriable=True,
+                    error_type="timeout" if isinstance(exc, TimeoutError) else "network",
+                ) from exc
+            if status not in acceptable_statuses:
+                failed = True
+                error_body = bytearray()
+                for raw in byte_lines:
+                    chunk = raw.encode("utf-8") if isinstance(raw, str) else raw
+                    error_body.extend(chunk)
+                    if len(error_body) > self.config.max_response_bytes:
+                        self._failure()
+                        raise HttpTransportError(
+                            "external connector error response exceeds configured size limit",
+                            status_code=status,
+                            error_type="response_too_large",
+                        )
+                response = HttpResponse(
+                    status_code=status,
+                    body=bytes(error_body),
+                    headers=_headers_tuple(response_headers),
+                    fetched_at=datetime.now(UTC),
+                    url=url,
+                )
+                if self._failed_response_sink is not None:
+                    try:
+                        self._failed_response_sink(response)
+                    except Exception as exc:
+                        raise HttpTransportError(
+                            "external connector failed-response spool rejected the response",
+                            status_code=status,
+                            retriable=False,
+                        ) from exc
+                retriable = status == 429 or status >= 500
+                if retriable:
+                    self._failure()
+                safe_headers = redacted_headers(
+                    dict(response.headers), secrets=self._secret_values
+                )
+                detail = redact(
+                    response.body[:256].decode("utf-8", errors="replace"),
+                    secrets=self._secret_values,
+                )
+                raise HttpTransportError(
+                    f"external connector returned HTTP {status}; headers={safe_headers}; body={detail!r}",
+                    status_code=status,
+                    retriable=retriable,
+                    response_body=response.body,
+                    response_headers=response.headers,
+                )
+            self._success()
+            total = 0
+            for raw in byte_lines:
+                chunk = raw.encode("utf-8") if isinstance(raw, str) else raw
+                total += len(chunk)
+                if total > self.config.max_response_bytes:
+                    failed = True
+                    self._failure()
+                    raise HttpTransportError(
+                        "external connector response exceeds configured size limit",
+                        status_code=status,
+                        error_type="response_too_large",
+                    )
+                try:
+                    line = chunk.decode("utf-8")
+                except UnicodeDecodeError as exc:
+                    failed = True
+                    self._failure()
+                    raise HttpTransportError(
+                        "external connector response line is not valid UTF-8",
+                        status_code=status,
+                        error_type="invalid_response_encoding",
+                    ) from exc
+                if line.endswith("\r\n"):
+                    line = line[:-2]
+                elif line.endswith(("\n", "\r")):
+                    line = line[:-1]
+                yield line
+        except (OSError, URLError, TimeoutError) as exc:
+            failed = True
+            self._failure()
+            raise HttpTransportError(
+                "external connector request failed",
+                retriable=True,
+                error_type="timeout" if isinstance(exc, TimeoutError) else "network",
+            ) from exc
+        except Exception:
+            failed = True
+            raise
+        finally:
+            if byte_lines is not None:
+                close = getattr(byte_lines, "close", None)
+                if callable(close):
+                    try:
+                        close()
+                    except Exception:
+                        pass
+            if not recorded:
+                recorded = True
+                self._record_request_metric(started_at=started_at, failed=failed)
 
     def get(
         self,
