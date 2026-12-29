@@ -19,6 +19,7 @@ from __future__ import annotations
 import importlib.metadata
 import json
 import math
+import re
 import time
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
@@ -130,6 +131,27 @@ class SpecialistOutput(BaseModel):
 
 
 @dataclass(frozen=True, slots=True)
+class PacketClaim:
+    """One structured numeric claim carried by a packet source.
+
+    ``value`` is the canonical numeric string as stated (e.g. ``"45"`` for
+    45%); grouping normalization happens in the conflict detector.
+    """
+
+    claim_id: str
+    metric: str
+    subject: str
+    cohort: str
+    value: str
+    source_id: str | None = None
+
+    def __post_init__(self) -> None:
+        for name in ("claim_id", "metric", "subject", "cohort", "value"):
+            if not getattr(self, name).strip():
+                raise ValueError(f"packet claim {name} must be non-blank")
+
+
+@dataclass(frozen=True, slots=True)
 class PacketSource:
     source_id: str
     text: str
@@ -137,6 +159,7 @@ class PacketSource:
     origin: str
     syndication_chain: tuple[str, ...] = ()
     source_artifact_id: UUID | None = None
+    claims: tuple[PacketClaim, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -147,6 +170,185 @@ class SpecialistSpec:
     tool_enabled: bool = True
     malformed: bool = False
     model_raises: bool = False
+
+
+DETERMINISTIC_DISSENT_FILL = "deterministic_dissent_fill"
+
+_PERCENT_RE = re.compile(r"(\d+(?:\.\d+)?)\s*%")
+# Metric phrases the text derivation recognises, in priority order. The
+# breakout success rate is the same underlying metric as the breakout base
+# rate in the frozen/strengthened packets (#361), so both canonicalise to
+# breakout_base_rate. Percentages whose sentence names no recognised metric
+# (e.g. a stop distance) are ignored -- derivation stays deterministic and
+# never guesses a metric.
+_METRIC_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
+    (re.compile(r"breakout\s+(?:base[-\s]?rate|success\s+rate)", re.I), "breakout_base_rate"),
+    (re.compile(r"base[-\s]?rate", re.I), "base_rate"),
+)
+_COHORT_RE = re.compile(r"(first|second|third|fourth|fifth)\s+(?:independent\s+)?cohort", re.I)
+_CLAUSE_SPLIT_RE = re.compile(r"[,;]|\s+and\s+")
+
+
+def _canonical_value(raw: str) -> str:
+    try:
+        return format(Decimal(raw.strip().rstrip("%")).normalize(), "f")
+    except Exception:
+        return raw.strip().rstrip("%").lower()
+
+
+def _claims_from_text(source: PacketSource) -> tuple[PacketClaim, ...]:
+    """Derive numeric claims from source prose deterministically.
+
+    One claim per percentage in a sentence naming a recognised metric;
+    the metric/subject are sentence-level (carry-forward across clauses,
+    so "a third cohort analysis finds 41%" inherits the metric stated
+    earlier in its sentence), the cohort is the nearest preceding
+    ``<ordinal> cohort`` mention in the clause, else the source id.
+    Claim ids are ``<source_id>#<n>`` in encounter order.
+    """
+    claims: list[PacketClaim] = []
+    for sentence in re.split(r"(?<=[.!?])\s+", source.text.strip()):
+        if not sentence:
+            continue
+        metric = next(
+            (name for pattern, name in _METRIC_PATTERNS if pattern.search(sentence)), None
+        )
+        if metric is None:
+            continue
+        subject = "breakout" if "breakout" in sentence.lower() else "general"
+        for match in _PERCENT_RE.finditer(sentence):
+            clause_start = max(
+                (m.end() for m in _CLAUSE_SPLIT_RE.finditer(sentence[: match.start()])), default=0
+            )
+            cohort_match = None
+            for candidate in _COHORT_RE.finditer(sentence[clause_start : match.start()]):
+                cohort_match = candidate
+            # No ordinal cohort in this clause -> the source itself is
+            # the cohort (cross-source claims then differ by source).
+            cohort = (
+                f"{cohort_match.group(1).lower()}_cohort"
+                if cohort_match is not None
+                else source.source_id
+            )
+            claims.append(
+                PacketClaim(
+                    claim_id=f"{source.source_id}#{len(claims) + 1}",
+                    metric=metric,
+                    subject=subject,
+                    cohort=cohort,
+                    value=_canonical_value(match.group(1)),
+                    source_id=source.source_id,
+                )
+            )
+    return tuple(claims)
+
+
+def packet_claims(packet: Mapping[str, PacketSource]) -> tuple[PacketClaim, ...]:
+    """All claims in a packet, sorted deterministically.
+
+    Sources with explicit structured ``claims`` contribute those verbatim;
+    sources without derive claims from their text (see
+    ``_claims_from_text``). Sort key: (metric, subject, source_id,
+    claim_id, cohort, value) -- all lowercased where textual.
+    """
+    derived: list[PacketClaim] = []
+    for source_id in sorted(packet):
+        source = packet[source_id]
+        if source.claims:
+            derived.extend(
+                PacketClaim(
+                    claim_id=c.claim_id,
+                    metric=c.metric,
+                    subject=c.subject,
+                    cohort=c.cohort,
+                    value=_canonical_value(c.value),
+                    source_id=c.source_id or source.source_id,
+                )
+                for c in source.claims
+            )
+        else:
+            derived.extend(_claims_from_text(source))
+    return tuple(
+        sorted(
+            derived,
+            key=lambda c: (
+                c.metric.lower(),
+                c.subject.lower(),
+                (c.source_id or "").lower(),
+                c.claim_id.lower(),
+                c.cohort.lower(),
+                c.value.lower(),
+            ),
+        )
+    )
+
+
+@dataclass(frozen=True, slots=True)
+class ClaimConflictGroup:
+    metric: str
+    subject: str
+    refs: tuple[str, ...]
+
+
+def conflicting_claim_groups(
+    claims: Sequence[PacketClaim],
+) -> tuple[ClaimConflictGroup, ...]:
+    """Group claims by (metric, subject); a group conflicts iff it holds
+    >1 distinct values (distinct cohorts agreeing on one value do not
+    conflict). Refs are sorted strings citing claim/source/cohort/value.
+    Pure and deterministic: input order never affects the output.
+    """
+    groups: dict[tuple[str, str], list[PacketClaim]] = {}
+    for claim in claims:
+        groups.setdefault((claim.metric.lower(), claim.subject.lower()), []).append(claim)
+    result: list[ClaimConflictGroup] = []
+    for (metric, subject), members in sorted(groups.items()):
+        if len({_canonical_value(m.value) for m in members}) < 2:
+            continue
+        refs = tuple(
+            sorted(
+                f"{DETERMINISTIC_DISSENT_FILL}: metric={m.metric} subject={m.subject} "
+                f"cohort={m.cohort} value={_canonical_value(m.value)} "
+                f"source={m.source_id or ''} claim={m.claim_id}"
+                for m in members
+            )
+        )
+        result.append(ClaimConflictGroup(metric=metric, subject=subject, refs=refs))
+    return tuple(result)
+
+
+def apply_deterministic_dissent_fill(
+    output: SpecialistOutput, packet: Mapping[str, PacketSource]
+) -> tuple[SpecialistOutput, tuple[str, ...]]:
+    """Fill empty model dissent from deterministic packet conflicts.
+
+    Models repeatedly drop dissent/unresolved on conflicted evidence
+    (#361 super-vl 0/2, #362 nano 0/2) even when de-primed, expressing
+    conflict only as abstention/uncertainty. When -- and only when --
+    ``output.dissent`` is empty and the packet contains conflicting
+    claims, return a copy with ``dissent`` = sorted cited conflict refs
+    and ``unresolved=True``; the refs themselves carry the
+    ``deterministic_dissent_fill`` provenance marker (never silent).
+    Model-provided dissent is returned untouched (object identity), and
+    clean packets leave the output untouched.
+
+    Gate effect: none on ``EvidenceGraph.gate`` pass/fail -- the gate
+    counts source/factor families from evidence only. The fill surfaces
+    in ``RoleResult.dissent``/``unresolved`` and therefore in the
+    proposal's ``disagreement``; gate logic is unchanged.
+    """
+    if output.dissent:
+        return output, ()
+    refs = tuple(
+        ref for group in conflicting_claim_groups(packet_claims(packet)) for ref in group.refs
+    )
+    if not refs:
+        return output, ()
+    filled_refs = tuple(sorted(set(refs)))
+    return (
+        output.model_copy(update={"dissent": filled_refs, "unresolved": True}),
+        filled_refs,
+    )
 
 
 @dataclass
@@ -197,21 +399,27 @@ def frozen_packet(snapshot: Snapshot) -> dict[str, PacketSource]:
             text="20d momentum positive; realized volatility within its trailing band.",
             source_family="quant_signals",
             origin="quant-engine-v1",
-            source_artifact_id=snapshot.observation_ids[1] if len(snapshot.observation_ids) > 1 else None,
+            source_artifact_id=snapshot.observation_ids[1]
+            if len(snapshot.observation_ids) > 1
+            else None,
         ),
         "base-rate": PacketSource(
             source_id="base-rate",
             text="Historical breakout base rate after similar momentum is only 45%.",
             source_family="base_rates",
             origin="research-archive",
-            source_artifact_id=snapshot.observation_ids[2] if len(snapshot.observation_ids) > 2 else None,
+            source_artifact_id=snapshot.observation_ids[2]
+            if len(snapshot.observation_ids) > 2
+            else None,
         ),
         "risk-budget": PacketSource(
             source_id="risk-budget",
             text="Open risk budget allows a small starter size; stop distance defined at 1.5%.",
             source_family="risk_budget",
             origin="risk-engine-v1",
-            source_artifact_id=snapshot.observation_ids[3] if len(snapshot.observation_ids) > 3 else None,
+            source_artifact_id=snapshot.observation_ids[3]
+            if len(snapshot.observation_ids) > 3
+            else None,
         ),
     }
 
@@ -289,9 +497,7 @@ def _make_model_fn(spec: SpecialistSpec, trace: list[str]) -> Callable[..., Mode
         )
         if not saw_tool_return:
             trace.append(f"{spec.role}:tool_call:{TOOL_NAME}({spec.source_id})")
-            return ModelResponse(
-                parts=[ToolCallPart(TOOL_NAME, {"source_id": spec.source_id})]
-            )
+            return ModelResponse(parts=[ToolCallPart(TOOL_NAME, {"source_id": spec.source_id})])
         trace.append(f"{spec.role}:typed_output")
         return ModelResponse(parts=[TextPart(spec.output.model_dump_json())])
 
@@ -371,7 +577,9 @@ def _run_specialist(
         return RoleResult(
             role=spec.role,
             evidence=(),
-            dissent=(f"{spec.role}: agent run failed ({type(exc).__name__}); abstained with no evidence",),
+            dissent=(
+                f"{spec.role}: agent run failed ({type(exc).__name__}); abstained with no evidence",
+            ),
             unresolved=True,
             provider=PROVIDER,
             model_route=model_route,
@@ -381,6 +589,12 @@ def _run_specialist(
         )
     latency_ms = max(0, int((time.monotonic() - started) * 1000))
     output: SpecialistOutput = result.output  # type: ignore[attr-defined]
+    output, filled_refs = apply_deterministic_dissent_fill(output, packet)
+    if filled_refs:
+        trace.append(
+            f"{spec.role}:{DETERMINISTIC_DISSENT_FILL}:n={len(filled_refs)}"
+            f":claims={','.join(sorted({r.rsplit('claim=', 1)[-1] for r in filled_refs}))}"
+        )
     trace.append(f"{spec.role}:tool_calls_recorded={','.join(deps.tool_calls) or 'none'}")
     evidence: tuple[Evidence, ...] = ()
     dissent = list(output.dissent)
@@ -392,7 +606,9 @@ def _run_specialist(
                 claim=output.claim,
                 supports=True if output.stance == "support" else False,
                 source_artifact_ids=(
-                    (source.source_artifact_id,) if source is not None and source.source_artifact_id else ()
+                    (source.source_artifact_id,)
+                    if source is not None and source.source_artifact_id
+                    else ()
                 ),
                 source_family=output.source_family,
                 origin=output.origin,
@@ -437,7 +653,9 @@ def _run_specialist(
     )
 
 
-def _decision_artifact(snapshot: Snapshot, packet: dict[str, PacketSource]) -> DecisionModelArtifact:
+def _decision_artifact(
+    snapshot: Snapshot, packet: dict[str, PacketSource]
+) -> DecisionModelArtifact:
     import hashlib
 
     config = json.dumps(
@@ -546,12 +764,18 @@ __all__ = [
     "MODEL_KIND",
     "LIVE_MODEL_MISSING",
     "PYDANTIC_AI_AVAILABLE",
+    "DETERMINISTIC_DISSENT_FILL",
+    "ClaimConflictGroup",
     "CouncilDeps",
+    "PacketClaim",
     "PacketSource",
     "PydanticCouncilResult",
     "SpecialistOutput",
     "SpecialistSpec",
+    "apply_deterministic_dissent_fill",
+    "conflicting_claim_groups",
     "default_specs",
     "frozen_packet",
+    "packet_claims",
     "run_pydantic_council",
 ]
