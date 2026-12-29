@@ -1389,3 +1389,15 @@ gaps G1-G7 recorded. I5 remains OPEN.
 Next ranked item #8: I7-OPTUNA preregistration memo (no execution).
 Still blocked: Kronos GPU bench (hold file). Owner-only: P06, IBKR,
 BEA, cooling.
+
+## ATT46 continuation (#426-#427) — 2026-12-29, safety protocol holds
+
+#426 `c48eec0` ATT45 log. #427 `672262d` I7 Optuna preregistration
+(rank #8, memo only): 40-trial cap, 3-param space from #375 config,
+multiplicity carried (floor 0.070 at full budget, expected discard
+stated), sealed holdout untouched, compute ceiling 2260s vs 3600s
+cap. Execution is a gated second slice; I7 stays OPEN.
+
+Next ranked item #9: I8-IBADAPTER offline qualification. Still
+blocked: Kronos GPU bench (hold file). Owner-only: P06, IBKR
+account, BEA, cooling.
