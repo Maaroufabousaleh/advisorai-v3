@@ -1,0 +1,32 @@
+{
+  "acceptance_fallback_count": 0,
+  "cik": "0001018724",
+  "coverage_note": "recent-filings window only; older EDGAR citation archives not fetched",
+  "duplicate_accessions_skipped": 0,
+  "earliest_accepted_at": "2024-02-01T23:48:30+00:00",
+  "fact_count": 12,
+  "filing_count": 12,
+  "forms": {
+    "10-K": 3,
+    "10-Q": 9
+  },
+  "latest_accepted_at": "2026-10-29T22:20:46+00:00",
+  "max_gap_between": [
+    "0001018724-25-000123",
+    "0001018724-26-000004"
+  ],
+  "max_gap_days": 98.05983796296296,
+  "missing_report_date_count": 0,
+  "normalized_sha256": "cb997d67318afe8f8c5ea4664ad01c743b6d979f25ce3d54f5623d8d5713a132",
+  "raw_bytes": 159820,
+  "raw_sha256": "718793cf61a484505c028d5d5fa3e0ae623a76f8e30f3b1a095fe36d00119d7b",
+  "report_date_range": [
+    "2023-12-31",
+    "2026-09-30"
+  ],
+  "retrieved_at": "2026-12-29T10:17:03.255284+00:00",
+  "source": "sec_edgar_submissions",
+  "source_url": "https://data.sec.gov/submissions/CIK0001018724.json",
+  "ticker": "AMZN",
+  "unusable_rows_skipped": 0
+}

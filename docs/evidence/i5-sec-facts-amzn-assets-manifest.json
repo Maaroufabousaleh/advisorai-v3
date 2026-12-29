@@ -1,0 +1,41 @@
+{
+  "acceptance_fallback_count": 0,
+  "acceptance_source_url": "https://data.sec.gov/submissions/CIK0001018724.json",
+  "cik": "0001018724",
+  "concept": "Assets",
+  "coverage_note": "most-recent rows of one concept/unit series; acceptance times joined from the submissions recent window, older accessions use the flagged end-of-filed-date fallback",
+  "duplicate_rows_skipped": 0,
+  "earliest_published_at": "2025-02-06T23:40:29+00:00",
+  "fact_count": 16,
+  "forms": {
+    "10-K": 4,
+    "10-Q": 12
+  },
+  "latest_published_at": "2026-10-29T22:20:46+00:00",
+  "max_gap_between": [
+    "0001018724-25-000123",
+    "0001018724-26-000004"
+  ],
+  "max_gap_days": 98.05983796296296,
+  "normalized_sha256": "f5ac633de38e28089ef1430ff31139e61bd33900ccfcf6626fc324cf489be333",
+  "period_end_range": [
+    "2023-12-31",
+    "2026-09-30"
+  ],
+  "raw_bytes": 20571,
+  "raw_sha256": "2ef07b496e28ae7e1c526b6f882f608f7d256293db3a02f339b201ff63788b5a",
+  "restated_period_count": 2,
+  "restated_periods": [
+    "2024-12-31",
+    "2025-12-31"
+  ],
+  "retrieved_at": "2026-12-29T10:16:56.460870+00:00",
+  "source": "sec_edgar_companyconcept",
+  "source_url": "https://data.sec.gov/api/xbrl/companyconcept/CIK0001018724/us-gaap/Assets.json",
+  "submissions_raw_bytes": 159820,
+  "submissions_raw_sha256": "718793cf61a484505c028d5d5fa3e0ae623a76f8e30f3b1a095fe36d00119d7b",
+  "taxonomy": "us-gaap",
+  "ticker": "AMZN",
+  "unit": "USD",
+  "unusable_rows_skipped": 0
+}
