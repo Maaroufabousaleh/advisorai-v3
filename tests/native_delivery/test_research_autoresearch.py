@@ -994,10 +994,39 @@ def test_v2_no_new_candidate_imports_widened():
 
 
 def test_v2_bwrap_fail_closed_no_legacy_fallback(bars):
-    with pytest.raises(SandboxUnavailable, match="v2 FeatureFrame bwrap"):
+    # Missing bwrap deps (venv/clone/work) still fail closed typed —
+    # never a subprocess or legacy-closes fallback for live v2 candidates.
+    with pytest.raises(SandboxUnavailable, match="sandbox_unavailable:v2 bwrap"):
         evaluate_candidate_code(
             EXAMPLE_V2_CANDIDATE_CODE, bars, _spec(feature_contract_version=2), sandbox_mode="bwrap"
         )
+
+
+def test_v2_bwrap_matches_subprocess_when_available(bars, tmp_path):
+    import shutil
+    import sys
+    from pathlib import Path
+
+    if shutil.which("bwrap") is None:
+        pytest.skip("bwrap not available")
+    hermes_venv = Path(sys.executable).absolute().parents[1]
+    if not (hermes_venv / "bin" / "python").is_file():
+        pytest.skip("no venv python for bwrap child")
+    spec = _spec(feature_contract_version=2)
+    via_subprocess = evaluate_candidate_code(EXAMPLE_V2_CANDIDATE_CODE, bars, spec)
+    via_bwrap = evaluate_candidate_code(
+        EXAMPLE_V2_CANDIDATE_CODE,
+        bars,
+        spec,
+        sandbox_mode="bwrap",
+        hermes_venv=hermes_venv,
+        hermes_clone=tmp_path,
+        work=tmp_path / "work",
+    )
+    for sym, row in via_subprocess.items():
+        for sig, val in row.items():
+            got = via_bwrap.get(sym, {}).get(sig)
+            assert val is None and got is None or got == pytest.approx(val)
 
 
 def test_v2_example_candidate_evaluates_and_matches_legacy_momentum(bars):
