@@ -20,10 +20,10 @@ from __future__ import annotations
 import math
 import re
 import shutil
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from enum import StrEnum
 from pathlib import Path
-from typing import Callable, Mapping
 
 GIB = 1024**3
 

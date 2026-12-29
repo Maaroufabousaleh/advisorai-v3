@@ -13,9 +13,9 @@ from __future__ import annotations
 import hashlib
 import os
 import shutil
+from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Mapping
 
 STATE_DIR_ENV = "ADVISORAI_STATE_DIR"
 DEFAULT_STATE_RELATIVE = Path("var") / "advisorai"
