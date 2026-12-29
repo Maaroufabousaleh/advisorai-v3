@@ -111,6 +111,40 @@ def test_round_trip_reader_and_manifest_completeness(tmp_path):
     assert outcome.reclaimable_bytes > 0
 
 
+def test_append_after_compaction_reads_union_exactly_once(tmp_path):
+    c1, c2, _young, payloads_a, _payloads_b = _tree(tmp_path)
+    outcomes = apply_compaction(_scan(tmp_path).groups, now=NOW)
+    assert outcomes[0].status == "compacted"
+    assert not c1.exists()
+    # Appending recreates the plain file with only new records; read() must
+    # union archived + appended records by message_id, exactly once.
+    spool = RawHttpSpool(c1)
+    new_body = b'{"depth":"after-compaction"}\n'
+    assert spool.append(
+        HttpResponse(
+            status_code=200,
+            body=new_body,
+            fetched_at=datetime(2026, 12, 20, 3, 0, tzinfo=UTC),
+            url="https://example.test/after-compaction",
+        )
+    )
+    assert c1.exists()
+    # Re-appending an archived response (same url+body, later receipt) is
+    # idempotent against the archive-loaded records.
+    assert not spool.append(
+        HttpResponse(
+            status_code=200,
+            body=payloads_a[0],
+            fetched_at=datetime(2026, 12, 20, 4, 0, tzinfo=UTC),
+            url=f"https://example.test/{c1.parent.name}/0",
+        )
+    )
+    records = RawHttpSpool(c1).read()
+    payloads = [r.payload for r in records]
+    assert payloads == payloads_a + [new_body]
+    assert len({r.message_id for r in records}) == len(records) == len(payloads_a) + 1
+
+
 def test_dry_run_and_cli_default_make_zero_changes(tmp_path):
     c1, c2, young, _a, _b = _tree(tmp_path)
 
