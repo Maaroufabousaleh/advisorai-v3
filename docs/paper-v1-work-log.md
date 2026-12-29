@@ -1047,3 +1047,18 @@ Queued next: paper-to-code workflow demo (Hermes via endpoint).
 Still blocked: Kronos GPU bench (hold file). Deferred: Campaign 5,
 per-role abstain-fill live cell, GLM/intellect skeptic retry after
 upstream quota reset.
+
+## ATT19 continuation (#369-#370) — 2026-12-29, safety protocol holds
+
+#370 `2bc08ac` paper-to-code endpoint demo (prior merges #366-#368 in ATT18 entry). Hermes via canonical
+endpoint implemented vol-scaled short-term reversal from preregistered
+spec (08:08:27Z, before first dispatch): clean 2-turn, sandbox fidelity
+exact (36,448 pairs, 0 mismatches), evaluated IC +0.0065 vs incumbent
+0.0178 → DISCARD by gates, REJECTED persisted. Full loop
+literature→code→sandbox→eval→memory demonstrated with zero shipped
+adapter changes and $0 spend (2/6 dispatches).
+
+Deterministic dissent fill (#364) + per-role gating (#367) with live
+proofs (#365/#368) stand. Skeptic model-side retention remains FAIL
+across super-vl/nano/de-primed (#361/#362); GLM/intellect retry queued.
+Campaign 5 deferred. Kronos GPU bench still blocked by hold file.
