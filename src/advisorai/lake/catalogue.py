@@ -74,6 +74,34 @@ def _canonical(value: object) -> bytes:
     return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode()
 
 
+def _write_immutable_bytes(destination: Path, payload: bytes) -> None:
+    """Exclusive-create write (S4): fail if ``destination`` already exists.
+
+    Mirrors ``qualify_rclone_archive._write_immutable_evidence``: ``xb``
+    open, flush+fsync the file, then fsync the parent directory so the
+    directory entry itself is durable. A snapshot is evidence — it is
+    never overwritten in place; pick a fresh path for a new snapshot.
+    """
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        with destination.open("xb") as handle:
+            handle.write(payload)
+            handle.flush()
+            os.fsync(handle.fileno())
+    except FileExistsError as exc:
+        raise CatalogueError(
+            f"immutable snapshot already exists, refusing to overwrite: {destination}"
+        ) from exc
+    except OSError:
+        # Never published successfully: remove the partial file so a
+        # retry is not blocked by our own incomplete write. (A hard
+        # crash mid-write can still strand a partial file; that path
+        # then stays refused and the operator picks a new name.)
+        destination.unlink(missing_ok=True)
+        raise
+    _fsync_dir(destination.parent)
+
+
 def _fsync_dir(path: Path) -> None:
     fd = os.open(path, os.O_RDONLY)
     try:
@@ -869,7 +897,13 @@ class StorageCatalogue:
 
     # -- snapshot export/import -------------------------------------------
     def export_snapshot(self, destination: Path) -> dict[str, object]:
-        """Write a canonical JSON snapshot + its SHA-256. Exclusive-create."""
+        """Write a canonical JSON snapshot + its SHA-256. Exclusive-create.
+
+        S4: the write is truly exclusive-create (``xb`` + fsync, see
+        ``_write_immutable_bytes``) — if ``destination`` already exists
+        this raises ``CatalogueError`` and leaves the existing snapshot
+        untouched, instead of replacing it via a temp file.
+        """
         destination = Path(destination)
         entries = [e.to_dict() for e in self.query()]
         digest = hashlib.sha256(_canonical(entries)).hexdigest()
@@ -880,13 +914,7 @@ class StorageCatalogue:
             "snapshot_sha256": digest,
             "entries": entries,
         }
-        destination.parent.mkdir(parents=True, exist_ok=True)
-        tmp = destination.with_suffix(destination.suffix + ".tmp")
-        tmp.write_bytes(_canonical(snapshot))
-        with tmp.open("rb") as fh:
-            os.fsync(fh.fileno())
-        os.replace(tmp, destination)
-        _fsync_dir(destination.parent)
+        _write_immutable_bytes(destination, _canonical(snapshot))
         return snapshot
 
     def import_snapshot(
@@ -909,6 +937,10 @@ class StorageCatalogue:
                 payload = json.loads(Path(source).read_text(encoding="utf-8"))
             except (OSError, ValueError) as exc:
                 raise CatalogueError(f"unreadable catalogue snapshot {source}: {exc}") from exc
+            if not isinstance(payload, dict):
+                raise CatalogueError(
+                    f"malformed catalogue snapshot {source}: expected JSON object, got {type(payload).__name__}"
+                )
             if payload.get("schema") != SNAPSHOT_SCHEMA:
                 raise CatalogueError(f"snapshot schema mismatch: {payload.get('schema')!r}")
             raw_entries = payload.get("entries")
@@ -926,8 +958,32 @@ class StorageCatalogue:
         if "count" in payload and payload["count"] != len(entries):
             raise CatalogueError("catalogue snapshot count mismatch; refusing import")
         created = existing = 0
-        for raw in entries:
-            _, was_created = self.register(CatalogueEntry.from_dict(dict(raw)))
+        for index, raw in enumerate(entries):
+            # Structure errors (missing required fields, wrong types) are
+            # data errors, not programming errors: name them and refuse
+            # as CatalogueError so CLI/drill callers fail cleanly instead
+            # of leaking a TypeError traceback.
+            if not isinstance(raw, dict):
+                raise CatalogueError(
+                    f"malformed catalogue snapshot entry {index}: "
+                    f"expected JSON object, got {type(raw).__name__}"
+                )
+            missing = [f for f in ("dataset_id", "dataset_name", "sha256") if f not in raw]
+            if missing:
+                raise CatalogueError(
+                    f"malformed catalogue snapshot entry {index}: "
+                    f"missing required field(s) {missing} "
+                    f"(sha256={raw.get('sha256')!r} version={raw.get('version')!r})"
+                )
+            try:
+                _, was_created = self.register(CatalogueEntry.from_dict(dict(raw)))
+            except CatalogueError:
+                raise
+            except (TypeError, ValueError) as exc:
+                raise CatalogueError(
+                    f"malformed catalogue snapshot entry {index}: {exc} "
+                    f"(sha256={raw.get('sha256')!r} version={raw.get('version')!r})"
+                ) from exc
             created += was_created
             existing += not was_created
         return {"created": created, "existing": existing, "total": len(entries)}
@@ -1050,6 +1106,251 @@ class StorageCatalogue:
         return entry_from_lake_manifest(manifest_path, lake_root)
 
 
+@dataclass(frozen=True, slots=True)
+class SnapshotDrillReport:
+    """S4 snapshot-then-rebuild-verify drill outcome. ``verdict`` is
+    ``PASS`` only when every covered check matched; any mismatch (or a
+    refused/tampered snapshot) is a named diff and ``FAIL``."""
+
+    verdict: str
+    mode: str
+    snapshot_path: str
+    rebuilt_db_path: str
+    snapshot_sha256: str | None = None
+    snapshot_file_sha256: str | None = None
+    source_count: int | None = None
+    rebuilt_count: int | None = None
+    source_ticker_rows: int | None = None
+    rebuilt_ticker_rows: int | None = None
+    import_outcome: dict[str, int] | None = None
+    spot_checks: tuple[dict[str, object], ...] = field(default_factory=tuple)
+    diffs: tuple[str, ...] = field(default_factory=tuple)
+    coverage: dict[str, str] = field(default_factory=dict)
+    uncovered: dict[str, int] = field(default_factory=dict)
+
+    def to_dict(self) -> dict[str, object]:
+        return {
+            "verdict": self.verdict,
+            "mode": self.mode,
+            "snapshot_path": self.snapshot_path,
+            "rebuilt_db_path": self.rebuilt_db_path,
+            "snapshot_sha256": self.snapshot_sha256,
+            "snapshot_file_sha256": self.snapshot_file_sha256,
+            "source_count": self.source_count,
+            "rebuilt_count": self.rebuilt_count,
+            "source_ticker_rows": self.source_ticker_rows,
+            "rebuilt_ticker_rows": self.rebuilt_ticker_rows,
+            "import_outcome": self.import_outcome,
+            "spot_checks": list(self.spot_checks),
+            "diffs": list(self.diffs),
+            "coverage": dict(self.coverage),
+            "uncovered": dict(self.uncovered),
+        }
+
+
+_SNAPSHOT_COVERAGE = {
+    "catalogue_entries": "compared",
+    "catalogue_tickers": "compared via entry tickers (child rows rebuilt by import)",
+    "placement_decisions": "not_in_snapshot_schema_v1_not_rebuilt",
+    "archive_events": "not_in_snapshot_schema_v1_not_rebuilt",
+}
+
+
+def run_snapshot_drill(
+    source: StorageCatalogue | Path,
+    snapshot_path: Path,
+    rebuilt_db_path: Path,
+) -> SnapshotDrillReport:
+    """Export (or verify) a snapshot, rebuild into a fresh DB, compare.
+
+    Mirror of ``OwnerStateBackupStore.verify/restore`` for the catalogue:
+    the source is only read (callers should pass a *copy* of a real DB),
+    the rebuilt DB must be a fresh path (an existing file is refused,
+    never wiped), and the snapshot write is exclusive-create. If
+    ``snapshot_path`` already exists the drill verifies that snapshot
+    instead of exporting (mode ``verify_existing_snapshot``); otherwise
+    it exports a fresh immutable snapshot first (mode
+    ``export_then_rebuild``).
+
+    Verified: row counts, per-entry ``(sha256, version)`` field equality
+    (tickers included, as child rows), and query spot-checks (by sha256,
+    checksum prefix, dataset name, ticker). NOT covered: snapshot schema
+    v1 carries entries only, so ``placement_decisions`` and
+    ``archive_events`` are not rebuilt — their source counts are reported
+    under ``uncovered`` so a PASS is never read as full-DB equality.
+    Any mismatch, tamper, or refusal yields ``FAIL`` with named diffs.
+    """
+    snapshot_path = Path(snapshot_path)
+    rebuilt_db_path = Path(rebuilt_db_path)
+    diffs: list[str] = []
+    spot_checks: list[dict[str, object]] = []
+    mode = "verify_existing_snapshot" if snapshot_path.exists() else "export_then_rebuild"
+    state: dict[str, object] = {
+        "snapshot_sha256": None,
+        "snapshot_file_sha256": None,
+        "source_count": None,
+        "rebuilt_count": None,
+        "source_ticker_rows": None,
+        "rebuilt_ticker_rows": None,
+        "import_outcome": None,
+        "uncovered": {"placement_decisions": 0, "archive_events": 0},
+    }
+
+    def report() -> SnapshotDrillReport:
+        return SnapshotDrillReport(
+            verdict="FAIL" if diffs else "PASS",
+            mode=mode,
+            snapshot_path=str(snapshot_path),
+            rebuilt_db_path=str(rebuilt_db_path),
+            snapshot_sha256=state["snapshot_sha256"],  # type: ignore[arg-type]
+            snapshot_file_sha256=state["snapshot_file_sha256"],  # type: ignore[arg-type]
+            source_count=state["source_count"],  # type: ignore[arg-type]
+            rebuilt_count=state["rebuilt_count"],  # type: ignore[arg-type]
+            source_ticker_rows=state["source_ticker_rows"],  # type: ignore[arg-type]
+            rebuilt_ticker_rows=state["rebuilt_ticker_rows"],  # type: ignore[arg-type]
+            import_outcome=state["import_outcome"],  # type: ignore[arg-type]
+            spot_checks=tuple(spot_checks),
+            diffs=tuple(diffs),
+            coverage=dict(_SNAPSHOT_COVERAGE),
+            uncovered=dict(state["uncovered"]),  # type: ignore[arg-type]
+        )
+
+    # The rebuilt DB is a fresh target; refusing to reuse a path also
+    # protects the source/snapshot from being clobbered by the drill.
+    try:
+        source_db = source.database_path.resolve()
+    except AttributeError:
+        source_db = Path(source).resolve()
+    if rebuilt_db_path.exists():
+        diffs.append(
+            f"rebuilt_db_already_exists: {rebuilt_db_path} (drill never wipes; pick a fresh path)"
+        )
+        return report()
+    if rebuilt_db_path.resolve() in (source_db, snapshot_path.resolve()):
+        diffs.append(f"rebuilt_db_collides_with_input: {rebuilt_db_path}")
+        return report()
+
+    if isinstance(source, StorageCatalogue):
+        catalogue = source
+    else:
+        if not Path(source).is_file():
+            diffs.append(f"source_db_missing: {source}")
+            return report()
+        catalogue = StorageCatalogue(Path(source))
+
+    source_entries = catalogue.query()
+    state["source_count"] = len(source_entries)
+    state["source_ticker_rows"] = sum(len(e.tickers) for e in source_entries)
+    state["uncovered"] = {
+        "placement_decisions": len(catalogue.list_placement_decisions()),
+        "archive_events": len(catalogue.list_archive_events()),
+    }
+
+    if mode == "export_then_rebuild":
+        try:
+            catalogue.export_snapshot(snapshot_path)
+        except CatalogueError as exc:
+            diffs.append(f"snapshot_export_refused: {exc}")
+            return report()
+
+    # Verify the snapshot payload itself before trusting the rebuild:
+    # schema, internal hash over entries, and the count field.
+    try:
+        raw = snapshot_path.read_bytes()
+        payload = json.loads(raw.decode("utf-8"))
+    except (OSError, ValueError) as exc:
+        diffs.append(f"snapshot_unreadable: {snapshot_path}: {exc}")
+        return report()
+    state["snapshot_file_sha256"] = hashlib.sha256(raw).hexdigest()
+    if not isinstance(payload, dict) or payload.get("schema") != SNAPSHOT_SCHEMA:
+        diffs.append(
+            f"snapshot_schema_mismatch: {payload.get('schema') if isinstance(payload, dict) else type(payload).__name__}"
+        )
+        return report()
+    raw_entries = payload.get("entries")
+    expected = payload.get("snapshot_sha256")
+    state["snapshot_sha256"] = expected if isinstance(expected, str) else None
+    if not isinstance(raw_entries, list) or not isinstance(expected, str):
+        diffs.append("snapshot_missing_entries_or_sha256")
+        return report()
+    actual = hashlib.sha256(_canonical(raw_entries)).hexdigest()
+    if actual != expected:
+        diffs.append(
+            f"snapshot_sha256_mismatch: payload={expected} computed={actual} (tampered or corrupt snapshot)"
+        )
+        return report()
+    if payload.get("count") != len(raw_entries):
+        diffs.append(
+            f"snapshot_count_mismatch: payload={payload.get('count')!r} entries={len(raw_entries)}"
+        )
+        return report()
+
+    rebuilt = StorageCatalogue(rebuilt_db_path)
+    try:
+        state["import_outcome"] = rebuilt.import_snapshot(snapshot_path)
+    except (CatalogueError, ValueError) as exc:
+        diffs.append(f"snapshot_import_refused: {exc}")
+        state["rebuilt_count"] = rebuilt.count()
+        state["rebuilt_ticker_rows"] = sum(len(e.tickers) for e in rebuilt.query())
+        return report()
+
+    rebuilt_entries = rebuilt.query()
+    state["rebuilt_count"] = len(rebuilt_entries)
+    state["rebuilt_ticker_rows"] = sum(len(e.tickers) for e in rebuilt_entries)
+    if len(source_entries) != len(rebuilt_entries):
+        diffs.append(
+            f"row_count_mismatch: source={len(source_entries)} rebuilt={len(rebuilt_entries)}"
+        )
+
+    def keyed(entries: list[CatalogueEntry]) -> dict[tuple[str, str], CatalogueEntry]:
+        return {(e.sha256, e.version): e for e in entries}
+
+    source_by_key, rebuilt_by_key = keyed(source_entries), keyed(rebuilt_entries)
+    for sha, version in sorted(set(source_by_key) - set(rebuilt_by_key)):
+        diffs.append(f"missing_in_rebuilt: sha256={sha} version={version}")
+    for sha, version in sorted(set(rebuilt_by_key) - set(source_by_key)):
+        diffs.append(f"extra_in_rebuilt: sha256={sha} version={version}")
+    for sha, version in sorted(set(source_by_key) & set(rebuilt_by_key)):
+        want = source_by_key[(sha, version)].to_dict()
+        got = rebuilt_by_key[(sha, version)].to_dict()
+        for field_name in sorted(set(want) | set(got)):
+            if want.get(field_name) != got.get(field_name):
+                diffs.append(
+                    f"entry_mismatch: sha256={sha[:16]} version={version} field={field_name} "
+                    f"source={want.get(field_name)!r} rebuilt={got.get(field_name)!r}"
+                )
+
+    # Query spot-checks: deterministic probes against both catalogues.
+    ordered = sorted(source_entries, key=lambda e: (e.sha256, e.version))
+    probes: list[tuple[str, dict[str, object]]] = []
+    if ordered:
+        first = ordered[0]
+        probes.append(("by_sha256", {"sha256": first.sha256}))
+        probes.append(("by_checksum_prefix", {"checksum_prefix": first.sha256[:8]}))
+        probes.append(("by_dataset_name", {"dataset_name": first.dataset_name}))
+        ticker_entry = next((e for e in ordered if e.tickers), None)
+        if ticker_entry is not None:
+            probes.append(("by_ticker", {"ticker": ticker_entry.tickers[0]}))
+    for name, kwargs in probes:
+        want_keys = {(e.sha256, e.version) for e in catalogue.query(**kwargs)}  # type: ignore[arg-type]
+        got_keys = {(e.sha256, e.version) for e in rebuilt.query(**kwargs)}  # type: ignore[arg-type]
+        ok = want_keys == got_keys
+        spot_checks.append(
+            {
+                "name": name,
+                "query": {k: str(v) for k, v in kwargs.items()},
+                "source_count": len(want_keys),
+                "rebuilt_count": len(got_keys),
+                "ok": ok,
+            }
+        )
+        if not ok:
+            diffs.append(
+                f"spot_check_mismatch: {name} source={sorted(want_keys)} rebuilt={sorted(got_keys)}"
+            )
+    return report()
+
+
 def default_catalogue_path(state_root: Path | None = None) -> Path:
     """$ADVISORAI_STATE_DIR/catalogue.sqlite3, else <repo>/var/advisorai/…
 
@@ -1071,7 +1372,9 @@ __all__ = [
     "CatalogueEntry",
     "CatalogueError",
     "RebuildReport",
+    "SnapshotDrillReport",
     "StorageCatalogue",
+    "run_snapshot_drill",
     "default_catalogue_path",
     "entry_from_compaction_manifest",
     "entry_from_lake_manifest",

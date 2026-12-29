@@ -16,7 +16,11 @@ from pathlib import Path
 REPOSITORY_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPOSITORY_ROOT / "src"))
 
-from advisorai.lake.catalogue import StorageCatalogue, default_catalogue_path  # noqa: E402
+from advisorai.lake.catalogue import (  # noqa: E402
+    CatalogueError,
+    StorageCatalogue,
+    default_catalogue_path,
+)
 
 
 def _emit(payload: object) -> None:
@@ -104,7 +108,11 @@ def main(argv: list[str] | None = None) -> int:
         )
         _emit({"count": len(rows), "entries": [r.to_dict() for r in rows]})
     elif args.command == "export":
-        snapshot = catalogue.export_snapshot(args.destination)
+        try:
+            snapshot = catalogue.export_snapshot(args.destination)
+        except CatalogueError as exc:
+            _emit({"error": str(exc), "destination": str(args.destination)})
+            return 1
         _emit(
             {
                 "destination": str(args.destination),
@@ -113,7 +121,11 @@ def main(argv: list[str] | None = None) -> int:
             }
         )
     elif args.command == "import":
-        _emit(catalogue.import_snapshot(args.source))
+        try:
+            _emit(catalogue.import_snapshot(args.source))
+        except CatalogueError as exc:
+            _emit({"error": str(exc), "source": str(args.source)})
+            return 1
     elif args.command == "rebuild-scan":
         report = catalogue.rebuild_from_scan(
             args.root,
