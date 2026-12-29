@@ -1308,3 +1308,14 @@ unchanged. Ranked CPU queue headed by I9 OS-kill leg.
 Next: execute I9 OS-kill/restart leg (rank #1 CPU item). GPU bench
 still hold-blocked (todo remains open). Owner-only: P06 arming,
 IBKR, BEA rotation, cooling/power check.
+
+## ATT39 continuation (#412-#413) — 2026-12-29, safety protocol holds
+
+#412 `f8b2bfc` ATT38 log. #413 `dea269f` I9 OS-kill leg: SIGKILL
+mid-run (own process group, verified) + restart — append-only prefix
+integrity in every namespace, zero duplicate orders/fills/keys,
+checkpoint hashes recompute, SQLite integrity ok, no fabricated
+session end. Preparation for I9 test 3/P09, not closure.
+
+Next ranked CPU item: I5 split/dividend fixture. Still blocked:
+Kronos GPU bench (hold file). Owner-only: P06, IBKR, BEA, cooling.
