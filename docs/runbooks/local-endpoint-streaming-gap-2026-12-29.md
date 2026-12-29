@@ -136,6 +136,54 @@ not a streaming regression; noted, not changed here.
   measure. The ≤2-call live budget stays reserved for the future
   implementation slice (sequential legs, ≥20s spacing, retries 0).
 
+## Phase 1 update (2026-12-29, branch `omp/stream-phase1`)
+
+Stages 1–3 of the design above are implemented; stages 4–6 (policy/tier/
+free-first/cache wiring, endpoint relay, metrics) remain pending and
+`stream=true` on the local endpoint is still buffered over `complete()`.
+
+- **Port (stage 1).** `GatewayChunk` added beside `GatewayResponse`
+  (`ports.py`): verbatim `content_delta` (no whitespace stripping),
+  tool-call fragments by `tool_call_index` (carried, not yet assembled),
+  optional finish reason and usage tokens, and a terminal-only
+  `response` holding the fully validated whole `GatewayResponse`.
+  `ModelGatewayPort.stream_complete` is an optional protocol method with
+  a buffered default (one terminal chunk from `complete()`), so
+  complete-only delegates are unaffected.
+- **Transport (stage 2).** `SafeHttpClient.stream_lines` yields decoded
+  lines incrementally under the existing guards (HTTPS/host allowlist,
+  pacing, circuit, cumulative size cap aborted mid-stream). Timeout
+  keeps the whole-body semantics (per-read socket timeout; total budgets
+  are enforced by the caller between lines). No retries at this layer;
+  closing the iterator closes the upstream response.
+- **Adapter (stage 3, TEXT only).** `OpenAICompatibleGatewayAdapter.
+  stream_complete` rejects non-TEXT modes and tool-bearing requests,
+  sends `stream: true` + `stream_options.include_usage` with
+  `Accept: text/event-stream`, retries 429/503 only before the first
+  chunk, fails closed on malformed SSE / tool deltas / truncation
+  (no `[DONE]`, no finish reason), and validates the assembled deltas
+  through the unchanged `_parse_success` budget/cost/identity checks.
+  Tool-delta assembly, structured-output streaming, and reasoning-delta
+  relay are explicitly deferred. `complete()` is byte-for-byte
+  unchanged: the `stream: False` pin in
+  `test_gateway_followup2.py` still passes.
+
+Offline evidence (`tests/integrations/test_gateway_streaming.py`, fake
+chunked transport): first content chunk arrives before the transport
+completes; usage-only chunk handling; malformed-line, tool-delta, and
+truncation fail-closed; 429 retry only pre-first-chunk; size-cap abort
+and iterator-abandon both close the underlying response; port default
+is a single buffered terminal chunk.
+
+Live evidence (1 dispatch, maximum_attempts=1, $0 budget ceilings):
+TEXT stream vs `nvidia/nemotron-3.5-super-vl:free` via OpenRouter —
+1 content chunk (`stream-ok`), first-chunk latency 967 ms, total
+968 ms, finish `stop`, billed $0.0, actual identity
+`Nvidia / nvidia/nemotron-3.5-super-vl-20261015:free`. The reply was
+single-chunk, so this proves the live SSE path end-to-end (identity and
+usage from the stream) rather than multi-chunk pacing, which the
+offline fake-transport tests pin.
+
 ## Files changed
 
 - `tests/api/test_local_endpoint.py` — buffered-semantics tests above.
