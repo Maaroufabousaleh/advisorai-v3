@@ -1,0 +1,124 @@
+{
+  "id": "I4-MFB-PROV",
+  "date": "2026-12-29",
+  "scope": "ModernFinBERT provenance/license audit memo; upstream facts only; no model runs, no downloads >10MB, no promotion claim",
+  "recommendation": "DEFER_QUALIFICATION",
+  "recommendation_summary": "Keep tabularisai/ModernFinBERT@6c6de833 as challenger-only, not qualified; do not promote to primary sentiment role; do not bundle or redistribute weights. Checkpoint and base-model Apache-2.0 card labels verified, but training-data chain is undisclosed upstream and local evidence is a synthetic tie at 4.5x baseline size.",
+  "repository": {
+    "id": "tabularisai/ModernFinBERT",
+    "pinned_revision": "6c6de8332ea7f6824c0f8917358dce1e669c1710",
+    "head_revision_at_audit": "b9b7b7b219a40fa4ed1b7161c812437df4bfc7a8",
+    "pinned_last_modified_api": "2025-11-25T16:09:46.000Z",
+    "head_last_modified_api": "2026-11-14T10:08:41.000Z",
+    "head_vs_pin_diff": "README.md only (4,613 B blob 69e1035f39e4039137311bf3dae5872cdc455669 -> 4,470 B blob 1c397353b4fdaa838be2ede671fa387f8909f449; one Discord-badge line removed). model.safetensors blob/size/LFS sha256 identical; all other siblings identical.",
+    "private": false,
+    "gated": false,
+    "disabled": false,
+    "pipeline_tag": "text-classification",
+    "license_card": "apache-2.0",
+    "license_file_in_repo": null,
+    "base_model": "answerdotai/ModernBERT-base",
+    "created_at_api": "2025-07-04T16:40:46.000Z",
+    "downloads_api": 4893,
+    "likes_api": 13
+  },
+  "base_model": {
+    "id": "answerdotai/ModernBERT-base",
+    "revision_api": "8949b909ec900327062f0ebf497f51aef5e6f0c8",
+    "license_card": "apache-2.0",
+    "private": false,
+    "gated": false,
+    "pipeline_tag": "fill-mask",
+    "note": "Card-level Apache-2.0 chain on both hops; no gated/non-commercial checkpoint underneath the fine-tune."
+  },
+  "local_cache": {
+    "path": "~/.cache/huggingface/hub/models--tabularisai--ModernFinBERT",
+    "present": true,
+    "snapshot_revision": "6c6de8332ea7f6824c0f8917358dce1e669c1710",
+    "downloaded": "2026-12-10",
+    "refs_main_present": false,
+    "verification": "Local sizes and sha256 recomputed from snapshot files; safetensors parameter count summed from header only (138 tensors, no load/run)."
+  },
+  "files_at_pinned_revision": [
+    {"name": ".gitattributes", "size_bytes": 1573, "git_blob": "960810945738657077ab7e470d3eb156c756e69f", "lfs_sha256": null, "local_sha256": "c338e5a27a938615038e0693240a3f7d5a15221162071bb4179f2f40e8d76d36"},
+    {"name": "ModernFinBERT.png", "size_bytes": 1249886, "git_blob": "e13c7baebd022c9679e349250f422f12ccf47644", "lfs_sha256": "c0d116114cec58f0d2b3ccf0e59b8aee75f3039cfbfb003ec97def5061856b40"},
+    {"name": "README.md", "size_bytes": 4613, "git_blob": "69e1035f39e4039137311bf3dae5872cdc455669", "lfs_sha256": null, "local_sha256": "effd13979e9dbda7b210caea1c2d342373454d4c19a6f9a123b2c7949e359c78"},
+    {"name": "config.json", "size_bytes": 1388, "git_blob": "5f95af67923d5093c5be9b31a82d2b9a6f141a65", "lfs_sha256": null, "local_sha256": "10a2bab03b002790b6229f8b38a2c61e115bb467706bd56db92c90452bffe3cb"},
+    {"name": "model.safetensors", "size_bytes": 598442860, "git_blob": "d50f2ba527e0778260985aa5442722886bb9ab49", "lfs_sha256": "498df8a37d2c2e6c8bb74561b7c670d8bdf37e7595c169b939d1a6825fa78dec", "local_sha256": "498df8a37d2c2e6c8bb74561b7c670d8bdf37e7595c169b939d1a6825fa78dec"},
+    {"name": "special_tokens_map.json", "size_bytes": 694, "git_blob": "6bf65ea14185a88eef7e24b41c86a953a58dcbad", "lfs_sha256": null, "local_sha256": "ea97ecdbcc73713039d8d64dbb05e3689495c96657fbd9a18f5bed381be81049"},
+    {"name": "tokenizer.json", "size_bytes": 3583228, "git_blob": "2f4d8583e507b7466d2490e2d6c045647a822698", "lfs_sha256": null, "local_sha256": "6c8aaa9a542084f2457eab775d4eeb51f92a70c0fd9de28d5edb0ddec3c08d30"},
+    {"name": "tokenizer_config.json", "size_bytes": 20840, "git_blob": "708dcd477ee11392ab611bcd98e298b5bccdcfd7", "lfs_sha256": null, "local_sha256": "2966a59b9e9cf122279aec1249e22e5bc7ad8430c754e95031b13fd128d4e560"}
+  ],
+  "architecture": {
+    "architectures": ["ModernBertForSequenceClassification"],
+    "model_type": "modernbert",
+    "transformers_version_config": "4.53.0",
+    "torch_dtype": "float32",
+    "num_hidden_layers": 22,
+    "hidden_size": 768,
+    "num_attention_heads": 12,
+    "intermediate_size": 1152,
+    "vocab_size": 50368,
+    "max_position_embeddings": 8192,
+    "local_attention": 128,
+    "global_attn_every_n_layers": 3,
+    "global_rope_theta": 160000.0,
+    "local_rope_theta": 10000.0,
+    "classifier_pooling": "mean",
+    "id2label": {"0": "bearish", "1": "neutral", "2": "bullish"},
+    "label2id": {"bearish": 0, "bullish": 2, "neutral": 1},
+    "parameter_count_safetensors_header": 149607171,
+    "tensor_count_safetensors_header": 138
+  },
+  "tokenizer": {
+    "tokenizer_class": "PreTrainedTokenizerFast",
+    "model_max_length": 8192,
+    "model_input_names": ["input_ids", "attention_mask"],
+    "special_tokens": {"cls": "[CLS] (50281)", "sep": "[SEP] (50282)", "pad": "[PAD] (50283)", "unk": "[UNK] (50280)", "mask": "[MASK] (50284)"},
+    "special_tokens_map_blob_identical_to_base_model": true,
+    "added_token_notes": "Whitespace-run tokens ids 50254-50276 and PII redaction placeholders (|||IP_ADDRESS|||, |||EMAIL_ADDRESS|||, |||PHONE_NUMBER|||) in added_tokens_decoder."
+  },
+  "training_data_claims_upstream": {
+    "statement_verbatim": "A fine-tuned financial sentiment analysis model based on **ModernBERT**, trained on synthetic and real financial data cleaned through an automated AI agentic pipeline. The model covers diverse financial domains including news, tweets, crypto, and macroeconomics, making it the most general-purpose financial sentiment classifier. Benchmark results show superior performance with up to 48% accuracy improvement over existing models across multiple financial datasets.",
+    "card_tags": ["synthetic data", "financial-sentiment-analysis", "sentiment-analysis", "crypto", "stocks", "finbert", "modernfinbert", "synthetic"],
+    "absent": [
+      "dataset names, revisions, or HF dataset ids (no datasets: field in cardData)",
+      "record counts, date ranges, label definitions, class balance",
+      "synthetic-data generator model/provider or its output terms",
+      "description of the automated AI agentic pipeline (cleaning/labeling model, prompts, filters)",
+      "rights basis for real news/tweet portions (no statement excluding non-commercial/share-alike or provider-term-restricted sources)",
+      "train/eval split or decontamination statement vs benchmark sets"
+    ],
+    "finding": "Training-data provenance is affirmatively undisclosed upstream. Neither clean nor tainted can be established from upstream facts; a publisher Apache-2.0 card label cannot license upstream third-party data rights."
+  },
+  "benchmark_claims_upstream_unverified": {
+    "note": "Publisher card tables (FIQA/Twitter/JeanBaptiste accuracy/F1/precision/recall/ROC-AUC); no eval code, dataset revisions, or thresholding. Not reproduced (no-runs scope). Card's own tables show ModernFinBERT not best on every cell (Twitter accuracy 0.71 vs distilroberta_financial 0.75; JeanBaptiste 0.74 vs 0.88); 'up to 48%' is a best-case claim.",
+    "averages_accuracy": {"ModernFinBERT": 0.75, "distilroberta_financial": 0.73, "finbert": 0.66, "finbert-tone": 0.62, "roberta_sentiment": 0.59}
+  },
+  "i4_roster_fit": {
+    "roster_pins": [
+      "src/advisorai/phase0/runtime_qualification.py: candidate modern-finbert, ModelFamily.MODERN_FINBERT, task FINANCE_SENTIMENT, output_schema sentiment(label,confidence), transformers==5.5.4 / torch==2.10.0+cpu runtime pin, checkpoint tabularisai/ModernFinBERT@6c6de833... apache-2.0",
+      "src/advisorai/research/modelfabric.py: SIZE_BLOCKED_CANDIDATES entry (status string BLOCKED_SIZE_BUDGET is stale; superseded by 2026-12-10 roadmap measurement)"
+    ],
+    "requirements": [
+      {"requirement": "Exact pin, weights/license/hashes, native loader/class, I/O shape (I4 test 1 identity)", "status": "MET_METADATA", "evidence": "Pin 6c6de833...; safetensors sha256 498df8a3...a78dec; ModernBertForSequenceClassification; mean-pooled bearish/neutral/bullish; 8192-token inputs."},
+      {"requirement": "One actual forward pass (I4 test 1 runtime)", "status": "MET_PREVIOUSLY_NOT_RERUN", "evidence": "Measured 2026-12-10 per roadmap (transformers 5.5.4 / torch 2.10.0+cpu). Not re-run in this no-runs slice."},
+      {"requirement": "Baseline evaluation: error, calibration, latency, net decision utility (I4 test 2)", "status": "NOT_MET", "evidence": "Only local evidence: 12-headline synthetic tie (12/12 agreement with finbert-minilm). Upstream benchmark tables unverified. Real-labeled-headline re-evaluation still outstanding (second half of I4-MFB-PROV)."},
+      {"requirement": "Resource fit with deterministic fallback (I4 tests 2-3)", "status": "POOR_FIT_AS_PRIMARY", "evidence": "598,442,860 B / 149.6M params, 128.8 ms/headline CPU, 881 MiB peak RSS vs finbert-minilm 133,467,916 B / 34.6 ms / 505 MiB (4.5x weights, 3.7x latency, 1.7x RSS, zero measured gain on synthetic fixture)."},
+      {"requirement": "License/provenance qualification and bundling clearance", "status": "NOT_MET", "evidence": "Checkpoint + base Apache-2.0 at card level, ungated, no LICENSE file shipped; training-data chain undisclosed. Consistent with docs/compliance/license-audit.md Q7 (do not bundle ModernFinBERT without complete training-data review). Ceiling: internal research use of cached pin."}
+    ],
+    "primary_sentiment_candidate_unchanged": "finbert-minilm (per existing disposition; its own separate PhraseBank-chain bundling caveat in license-audit.md is out of scope here)"
+  },
+  "revisit_conditions": [
+    "Upstream discloses training datasets with revisions and licenses, including synthetic generator terms and rights basis for real news/tweet portions.",
+    "Preregistered real-labeled-headline evaluation shows material gain over finbert-minilm (error/calibration) justifying 4.5x size and a legal review of residual provenance risk.",
+    "A gated/licensed commercial arrangement with Tabularis AI replaces the card-only Apache-2.0 assertion."
+  ],
+  "network_gets": [
+    {"n": 1, "url": "https://huggingface.co/api/models/tabularisai/ModernFinBERT?blobs=true", "result": "200; HEAD b9b7b7b219a40fa4ed1b7161c812437df4bfc7a8; 2537 B JSON"},
+    {"n": 2, "url": "https://huggingface.co/api/models/answerdotai/ModernBERT-base?blobs=true", "result": "200; base revision 8949b909ec900327062f0ebf497f51aef5e6f0c8; 7361 B JSON"},
+    {"n": 3, "url": "https://huggingface.co/api/models/tabularisai/ModernFinBERT/revision/6c6de8332ea7f6824c0f8917358dce1e669c1710?blobs=true", "result": "200; pinned tree blobs/sizes; 2537 B JSON"},
+    {"n": 4, "url": "https://huggingface.co/tabularisai/ModernFinBERT/resolve/b9b7b7b219a40fa4ed1b7161c812437df4bfc7a8/README.md", "result": "200; 4470 B; sha256 6f74e50a3b2a498c33b9f2211a4393a54323dd012b71c5a48cbf8228a343b9cc; diff vs pinned card = removed Discord badge line only"}
+  ],
+  "non_actions": ["no model run", "no weight download", "no code change", "no re-pin", "no promotion claim"]
+}
