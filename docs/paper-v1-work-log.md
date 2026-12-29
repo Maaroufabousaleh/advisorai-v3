@@ -1033,3 +1033,17 @@ per-role relevance filtering is a queued refinement.
 Still blocked: Kronos GPU bench (hold file). Deferred: Campaign 5
 (deterministic sweep + C4 negative on same families). Owner-only:
 P06 arming, IBKR, BEA rotation, cooling/power check.
+
+## ATT18 continuation (#366-#368) — 2026-12-29, safety protocol holds
+
+#366 `b58b827` ATT17 log (prior entry). #367 `73ca1d0` per-role dissent
+fill gating (data_verifier any-metric; skeptic base-rate only;
+technical/risk abstain-only; unknown fail-closed). #368 `04163df`
+live proof on strengthened packet: verifier+skeptic filled with cited
+refs, technical/risk support unfilled, graph disagreement 7 (was 13
+packet-global). Deterministic dissent surfacing now live-proven.
+
+Queued next: paper-to-code workflow demo (Hermes via endpoint).
+Still blocked: Kronos GPU bench (hold file). Deferred: Campaign 5,
+per-role abstain-fill live cell, GLM/intellect skeptic retry after
+upstream quota reset.
