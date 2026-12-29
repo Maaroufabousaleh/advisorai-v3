@@ -1377,3 +1377,15 @@ offline outputs identical).
 
 Next ranked item #7: I5-BARS manifest. Still blocked: Kronos GPU
 bench (hold file). Owner-only: P06, IBKR, BEA, cooling.
+
+## ATT45 continuation (#424-#425) — 2026-12-29, safety protocol holds
+
+#424 `102412c` ATT44 log. #425 `cb92c47` I5-BARS (rank #7):
+hash-pinned SPY/TLT manifest from existing frozen snapshot
+(2,766 bars each 2015-2025, pin matches roadmap/test pins);
+AAPL bars honestly missing (G1) — no fetch, no fabrication;
+gaps G1-G7 recorded. I5 remains OPEN.
+
+Next ranked item #8: I7-OPTUNA preregistration memo (no execution).
+Still blocked: Kronos GPU bench (hold file). Owner-only: P06, IBKR,
+BEA, cooling.
