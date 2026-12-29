@@ -24,3 +24,33 @@ storage:
     ledgers: 2GiB
     backups: 10GiB
     evidence: 18GiB
+
+# Placement tiers HOT/WARM/COLD (slice S7; loaded by
+# advisorai.lake.placement.PlacementConfig.from_yaml, sibling of `storage:`
+# so the S1 loader above is unchanged).
+#
+# Per-tier budgets are derived from the S1 category caps by explicit
+# partition of the 100 GiB total (PlacementConfig.for_categories):
+#   hot  = spool (30GiB) + ledgers (2GiB)    = 32GiB  (actively written /
+#                                                     current state stays local)
+#   warm = lake (25GiB) + artifacts (15GiB)  = 40GiB  (closed partitions,
+#                                                     computed artifacts, bounded
+#                                                     retrieval cache)
+#   cold = backups (10GiB) + evidence (18GiB) = 28GiB (retained copies/docs
+#                                                     expected offline; overage
+#                                                     is reported, never demoted)
+# Thresholds are idle days since last access (tracked last_accessed_at, else
+# registered_at). Demotion needs idle past threshold + hysteresis_days;
+# promotion needs idle inside threshold - hysteresis_days; every change also
+# needs min_age_in_tier_hours of dwell in the current tier (no flapping).
+placement:
+  hot_within_days: 7
+  warm_within_days: 30
+  cold_after_days: 90
+  hysteresis_days: 3
+  min_age_in_tier_hours: 48
+  large_bytes: 1GiB
+  tier_budgets:
+    hot: 32GiB
+    warm: 40GiB
+    cold: 28GiB

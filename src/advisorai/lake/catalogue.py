@@ -104,12 +104,17 @@ class CatalogueEntry:
     source_path: str | None = None
     created_at: str | None = None
     registered_at: str | None = None  # filled by the catalogue on insert
+    # S7 access hint: last tracked access; None falls back to registered_at.
+    last_accessed_at: str | None = None
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "sha256", self.sha256.lower())
         object.__setattr__(self, "tickers", tuple(sorted({t.upper() for t in self.tickers})))
         object.__setattr__(self, "date_start", _iso(self.date_start))  # type: ignore[arg-type]
         object.__setattr__(self, "date_end", _iso(self.date_end))  # type: ignore[arg-type]
+        object.__setattr__(
+            self, "last_accessed_at", _iso(self.last_accessed_at)  # type: ignore[arg-type]
+        )
         if not self.dataset_id.strip() or not self.dataset_name.strip():
             raise ValueError("dataset_id and dataset_name are required")
         if len(self.sha256) != 64 or any(c not in _HEX for c in self.sha256):
@@ -143,6 +148,7 @@ class CatalogueEntry:
             "version": self.version,
             "created_at": self.created_at,
             "registered_at": self.registered_at,
+            "last_accessed_at": self.last_accessed_at,
         }
 
     @classmethod
@@ -277,9 +283,39 @@ class StorageCatalogue:
                     version TEXT NOT NULL,
                     created_at TEXT,
                     registered_at TEXT NOT NULL,
+                    last_accessed_at TEXT,
                     UNIQUE (sha256, version)
                 )
                 """
+            )
+            # Additive S7 migration for rows created by older schemas.
+            existing_cols = {
+                r[1] for r in conn.execute("PRAGMA table_info(catalogue_entries)").fetchall()
+            }
+            if "last_accessed_at" not in existing_cols:
+                conn.execute("ALTER TABLE catalogue_entries ADD COLUMN last_accessed_at TEXT")
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS placement_decisions (
+                    decision_id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    plan_id TEXT NOT NULL,
+                    sha256 TEXT NOT NULL,
+                    version TEXT NOT NULL,
+                    from_tier TEXT NOT NULL,
+                    to_tier TEXT NOT NULL,
+                    desired_tier TEXT NOT NULL,
+                    action TEXT NOT NULL,
+                    rule_id TEXT NOT NULL,
+                    reason_codes TEXT NOT NULL,
+                    evaluated_at TEXT NOT NULL,
+                    applied INTEGER NOT NULL DEFAULT 0,
+                    UNIQUE (plan_id, sha256, version)
+                )
+                """
+            )
+            conn.execute(
+                "CREATE INDEX IF NOT EXISTS idx_place_sha_version "
+                "ON placement_decisions(sha256, version)"
             )
             conn.execute(
                 """
@@ -323,8 +359,8 @@ class StorageCatalogue:
                     """INSERT INTO catalogue_entries
                        (dataset_id,dataset_name,provider,source,tier,processing_tier,
                         date_start,date_end,experiment_ref,artifact_type,sha256,size_bytes,
-                        provenance,source_path,version,created_at,registered_at)
-                       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                        provenance,source_path,version,created_at,registered_at,last_accessed_at)
+                       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
                     (
                         stored.dataset_id,
                         stored.dataset_name,
@@ -343,6 +379,7 @@ class StorageCatalogue:
                         stored.version,
                         stored.created_at,
                         stored.registered_at,
+                        stored.last_accessed_at,
                     ),
                 )
                 row_id = int(cur.lastrowid)
@@ -528,7 +565,153 @@ class StorageCatalogue:
             version=row["version"],
             created_at=row["created_at"],
             registered_at=row["registered_at"],
+            last_accessed_at=(
+                row["last_accessed_at"] if "last_accessed_at" in row.keys() else None
+            ),
         )
+
+    # -- placement (S7) -----------------------------------------------------
+    def record_access(
+        self,
+        sha256: str,
+        version: str,
+        accessed_at: date | datetime | str | None = None,
+    ) -> bool:
+        """Track a last-access hint for one entry. Returns False when the
+        (sha256, version) row does not exist; never creates rows."""
+        stamp = _iso(accessed_at) if accessed_at is not None else _now_iso()
+        with self._connect() as conn:
+            cur = conn.execute(
+                "UPDATE catalogue_entries SET last_accessed_at=? WHERE sha256=? AND version=?",
+                (stamp, sha256.lower(), version),
+            )
+            return cur.rowcount == 1
+
+    def apply_placement_plan(self, plan: object) -> dict[str, int]:
+        """Record a placement plan's decisions and apply tier moves.
+
+        Metadata only: updates ``tier`` for ``move`` decisions whose row is
+        still in the decision's from-tier, and appends one log row per
+        decision. Idempotent per ``plan_id`` (UNIQUE constraint): re-applying
+        the same plan logs nothing new and moves nothing. Decisions for
+        unknown rows are skipped. No file is touched.
+        """
+        plan_id = str(plan.plan_id)  # type: ignore[attr-defined]
+        evaluated_at = str(plan.generated_at)  # type: ignore[attr-defined]
+        counts = {
+            "decisions": 0,
+            "logged": 0,
+            "already_logged": 0,
+            "updated": 0,
+            "already_in_tier": 0,
+            "stale": 0,
+            "skipped_unknown": 0,
+        }
+        with self._connect() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            for decision in plan.decisions:  # type: ignore[attr-defined]
+                counts["decisions"] += 1
+                row = conn.execute(
+                    "SELECT row_id, tier FROM catalogue_entries WHERE sha256=? AND version=?",
+                    (decision.sha256, decision.version),
+                ).fetchone()
+                if row is None:
+                    counts["skipped_unknown"] += 1
+                    continue
+                current = str(row["tier"])
+                will_move = (
+                    decision.action == "move"
+                    and current == decision.current_tier
+                    and current != decision.effective_tier
+                )
+                cur = conn.execute(
+                    """INSERT OR IGNORE INTO placement_decisions
+                       (plan_id,sha256,version,from_tier,to_tier,desired_tier,action,
+                        rule_id,reason_codes,evaluated_at,applied)
+                       VALUES (?,?,?,?,?,?,?,?,?,?,?)""",
+                    (
+                        plan_id,
+                        decision.sha256,
+                        decision.version,
+                        decision.current_tier,
+                        decision.effective_tier,
+                        decision.desired_tier,
+                        decision.action,
+                        decision.rule_id,
+                        json.dumps(list(decision.reason_codes)),
+                        evaluated_at,
+                        1 if will_move else 0,
+                    ),
+                )
+                if cur.rowcount == 0:
+                    counts["already_logged"] += 1
+                    continue
+                counts["logged"] += 1
+                if decision.action != "move":
+                    continue
+                if will_move:
+                    conn.execute(
+                        "UPDATE catalogue_entries SET tier=? WHERE row_id=?",
+                        (decision.effective_tier, int(row["row_id"])),
+                    )
+                    counts["updated"] += 1
+                elif current == decision.effective_tier:
+                    counts["already_in_tier"] += 1
+                else:
+                    counts["stale"] += 1
+        return counts
+
+    def list_placement_decisions(
+        self,
+        *,
+        begin: str | None = None,
+        end: str | None = None,
+        sha256: str | None = None,
+        version: str | None = None,
+        limit: int | None = None,
+    ) -> list[dict[str, object]]:
+        """Decision-log rows in evaluated order (reason codes as a list)."""
+        clauses: list[str] = []
+        params: list[object] = []
+        if begin is not None:
+            clauses.append("evaluated_at>=?")
+            params.append(begin)
+        if end is not None:
+            clauses.append("evaluated_at<=?")
+            params.append(end)
+        if sha256 is not None:
+            clauses.append("sha256=?")
+            params.append(sha256.lower())
+        if version is not None:
+            clauses.append("version=?")
+            params.append(version)
+        where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+        sql = (
+            "SELECT plan_id,sha256,version,from_tier,to_tier,desired_tier,action,"
+            f"rule_id,reason_codes,evaluated_at,applied FROM placement_decisions {where} "
+            "ORDER BY evaluated_at, decision_id"
+        )
+        if limit is not None:
+            sql += " LIMIT ?"
+            params.append(limit)
+        with self._connect() as conn:
+            rows = conn.execute(sql, params).fetchall()
+        return [
+            {
+                "plan_id": r["plan_id"],
+                "sha256": r["sha256"],
+                "version": r["version"],
+                "from_tier": r["from_tier"],
+                "to_tier": r["to_tier"],
+                "desired_tier": r["desired_tier"],
+                "action": r["action"],
+                "rule_id": r["rule_id"],
+                "reason_codes": json.loads(r["reason_codes"]),
+                "evaluated_at": r["evaluated_at"],
+                "applied": bool(r["applied"]),
+            }
+            for r in rows
+        ]
 
     # -- snapshot export/import -------------------------------------------
     def export_snapshot(self, destination: Path) -> dict[str, object]:

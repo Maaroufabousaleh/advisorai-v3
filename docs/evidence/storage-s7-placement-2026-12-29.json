@@ -1,0 +1,68 @@
+{
+  "schema": "advisorai.storage-s7-placement-evidence.v1",
+  "date": "2026-12-29",
+  "base_commit": "cc2368e1 Merge pull request #436 (origin/main incl. S1/S3)",
+  "branch": "omp/storage-s7-placement",
+  "module": "src/advisorai/lake/placement.py",
+  "catalogue_changes": "src/advisorai/lake/catalogue.py: additive last_accessed_at column (+migration), placement_decisions log table, record_access, apply_placement_plan, list_placement_decisions",
+  "cli": "scripts/storage_placement.py (dry-run default; --apply records catalogue metadata only)",
+  "config": "configs/storage.yaml placement: block (sibling of storage:, S1 loader unchanged)",
+  "tier_budget_derivation_from_s1_categories": {
+    "hot": "spool 30GiB + ledgers 2GiB = 32GiB",
+    "warm": "lake 25GiB + artifacts 15GiB = 40GiB",
+    "cold": "backups 10GiB + evidence 18GiB = 28GiB",
+    "sum": "100GiB = S1 total"
+  },
+  "policy": {
+    "recency_reference": "access hint > last_accessed_at > registered_at > created_at > date_end/date_start; none usable -> keep current tier",
+    "precedence": [
+      "1 hard-cold artifact types (spool-archive/archive-bundle/backup/document/evidence/snapshot-archive) + doc names -> cold",
+      "2 hard-hot artifact types (ledger/current-state/active) -> hot",
+      "3 provider snapshots: idle>warm window -> cold, else warm",
+      "4 completed experiments (experiment_ref, idle>warm) -> cold; recent -> warm",
+      "5 large (>=1GiB) but recent -> warm bounded retrieval cache",
+      "6 recent gold/features/models -> hot",
+      "7 idle > cold_after_days (90) -> cold",
+      "8 default warm"
+    ],
+    "pressure": "S1 critical/exceeded sheds boundary entries one tier colder; hard-hot never shed",
+    "budget": "desired-tier overage demotes idlest non-hard entries one tier (hot->warm->cold); cold overage reported only",
+    "hysteresis": "demotion needs idle >= crossed boundary + 3d; promotion needs idle <= boundary - 3d; all changes need 48h dwell in current tier (tier_since from decision log)"
+  },
+  "tests": {
+    "file": "tests/data/test_storage_placement.py",
+    "command_env": "CUDA_VISIBLE_DEVICES=\"\" OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 nice -n 15 /mnt/c/projects/advisorai-v3/.venv/bin/python -m pytest",
+    "result": "19 passed (placement); 62 passed with test_storage_catalogue.py + test_storage_budget.py; ruff clean"
+  },
+  "evidence_run": {
+    "source_db": "/tmp/omp-storage-s3-evidence/catalogue.sqlite3 (S3 evidence DB, 469 rows, all warm, 6,572,224 bytes)",
+    "mode": "read-only towards source: DB copied to /tmp/omp-storage-s7-evidence/catalogue.sqlite3; all plans/applies ran on the copy; no source_path file was opened for writing",
+    "source_db_sha256_before": "a93aa8036085663304409c3cbbceb7d82cd9d2347121cf577f98136a6997e990",
+    "source_db_sha256_after": "a93aa8036085663304409c3cbbceb7d82cd9d2347121cf577f98136a6997e990",
+    "copy_db_sha256_after_apply": "a3889387149fd9bb4228f7bff1eea27984b39dcf474c33b0926d0a42b6a9b5c5",
+    "plan_at_registration": {
+      "now": "2026-12-29T22:00:00+00:00",
+      "plan_id": "f19d0cf4afe823b6",
+      "entry_count": 469,
+      "move_count": 0,
+      "keep_count": 469,
+      "file_sha256": "d7bc0a69583ad5fc898401cb89ef9af2527be5654f8d9a34480484a4d6d75e3b"
+    },
+    "plan_future_clock_scenario": {
+      "now": "2027-04-05T00:00:00+00:00",
+      "note": "synthetic clock ~97d after registration, on the copy only; labelled scenario, not a claim about real access recency",
+      "dry_run_plan_id": "1a628cb705708cec",
+      "dry_run_move_count": 469,
+      "applied": {"decisions": 469, "logged": 469, "updated": 469, "already_logged": 0, "skipped_unknown": 0, "stale": 0},
+      "projected": {"hot": 0, "warm": 0, "cold": 6572224},
+      "replan_same_instant": {"plan_id": "424313755d5493c0", "move_count": 0, "keep_count": 469},
+      "file_sha256_dryrun": "41e31eada3cd5f5bd6d07696588d1889a674326e0bc01c548d4c5bee458a26bd",
+      "file_sha256_applied": "557e803c634705ba9161c267fe5fa20266fe3f0ddb414c440e46a9e5aa03a4bc",
+      "file_sha256_replan": "6138b3bb118f3785d8884269ed3520430abad0453e0907a3e5f1868fda8fd4f6"
+    },
+    "copy_decision_log_rows_after_apply": 469,
+    "copy_tiers_after_apply": {"cold": 469}
+  },
+  "moves_executed": "none — no file moved, copied, or deleted in this slice; apply updates catalogue tier metadata only; S8 planner/S9 queue execute moves later",
+  "synthetic_vs_real": "unit tests are synthetic entries/DBs; the evidence run above is a real-catalogue-row plan on a DB copy (future-clock leg is a labelled scenario)"
+}
