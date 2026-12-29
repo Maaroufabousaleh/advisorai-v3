@@ -656,6 +656,11 @@ def main() -> int:
                         "Hermes stream=true is served by the shipped buffered SSE")
     parser.add_argument("--hermes-wall-seconds", type=int, default=WALL_SECONDS,
                         help="wall cap for the Hermes subprocess (default 900)")
+    parser.add_argument("--max-output-tokens", type=int, default=1024,
+                        help="harness endpoint GenerationBudget ceiling passed to "
+                        "create_local_endpoint_app (default 1024; raise for reasoning "
+                        "models that spend >1024 tokens before first content, e.g. 8192). "
+                        "Harness-only: shipped GenerationBudget default (2048) unchanged")
     args = parser.parse_args()
     if os.environ.get("ADVISORAI_RUN_LOCAL_ENDPOINT_E2E") != "1":
         print("refused: set ADVISORAI_RUN_LOCAL_ENDPOINT_E2E=1 to run the live endpoint E2E")
@@ -677,6 +682,11 @@ def main() -> int:
                    "spacing_seconds": SPACING_SECONDS,
                    "direct_streaming": args.direct_streaming,
                    "hermes_wall_seconds": args.hermes_wall_seconds,
+                   "max_output_tokens": args.max_output_tokens,
+                   "generation_budget_knob": "scripts/run_local_endpoint_e2e.py "
+                   "--max-output-tokens -> GenerationBudget(max_output_tokens=...) "
+                   "passed to create_local_endpoint_app(generation_budget=...) "
+                   "(harness-only; shipped default 2048 in ports.py unchanged)",
                    "primary_model": args.primary_model,
                    "endpoint": f"{ENDPOINT_HOST}:{ENDPOINT_PORT}", "alias": ALIAS},
     }
@@ -707,7 +717,13 @@ def main() -> int:
         from advisorai.ports import GenerationBudget
 
         tokens = load_agent_tokens(tokens_path)
-        budget = GenerationBudget(max_output_tokens=1024, max_expected_cost_usd=0.01,
+        # Harness-only knob (#343 follow-up): reasoning models exhausted the
+        # old 1024 ceiling on reasoning tokens (blank_content/length at
+        # reasoning_tokens=1024). --max-output-tokens raises only this
+        # harness composition's budget; shipped defaults in ports.py /
+        # local_endpoint.py are untouched.
+        budget = GenerationBudget(max_output_tokens=args.max_output_tokens,
+                                  max_expected_cost_usd=0.01,
                                   max_billed_cost_usd=0.01, timeout_seconds=120, maximum_attempts=1)
 
         def build_app(primary: str, chain: tuple[str, ...], phase_work: Path):
