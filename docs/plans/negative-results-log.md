@@ -450,3 +450,33 @@ prompts that enforce family coverage if family breadth is the
 question — do not tune on this viewed window, do not rerun or
 extend campaign 4, and do not weaken the keep criteria to
 accommodate either result.
+
+## NR-2026-12-29-16 — Paper-to-code via canonical endpoint: Hermes vol-scaled 21d reversal candidate discarded at gates (2026-12-29)
+
+Evidence: `../evidence/paper-to-code-endpoint-2026-12-29.md`;
+machine record `../evidence/paper-to-code-endpoint-2026-12-29.json`.
+Preregistered before the Hermes call (evidence header written
+08:08:27Z, first dispatch 08:09:40Z): short-term reversal candidate
+`score = -(21d return)/(20d realized vol)` on the v2 FeatureFrame
+contract (own-words method summary; bibliographic citation only, no
+copyrighted text). Real Hermes candidate written through the
+canonical local endpoint direct-streaming path (2 dispatches, clean
+2-turn, artifact SHA-256 `0116cd6b…d89d`, $0), AST-validated
+host-side, executed only in no-network bwrap; spec fidelity vs host
+reference exact (36,448 pairs, 0 mismatches). Evaluated under frozen
+#276 accounting on dev folds 2016–2022 (363 intervals): pooled rank
+IC +0.0065, net +366.27%, 4/7 fold wins vs EW (+281.36%); same-run
+mom12_1 incumbent reproduces #276 (+0.0178, +417.42%, 5/7).
+Preregistered campaign gates (informative-only): pooled-IC leg
+(≥0.030) and incumbent-delta leg (≥+0.005) fail, fold leg passes →
+**DISCARD, no promotion** (validation `approved=false` by design;
+factor/experiment persisted REJECTED in Research Brain, retrieval
+proof all true). Vol-scaling slightly lowered IC vs pure rev21
+(+0.0087, #276) on this viewed, survivorship-biased window. Failure
+attribution: no transport/adapter/model/sandbox failure on any leg;
+sole attribution is `gate`. This rejects the candidate at its
+registered definition, not the paper→code workflow, which is now
+proven end-to-end through the canonical endpoint (first real coding
+task on that path; NR-2026-12-11-11 used the LiteLLM proxy).
+Reopen trigger: new preregistration on PIT constituents with forward
+(post-2025) evidence — not tuning on this viewed window.

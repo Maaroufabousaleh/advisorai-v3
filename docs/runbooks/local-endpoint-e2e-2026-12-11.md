@@ -687,3 +687,58 @@ ADVISORAI_RUN_LOCAL_ENDPOINT_E2E=1 uv run --extra dashboard \
 Leg 2 additionally passes `--prior-upstream-attempts 2` and writes
 the `...-r4-run2-2026-12-28.json` evidence file. Gate refusal
 (exit 2 without the env flag) was verified before any dispatch.
+
+## Addendum — paper-to-code through the canonical endpoint (2026-12-29)
+
+Base: `origin/main` at `04163df` (includes #368; the clean-2-turn
+transport contract #343 relay + #344 budget + #345 plain-text
+acceptance + super-vl pin #342/#347 stands), branch
+`omp/paper-to-code`. Evidence:
+`docs/evidence/paper-to-code-endpoint-2026-12-29.json` (+ `.md`
+summary). Runner: `scripts/run_paper_to_code_endpoint.py` (gated by
+`ADVISORAI_RUN_PAPER_TO_CODE=1`; reuses this harness's delegate,
+pacing counter, token minting, and direct-streaming relay verbatim;
+endpoint stopped between legs with port 4000 verified free — one leg
+sufficed).
+
+Task: preregistered short-term-reversal candidate
+(`score(frame, symbol, idx)` on the v2 FeatureFrame contract;
+hypothesis/spec/gates written to the evidence header at 08:08:27Z,
+before the first dispatch at 08:09:40Z), implemented by Hermes
+through the endpoint, AST-validated host-side, executed only in
+no-network bwrap, evaluated on dev folds ≤2022 vs incumbent mom12_1.
+
+| Item | Result |
+|---|---|
+| Dispatches | **2 / 6** counted at dispatch, ≥20 s pacing enforced in the shared delegate, retries 0, billed/estimated 0.0 both calls ($0 verified) |
+| Turn 1 | `finish_reason=tool_calls`, `write_file` → `/sandbox/candidate.py`; Nvidia / `nvidia/nemotron-3.5-super-vl-20261015:free`, first attempt |
+| Turn 2 | `finish_reason=stop`, plain text accepted; Hermes exit 0, `completed=true` — clean 2-turn on leg 1 |
+| Artifact | SHA-256 `0116cd6b…d89d`; AST-valid (math-only, 3-arg signature); spec fidelity vs host reference: 36,448 pairs, 0 mismatches, max diff 0.0 |
+| Prompt passthrough | Delegate user-message SHA == SHA-256 of prompt stripped (Hermes strips trailing newline) |
+| Auth / paid | Wrong token 401; correct 200; only `advisor-fast` visible, all `paid=false`; `advisor-paid` probe 404 |
+| Isolation | DNS `gaierror`, external TCP `OSError`, HTTPS `URLError`, inner relay `connected`; `--share-net` absent |
+| Secrets | `secret_values_absent_from_evidence=true` (scan over serialized evidence) |
+| Endpoint lifecycle | Started → leg ran → stopped; port 4000 verified free at end |
+
+Downstream verdict (informative-only, no promotion): candidate
+pooled IC +0.0065 vs incumbent +0.0178 — pooled-IC and incumbent-delta
+gate legs fail, fold leg passes (4/7) → **discard** (NR-2026-12-29-16).
+Failure attribution: no transport/adapter/model/sandbox failure on
+any leg; sole attribution is `gate`. This is the first real coding
+task carried end-to-end on the proven direct-streaming endpoint path
+(the #312–#347 legs were a synthetic hypothesis artifact).
+
+Reproduce (bounded, gated):
+
+```bash
+ADVISORAI_RUN_PAPER_TO_CODE=1 uv run --extra dashboard \
+  python scripts/run_paper_to_code_endpoint.py \
+  --hermes-venv /home/maaro/omp-campaign3-data/hermes-smoke-venv \
+  --provider-root /home/maaro/omp-campaign3-data/qlib-universe \
+  --evidence-out docs/evidence/paper-to-code-endpoint-2026-12-29.json
+```
+
+Gate refusal (exit 2 without the env flag, no evidence written) is
+covered by `tests/native_delivery/test_paper_to_code_endpoint.py`.
+CPU-only serial execution (`CUDA_VISIBLE_DEVICES=""`, thread caps,
+`nice -n 15`) was used for the recorded run.
