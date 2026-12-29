@@ -119,3 +119,31 @@ usage_metrics:
   warn_days: 30
   critical_days: 7
   dedup_window_days: 7
+
+# Retention deletion planner (slice S14; loaded by
+# advisorai.lake.retention.RetentionConfig.from_yaml, sibling of the blocks
+# above). DRY-RUN ONLY: the planner emits a deletion plan; no executor
+# exists in this slice and destructive eviction needs explicit owner
+# authorization before any unlink. Extremely conservative defaults: only
+# sealed spool payloads strictly older than 30d carrying verified archive
+# proof may ever be planned; every other category retains indefinitely.
+# A category with no rule here is refused outright (fail-closed
+# allowlist). Irreplaceable entries always need >=2 verified archive
+# providers (floor, not tunable down); an age rule hits only when the age
+# is strictly greater than older_than_days.
+retention:
+  required_providers_irreplaceable: 2
+  categories:
+    spool:
+      older_than_days: 30
+      require_verified_archive: true
+    lake:
+      retain_indefinitely: true
+    evidence:
+      retain_indefinitely: true
+    ledgers:
+      retain_indefinitely: true
+    backups:
+      retain_indefinitely: true
+    artifacts:
+      retain_indefinitely: true

@@ -1,0 +1,365 @@
+{
+  "candidates": [
+    {
+      "age_seconds": 5184000,
+      "archive_proof": [
+        {
+          "archive_key": "entries/2a/2ae36a495953c0d7f90a638cd713c1f59e1da1acaa639cc4093333c213d47e35",
+          "archived_at": "2026-12-29T12:00:00+00:00",
+          "archived_sha256": "2ae36a495953c0d7f90a638cd713c1f59e1da1acaa639cc4093333c213d47e35",
+          "provider": "provider_a",
+          "verified": true
+        },
+        {
+          "archive_key": "entries/2a/2ae36a495953c0d7f90a638cd713c1f59e1da1acaa639cc4093333c213d47e35",
+          "archived_at": "2026-12-29T12:00:00+00:00",
+          "archived_sha256": "2ae36a495953c0d7f90a638cd713c1f59e1da1acaa639cc4093333c213d47e35",
+          "provider": "provider_b",
+          "verified": true
+        }
+      ],
+      "artifact_type": "file",
+      "bytes": 28,
+      "category": "spool",
+      "dataset_id": "spool-old-planned",
+      "dataset_name": "spool-old-planned",
+      "hash_before_unlink_sha256": "2ae36a495953c0d7f90a638cd713c1f59e1da1acaa639cc4093333c213d47e35",
+      "idempotency_key": "storage-retention:8296af63379e0c1793bddad7376165443ac3bb21437ac6721bd7546eaddedb25:2ae36a495953c0d7f90a638cd713c1f59e1da1acaa639cc4093333c213d47e35:v1",
+      "irreplaceable": true,
+      "ledger_record": {
+        "age_seconds": 5184000,
+        "archive_proof": [
+          {
+            "archive_key": "entries/2a/2ae36a495953c0d7f90a638cd713c1f59e1da1acaa639cc4093333c213d47e35",
+            "archived_at": "2026-12-29T12:00:00+00:00",
+            "archived_sha256": "2ae36a495953c0d7f90a638cd713c1f59e1da1acaa639cc4093333c213d47e35",
+            "provider": "provider_a",
+            "verified": true
+          },
+          {
+            "archive_key": "entries/2a/2ae36a495953c0d7f90a638cd713c1f59e1da1acaa639cc4093333c213d47e35",
+            "archived_at": "2026-12-29T12:00:00+00:00",
+            "archived_sha256": "2ae36a495953c0d7f90a638cd713c1f59e1da1acaa639cc4093333c213d47e35",
+            "provider": "provider_b",
+            "verified": true
+          }
+        ],
+        "artifact_type": "file",
+        "bytes": 28,
+        "category": "spool",
+        "dataset_id": "spool-old-planned",
+        "dataset_name": "spool-old-planned",
+        "event_type": "storage.retention.plan_candidate",
+        "executor_authorized": false,
+        "executor_protocol": "re-hash path and require sha256 == hash_before_unlink_sha256 and bytes unchanged immediately before unlink; then append deletion event under idempotency_key + ':deleted'",
+        "generated_at": "2026-12-29T12:00:00+00:00",
+        "hash_before_unlink_sha256": "2ae36a495953c0d7f90a638cd713c1f59e1da1acaa639cc4093333c213d47e35",
+        "idempotency_key": "storage-retention:8296af63379e0c1793bddad7376165443ac3bb21437ac6721bd7546eaddedb25:2ae36a495953c0d7f90a638cd713c1f59e1da1acaa639cc4093333c213d47e35:v1",
+        "irreplaceable": true,
+        "manifest_sha256": "8296af63379e0c1793bddad7376165443ac3bb21437ac6721bd7546eaddedb25",
+        "path": "/tmp/s14-evidence/spool/old.jsonl",
+        "plan_id": "8296af63379e0c1793bddad7376165443ac3bb21437ac6721bd7546eaddedb25",
+        "rule_hits": [
+          "older_than_days:30"
+        ],
+        "schema": "advisorai.storage-retention-ledger-record.v1",
+        "sha256": "2ae36a495953c0d7f90a638cd713c1f59e1da1acaa639cc4093333c213d47e35",
+        "tier": "hot",
+        "verified_archive_providers": [
+          "provider_a",
+          "provider_b"
+        ],
+        "version": "v1"
+      },
+      "path": "/tmp/s14-evidence/spool/old.jsonl",
+      "rule_hits": [
+        "older_than_days:30"
+      ],
+      "sha256": "2ae36a495953c0d7f90a638cd713c1f59e1da1acaa639cc4093333c213d47e35",
+      "tier": "hot",
+      "verified_archive_providers": [
+        "provider_a",
+        "provider_b"
+      ],
+      "version": "v1"
+    }
+  ],
+  "categories_with_rules": [
+    "artifacts",
+    "backups",
+    "evidence",
+    "lake",
+    "ledgers",
+    "spool"
+  ],
+  "deletions_executed": false,
+  "dry_run": true,
+  "entries": [
+    {
+      "action": "plan_delete",
+      "age_seconds": 5184000,
+      "archive_proof": [
+        {
+          "archive_key": "entries/2a/2ae36a495953c0d7f90a638cd713c1f59e1da1acaa639cc4093333c213d47e35",
+          "archived_at": "2026-12-29T12:00:00+00:00",
+          "archived_sha256": "2ae36a495953c0d7f90a638cd713c1f59e1da1acaa639cc4093333c213d47e35",
+          "provider": "provider_a",
+          "verified": true
+        },
+        {
+          "archive_key": "entries/2a/2ae36a495953c0d7f90a638cd713c1f59e1da1acaa639cc4093333c213d47e35",
+          "archived_at": "2026-12-29T12:00:00+00:00",
+          "archived_sha256": "2ae36a495953c0d7f90a638cd713c1f59e1da1acaa639cc4093333c213d47e35",
+          "provider": "provider_b",
+          "verified": true
+        }
+      ],
+      "artifact_type": "file",
+      "category": "spool",
+      "dataset_id": "spool-old-planned",
+      "dataset_name": "spool-old-planned",
+      "irreplaceable": true,
+      "path": "/tmp/s14-evidence/spool/old.jsonl",
+      "pinned": false,
+      "reason_codes": [
+        "retention_rule_hit"
+      ],
+      "required_verified_archives": 2,
+      "rule_hits": [
+        "older_than_days:30"
+      ],
+      "sealed": true,
+      "sha256": "2ae36a495953c0d7f90a638cd713c1f59e1da1acaa639cc4093333c213d47e35",
+      "size_bytes": 28,
+      "tier": "hot",
+      "verified_archive_count": 2,
+      "verified_archive_providers": [
+        "provider_a",
+        "provider_b"
+      ],
+      "version": "v1"
+    },
+    {
+      "action": "exclude",
+      "age_seconds": 5184000,
+      "archive_proof": [
+        {
+          "archive_key": "entries/67/6703fa7dc38cebdee59004279e444e94546213faf5295150b8d0fde7d6fc3c3f",
+          "archived_at": "2026-12-29T12:00:00+00:00",
+          "archived_sha256": "6703fa7dc38cebdee59004279e444e94546213faf5295150b8d0fde7d6fc3c3f",
+          "provider": "provider_a",
+          "verified": true
+        },
+        {
+          "archive_key": "entries/67/6703fa7dc38cebdee59004279e444e94546213faf5295150b8d0fde7d6fc3c3f",
+          "archived_at": "2026-12-29T12:00:00+00:00",
+          "archived_sha256": "6703fa7dc38cebdee59004279e444e94546213faf5295150b8d0fde7d6fc3c3f",
+          "provider": "provider_b",
+          "verified": true
+        }
+      ],
+      "artifact_type": "file",
+      "category": "lake",
+      "dataset_id": "lake-old",
+      "dataset_name": "lake-old",
+      "irreplaceable": true,
+      "path": "/tmp/s14-evidence/lake/part.parquet",
+      "pinned": false,
+      "reason_codes": [
+        "retain_indefinitely"
+      ],
+      "required_verified_archives": 2,
+      "rule_hits": [],
+      "sealed": true,
+      "sha256": "6703fa7dc38cebdee59004279e444e94546213faf5295150b8d0fde7d6fc3c3f",
+      "size_bytes": 19,
+      "tier": "warm",
+      "verified_archive_count": 2,
+      "verified_archive_providers": [
+        "provider_a",
+        "provider_b"
+      ],
+      "version": "v1"
+    },
+    {
+      "action": "exclude",
+      "age_seconds": 5184000,
+      "archive_proof": [
+        {
+          "archive_key": "entries/69/6943d5b182e2719cdbec19ce169f0ab10ad1a37c76e8f8a9efcb65f553212c0c",
+          "archived_at": "2026-12-29T12:00:00+00:00",
+          "archived_sha256": "6943d5b182e2719cdbec19ce169f0ab10ad1a37c76e8f8a9efcb65f553212c0c",
+          "provider": "provider_a",
+          "verified": true
+        }
+      ],
+      "artifact_type": "file",
+      "category": "spool",
+      "dataset_id": "spool-one-archive",
+      "dataset_name": "spool-one-archive",
+      "irreplaceable": true,
+      "path": "/tmp/s14-evidence/spool/one.jsonl",
+      "pinned": false,
+      "reason_codes": [
+        "irreplaceable_insufficient_verified_archives"
+      ],
+      "required_verified_archives": 2,
+      "rule_hits": [
+        "older_than_days:30"
+      ],
+      "sealed": true,
+      "sha256": "6943d5b182e2719cdbec19ce169f0ab10ad1a37c76e8f8a9efcb65f553212c0c",
+      "size_bytes": 28,
+      "tier": "hot",
+      "verified_archive_count": 1,
+      "verified_archive_providers": [
+        "provider_a"
+      ],
+      "version": "v1"
+    },
+    {
+      "action": "exclude",
+      "age_seconds": 5184000,
+      "archive_proof": [
+        {
+          "archive_key": "entries/9f/9ff679eb0c110386dd9e3f274c0c21c33237c6dddc46655cb3c9db36f4208a38",
+          "archived_at": "2026-12-29T12:00:00+00:00",
+          "archived_sha256": "9ff679eb0c110386dd9e3f274c0c21c33237c6dddc46655cb3c9db36f4208a38",
+          "provider": "provider_a",
+          "verified": true
+        },
+        {
+          "archive_key": "entries/9f/9ff679eb0c110386dd9e3f274c0c21c33237c6dddc46655cb3c9db36f4208a38",
+          "archived_at": "2026-12-29T12:00:00+00:00",
+          "archived_sha256": "9ff679eb0c110386dd9e3f274c0c21c33237c6dddc46655cb3c9db36f4208a38",
+          "provider": "provider_b",
+          "verified": true
+        }
+      ],
+      "artifact_type": "file",
+      "category": "spool",
+      "dataset_id": "spool-unsealed",
+      "dataset_name": "spool-unsealed",
+      "irreplaceable": true,
+      "path": "/tmp/s14-evidence/spool/unsealed.jsonl",
+      "pinned": false,
+      "reason_codes": [
+        "not_sealed"
+      ],
+      "required_verified_archives": 2,
+      "rule_hits": [
+        "older_than_days:30"
+      ],
+      "sealed": false,
+      "sha256": "9ff679eb0c110386dd9e3f274c0c21c33237c6dddc46655cb3c9db36f4208a38",
+      "size_bytes": 25,
+      "tier": "hot",
+      "verified_archive_count": 2,
+      "verified_archive_providers": [
+        "provider_a",
+        "provider_b"
+      ],
+      "version": "v1"
+    },
+    {
+      "action": "exclude",
+      "age_seconds": 5184000,
+      "archive_proof": [
+        {
+          "archive_key": "entries/a4/a4ceac9ee288b547c8f77adcce276db16a8d618952f56c6322e84bbb4c7a9c9a",
+          "archived_at": "2026-12-29T12:00:00+00:00",
+          "archived_sha256": "a4ceac9ee288b547c8f77adcce276db16a8d618952f56c6322e84bbb4c7a9c9a",
+          "provider": "provider_a",
+          "verified": true
+        },
+        {
+          "archive_key": "entries/a4/a4ceac9ee288b547c8f77adcce276db16a8d618952f56c6322e84bbb4c7a9c9a",
+          "archived_at": "2026-12-29T12:00:00+00:00",
+          "archived_sha256": "a4ceac9ee288b547c8f77adcce276db16a8d618952f56c6322e84bbb4c7a9c9a",
+          "provider": "provider_b",
+          "verified": true
+        }
+      ],
+      "artifact_type": "file",
+      "category": "spool",
+      "dataset_id": "spool-pinned",
+      "dataset_name": "spool-pinned",
+      "irreplaceable": true,
+      "path": "/tmp/s14-evidence/spool/pinned.jsonl",
+      "pinned": true,
+      "reason_codes": [
+        "pinned_in_use"
+      ],
+      "required_verified_archives": 2,
+      "rule_hits": [
+        "older_than_days:30"
+      ],
+      "sealed": true,
+      "sha256": "a4ceac9ee288b547c8f77adcce276db16a8d618952f56c6322e84bbb4c7a9c9a",
+      "size_bytes": 23,
+      "tier": "hot",
+      "verified_archive_count": 2,
+      "verified_archive_providers": [
+        "provider_a",
+        "provider_b"
+      ],
+      "version": "v1"
+    },
+    {
+      "action": "exclude",
+      "age_seconds": 432000,
+      "archive_proof": [
+        {
+          "archive_key": "entries/da/dae9dbae7e00a98c8e73f964a4719a0e8668c79b04ce809a7c66537eb522c77f",
+          "archived_at": "2026-12-29T12:00:00+00:00",
+          "archived_sha256": "dae9dbae7e00a98c8e73f964a4719a0e8668c79b04ce809a7c66537eb522c77f",
+          "provider": "provider_a",
+          "verified": true
+        },
+        {
+          "archive_key": "entries/da/dae9dbae7e00a98c8e73f964a4719a0e8668c79b04ce809a7c66537eb522c77f",
+          "archived_at": "2026-12-29T12:00:00+00:00",
+          "archived_sha256": "dae9dbae7e00a98c8e73f964a4719a0e8668c79b04ce809a7c66537eb522c77f",
+          "provider": "provider_b",
+          "verified": true
+        }
+      ],
+      "artifact_type": "file",
+      "category": "spool",
+      "dataset_id": "spool-young",
+      "dataset_name": "spool-young",
+      "irreplaceable": true,
+      "path": "/tmp/s14-evidence/spool/young.jsonl",
+      "pinned": false,
+      "reason_codes": [
+        "age_not_exceeded"
+      ],
+      "required_verified_archives": 2,
+      "rule_hits": [],
+      "sealed": true,
+      "sha256": "dae9dbae7e00a98c8e73f964a4719a0e8668c79b04ce809a7c66537eb522c77f",
+      "size_bytes": 22,
+      "tier": "hot",
+      "verified_archive_count": 2,
+      "verified_archive_providers": [
+        "provider_a",
+        "provider_b"
+      ],
+      "version": "v1"
+    }
+  ],
+  "entry_count": 6,
+  "excluded_count": 5,
+  "executor": {
+    "authorized": false,
+    "hash_before_unlink_required": true,
+    "reason": "no executor in S14 slice: destructive eviction requires explicit owner authorization before any unlink; this plan is dry-run only"
+  },
+  "generated_at": "2026-12-29T12:00:00+00:00",
+  "manifest_sha256": "8296af63379e0c1793bddad7376165443ac3bb21437ac6721bd7546eaddedb25",
+  "plan_id": "8296af63379e0c1793bddad7376165443ac3bb21437ac6721bd7546eaddedb25",
+  "planned_bytes": 28,
+  "planned_count": 1,
+  "required_providers_irreplaceable": 2,
+  "schema": "advisorai.storage-retention-plan.v1"
+}
