@@ -1,0 +1,28 @@
+{
+  "schema": "advisorai.storage-s2-pressure-evidence.v1",
+  "date": "2026-12-29",
+  "slice": "S2 pressure detection (inventory memo storage-lifecycle-inventory-2026-12-29.md)",
+  "base": "origin/main @ 5ec4665",
+  "branch": "omp/storage-s2-pressure",
+  "worktree": "/tmp/omp-storage-next",
+  "safety": "CPU-only serial env; fake disk_usage injected; real probe read tmp_path only; no host disk pressure created; no writer paths changed (governor seam only)",
+  "probe": {
+    "class": "advisorai.resources.governor.PsutilMetricsProbe",
+    "disk_source": "shutil.disk_usage(disk_path), injectable disk_usage_fn/disk_path",
+    "fields": ["MeasuredResources.disk_free_bytes", "MeasuredResources.disk_total_bytes"],
+    "unknown_semantics": "exception/malformed/impossible (free>total, negative, bool/non-int) -> (None, None), mirroring GPU probe"
+  },
+  "governor": {
+    "budget_seam": "ResourceGovernor(storage_budget=StorageBudgetConfig|None); None = pre-S2 behaviour",
+    "enforcement": "S1 enforcement_enabled flag governs refusal (shipped default warn-only); pressure always reported via storage_pressure()",
+    "refuse_when": "enforcement on + projected free breaches S1 reserve (PressureLevel.EXCEEDED) for storage-writing workloads; unknown disk fails closed for storage writers",
+    "shed_first": "optional shed-list workloads refused next under breached reserve, mirroring load_shedding_candidates() order",
+    "never_refused": "CRITICAL_WORKLOADS (account/order/fill, reconciliation, risk, kill switch, critical raw-market persistence) incl. unknown disk and large declared writes (ADR 0002); essential non-critical compute without storage writes",
+    "shed_candidates_api": "storage_pressure_shed_candidates() identifies active leases in shed order; never releases; critical excluded"
+  },
+  "tests": {
+    "file": "tests/resources/test_storage_pressure.py",
+    "command": "pytest tests/resources/test_storage_pressure.py tests/resources/test_governor.py tests/resources/test_storage_budget.py -q (serial, CUDA_VISIBLE_DEVICES=\"\" OMP/MKL/OPENBLAS_NUM_THREADS=1 nice -n 15)",
+    "result": "63 passed (18 new S2 tests); ruff clean on changed files"
+  }
+}

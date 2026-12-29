@@ -9,12 +9,15 @@ in the load-shedding set.
 from __future__ import annotations
 
 import hashlib
+import shutil
 import subprocess
 import threading
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from enum import StrEnum
 from math import isfinite
+from pathlib import Path
 from typing import Protocol
 from uuid import UUID, uuid4
 
@@ -22,6 +25,12 @@ import psutil
 
 from advisorai.config import MissionMode, ModeConfig
 from advisorai.ledger import LedgerEvent, LedgerNamespace, SqliteLedgers
+from advisorai.resources.storage_budget import (
+    PressureLevel,
+    StorageBudgetConfig,
+    StoragePressureReport,
+    StorageUsage,
+)
 
 
 class WorkloadClass(StrEnum):
@@ -64,6 +73,25 @@ CRITICAL_WORKLOADS = frozenset(
     }
 )
 
+# Workload classes whose normal operation writes bytes to the local volume
+# (archives, spool/collectors, research/training artifacts, DuckDB spill,
+# and the critical ledger/persistence writers). A single request may also
+# declare itself storage-writing via ``ResourceRequest.storage_bytes``.
+# Critical classes appear here for classification completeness only: the
+# governor never refuses or sheds them for storage pressure (ADR 0002).
+STORAGE_WRITING_WORKLOADS = frozenset(
+    {
+        WorkloadClass.ARCHIVE,
+        WorkloadClass.HERMES_SKILL_FOUNDRY,
+        WorkloadClass.LOW_PRIORITY_RESEARCH,
+        WorkloadClass.TRAINING_BACKTESTS,
+        WorkloadClass.OPTIONAL_MODEL_CHALLENGERS,
+        WorkloadClass.NONCRITICAL_COLLECTORS,
+        WorkloadClass.HEAVY_DUCKDB,
+    }
+    | CRITICAL_WORKLOADS
+)
+
 
 @dataclass(frozen=True, slots=True)
 class MeasuredResources:
@@ -74,6 +102,10 @@ class MeasuredResources:
     gpu_free_mib: int | None
     gpu_total_mib: int | None
     observed_at: datetime
+    # Local-volume free space (slice S2). Unknown is ``None`` (probe failure);
+    # downstream admission treats unknown as fail-closed for storage writers.
+    disk_free_bytes: int | None = None
+    disk_total_bytes: int | None = None
 
     def __post_init__(self) -> None:
         if (
@@ -93,6 +125,20 @@ class MeasuredResources:
             and self.gpu_free_mib > self.gpu_total_mib
         ):
             raise ValueError("measured free GPU memory cannot exceed total GPU memory")
+        for name, value in (
+            ("disk_free_bytes", self.disk_free_bytes),
+            ("disk_total_bytes", self.disk_total_bytes),
+        ):
+            if value is not None and (
+                isinstance(value, bool) or not isinstance(value, int) or value < 0
+            ):
+                raise ValueError(f"measured {name} cannot be negative or non-integer")
+        if (
+            self.disk_free_bytes is not None
+            and self.disk_total_bytes is not None
+            and self.disk_free_bytes > self.disk_total_bytes
+        ):
+            raise ValueError("measured free disk bytes cannot exceed total disk bytes")
         if self.observed_at.tzinfo is None or self.observed_at.utcoffset() is None:
             raise ValueError("resource measurement timestamp must include a timezone")
 
@@ -101,8 +147,47 @@ class MetricsProbe(Protocol):
     def measure(self) -> MeasuredResources: ...
 
 
+DiskUsageFn = Callable[[Path], object]
+
+
 class PsutilMetricsProbe:
-    """Samples OS memory and, when available, nvidia-smi GPU memory."""
+    """Samples OS memory, nvidia-smi GPU memory, and local disk free space.
+
+    Disk sampling mirrors the GPU probe: any failure (exception, malformed
+    or impossible result) yields ``(None, None)`` = unknown, and admission
+    fails closed for storage-writing workloads rather than trusting a
+    fabricated figure. ``disk_usage_fn`` is injectable for fake volumes.
+    """
+
+    def __init__(
+        self,
+        disk_path: Path | str | None = None,
+        *,
+        disk_usage_fn: DiskUsageFn | None = None,
+    ) -> None:
+        self.disk_path = Path(disk_path) if disk_path is not None else Path(".")
+        self.disk_usage_fn = disk_usage_fn or shutil.disk_usage
+
+    def _disk_usage(self) -> tuple[int | None, int | None]:
+        try:
+            result = self.disk_usage_fn(self.disk_path)
+            total = getattr(result, "total", None)
+            free = getattr(result, "free", None)
+            if total is None or free is None:  # tuple-shaped (total, used, free)
+                total, _used, free = result  # type: ignore[misc]
+            if (
+                isinstance(total, bool)
+                or isinstance(free, bool)
+                or not isinstance(total, int)
+                or not isinstance(free, int)
+                or total < 0
+                or free < 0
+                or free > total
+            ):
+                return None, None
+            return int(free), int(total)
+        except Exception:
+            return None, None
 
     @staticmethod
     def _gpu_memory() -> tuple[int | None, int | None]:
@@ -127,6 +212,7 @@ class PsutilMetricsProbe:
     def measure(self) -> MeasuredResources:
         memory = psutil.virtual_memory()
         gpu_free_mib, gpu_total_mib = self._gpu_memory()
+        disk_free_bytes, disk_total_bytes = self._disk_usage()
         gib = 1024**3
         return MeasuredResources(
             memory_used_gib=memory.used / gib,
@@ -134,6 +220,8 @@ class PsutilMetricsProbe:
             gpu_free_mib=gpu_free_mib,
             gpu_total_mib=gpu_total_mib,
             observed_at=datetime.now(UTC),
+            disk_free_bytes=disk_free_bytes,
+            disk_total_bytes=disk_total_bytes,
         )
 
 
@@ -145,6 +233,10 @@ class ResourceRequest:
     profile: ResourceProfile | None = None
     approved_frozen_inference: bool = False
     headroom_reviewed: bool = False
+    # Declared incoming bytes this workload will write locally. ``> 0``
+    # makes any workload storage-writing for governor pressure admission
+    # (projected free space is charged against the S1 reserve).
+    storage_bytes: int = 0
 
     def __post_init__(self) -> None:
         if not isfinite(self.memory_reservation_gib) or self.memory_reservation_gib < 0:
@@ -157,6 +249,16 @@ class ResourceRequest:
             raise ValueError("frozen inference approval only applies to GPU workloads")
         if not isinstance(self.headroom_reviewed, bool):
             raise ValueError("headroom_reviewed must be a boolean")
+        if (
+            isinstance(self.storage_bytes, bool)
+            or not isinstance(self.storage_bytes, int)
+            or self.storage_bytes < 0
+        ):
+            raise ValueError("storage_bytes must be a non-negative int")
+
+    @property
+    def writes_storage(self) -> bool:
+        return self.storage_bytes > 0 or self.workload in STORAGE_WRITING_WORKLOADS
 
 
 @dataclass(frozen=True, slots=True)
@@ -185,6 +287,7 @@ class ResourceGovernor:
         configs: dict[MissionMode, ModeConfig],
         probe: MetricsProbe,
         ledgers: SqliteLedgers | None = None,
+        storage_budget: StorageBudgetConfig | None = None,
     ) -> None:
         missing = set(MissionMode).difference(configs)
         if missing:
@@ -192,6 +295,12 @@ class ResourceGovernor:
         self.configs = configs
         self.probe = probe
         self.ledgers = ledgers
+        # S1 budget at the governor seam only (slice S2). ``None`` disables
+        # storage admission entirely (pre-S2 behaviour). When supplied, the
+        # budget's reserve/pressure levels drive refusal, but its
+        # ``enforcement_enabled`` flag still governs whether pressure refuses
+        # (S1 warn-only default) — see ``storage_pressure``.
+        self.storage_budget = storage_budget
         self._lock = threading.RLock()
         self._leases: dict[UUID, ResourceLease] = {}
 
@@ -210,6 +319,10 @@ class ResourceGovernor:
         concurrent_reason = self._concurrency_rejection(config, request, active)
         if concurrent_reason:
             return LeaseDecision(granted=False, reason=concurrent_reason)
+
+        storage_reason = self._storage_rejection(request, measured)
+        if storage_reason:
+            return LeaseDecision(granted=False, reason=storage_reason)
 
         reserved_memory = sum(item.request.memory_reservation_gib for item in active)
         projected_usage = (
@@ -358,6 +471,7 @@ class ResourceGovernor:
             profile=profile,
             approved_frozen_inference=request.approved_frozen_inference,
             headroom_reviewed=request.headroom_reviewed,
+            storage_bytes=request.storage_bytes,
         )
         decision = self.admit(mode_by_profile[profile], profile_request)
         if not decision.granted or decision.lease is None:
@@ -406,6 +520,8 @@ class ResourceGovernor:
             "memory_available_gib": measured.memory_available_gib,
             "gpu_free_mib": measured.gpu_free_mib,
             "gpu_total_mib": measured.gpu_total_mib,
+            "disk_free_bytes": measured.disk_free_bytes,
+            "disk_total_bytes": measured.disk_total_bytes,
             "observed_at": measured.observed_at.isoformat(),
         }
         digest = hashlib.sha256(repr(sorted(payload.items())).encode()).hexdigest()
@@ -436,6 +552,123 @@ class ResourceGovernor:
                     "requires_gpu": lease.request.requires_gpu,
                     "profile": lease.profile.value if lease.profile is not None else None,
                 },
+            )
+        )
+
+    def storage_pressure(
+        self,
+        measured: MeasuredResources,
+        *,
+        incoming_bytes: int = 0,
+    ) -> StoragePressureReport | None:
+        """S1 pressure for a measurement, optionally projected by a write.
+
+        ``None`` when no budget is wired. Unknown disk space reports the
+        budget's view of an empty snapshot (level OK); *admission* is where
+        unknown fails closed for storage writers (``_storage_rejection``).
+        """
+        if self.storage_budget is None:
+            return None
+        if isinstance(incoming_bytes, bool) or incoming_bytes < 0:
+            raise ValueError("incoming_bytes must be a non-negative int")
+        projected_free = (
+            measured.disk_free_bytes - incoming_bytes
+            if measured.disk_free_bytes is not None
+            else None
+        )
+        return self.storage_budget.evaluate(
+            StorageUsage(
+                category_bytes={},
+                disk_total_bytes=measured.disk_total_bytes,
+                disk_free_bytes=projected_free,
+            )
+        )
+
+    def _storage_rejection(
+        self, request: ResourceRequest, measured: MeasuredResources
+    ) -> str | None:
+        # Critical ledger/persistence work is NEVER shed or refused for
+        # storage pressure (ADR 0002) — checked before everything else,
+        # including unknown measurements and declared write size.
+        if request.workload in CRITICAL_WORKLOADS:
+            return None
+        if self.storage_budget is None or not self.storage_budget.enforcement_enabled:
+            return None
+        if not request.writes_storage and request.workload not in (
+            self.load_shedding_candidates()
+        ):
+            return None
+        if measured.disk_free_bytes is None:
+            if request.writes_storage:
+                return (
+                    "storage measurement unavailable; "
+                    "refusing storage-writing admission"
+                )
+            return None
+        report = self.storage_pressure(measured, incoming_bytes=request.storage_bytes)
+        if report is None or report.level is not PressureLevel.EXCEEDED:
+            return None
+        reserve_gib = self.storage_budget.reserve_bytes / (1024**3)
+        reasons = ", ".join(report.reasons) or "reserve_breached"
+        if request.writes_storage:
+            return (
+                f"storage reserve breached ({reasons}): free "
+                f"{measured.disk_free_bytes / (1024**3):.2f} GiB "
+                f"(incoming {request.storage_bytes} bytes) violates "
+                f"{reserve_gib:.2f} GiB reserve; refusing storage-writing admission"
+            )
+        # Optional (shed-list) work that does not itself write storage is
+        # still refused under a breached reserve: shed optional work first,
+        # mirroring ``load_shedding_candidates`` order, before any
+        # essential non-critical compute is affected (it is not refused).
+        return (
+            f"storage reserve breached ({reasons}); "
+            "shedding optional workload under storage pressure"
+        )
+
+    def storage_pressure_shed_candidates(
+        self, measured: MeasuredResources | None = None
+    ) -> tuple[ResourceLease, ...]:
+        """Active leases to shed first under a breached reserve (S2).
+
+        Mirrors ``load_shedding_candidates`` order: prescribed optional
+        workloads first (in that sequence), then other non-critical
+        storage-writing leases. Critical workloads are never included
+        (ADR 0002). Returns ``()`` when no budget is wired, the disk
+        measurement is unknown, or pressure is below EXCEEDED. This only
+        *identifies* candidates — like the existing shedding list, it does
+        not release leases; callers shed via ``release``.
+        """
+        if self.storage_budget is None:
+            return ()
+        measured = measured if measured is not None else self.probe.measure()
+        if measured.disk_free_bytes is None:
+            return ()
+        report = self.storage_pressure(measured)
+        if report is None or report.level is not PressureLevel.EXCEEDED:
+            return ()
+        shed_order = {workload: i for i, workload in enumerate(self.load_shedding_candidates())}
+
+        def shed_key(lease: ResourceLease) -> tuple[int, int]:
+            workload = lease.request.workload
+            if workload in shed_order:
+                return (0, shed_order[workload])
+            return (1, 0)
+
+        with self._lock:
+            active = tuple(self._leases.values())
+        return tuple(
+            sorted(
+                (
+                    lease
+                    for lease in active
+                    if lease.request.workload not in CRITICAL_WORKLOADS
+                    and (
+                        lease.request.workload in shed_order
+                        or lease.request.writes_storage
+                    )
+                ),
+                key=shed_key,
             )
         )
 
