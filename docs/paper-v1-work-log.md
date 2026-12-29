@@ -1352,3 +1352,15 @@ credential-gated. Ranked CPU queue now at #5 (I5-EDGARTOOLS).
 
 Still blocked: Kronos GPU bench (hold file, todo open). Owner-only:
 P06 arming, IBKR, BEA rotation, cooling/power check.
+
+## ATT43 continuation (#420-#421) — 2026-12-29, safety protocol holds
+
+#420 `72b9219` ATT42 log. #421 EdgarTools comparison (rank #5):
+edgartools 6.8.0 sidecar parse of pinned AAPL snapshot — values
+agree 16/16, filings 12/12, but frame dropped and date-granular
+PIT admits 10.0-13.1h early; verdict keep direct SEC path
+authoritative, EdgarTools not adopted as facts source.
+
+Next ranked item #6: I4 ModernFinBERT provenance/license audit.
+Still blocked: Kronos GPU bench (hold file). Owner-only: P06, IBKR,
+BEA, cooling.
