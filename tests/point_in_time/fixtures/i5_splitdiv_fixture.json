@@ -1,0 +1,104 @@
+{
+  "fixture_id": "i5-splitdiv-synthetic-v1",
+  "description": "Synthetic-only I5 split/dividend/renamed/inactive fixture (inventory item I5-SPLITFIX). No market data: raw closes are as-printed prices, corporate actions are CorporateAction records, and expected adjusted values are hand-computed in the test module.",
+  "instruments": [
+    {
+      "artifact_id": "11111111-1111-4111-8111-111111111111",
+      "canonical_id": "NYSE:DIVCO:synthetic-fixture:equity",
+      "asset_class": "equity",
+      "venue": "NYSE",
+      "venue_symbol": "DIVCO",
+      "valid_from": "2024-01-01T00:00:00Z",
+      "valid_to": null
+    },
+    {
+      "artifact_id": "22222222-2222-4222-8222-222222222222",
+      "canonical_id": "NYSE:SPLTY:synthetic-fixture:equity",
+      "asset_class": "equity",
+      "venue": "NYSE",
+      "venue_symbol": "SPLTY",
+      "valid_from": "2024-01-01T00:00:00Z",
+      "valid_to": null
+    },
+    {
+      "artifact_id": "33333333-3333-4333-8333-333333333333",
+      "canonical_id": "NYSE:OLDCO:synthetic-fixture:equity",
+      "asset_class": "equity",
+      "venue": "NYSE",
+      "venue_symbol": "OLDCO",
+      "valid_from": "2024-01-01T00:00:00Z",
+      "valid_to": "2024-03-01T00:00:00Z"
+    },
+    {
+      "artifact_id": "44444444-4444-4444-8444-444444444444",
+      "canonical_id": "NYSE:OLDCO:synthetic-fixture:equity",
+      "asset_class": "equity",
+      "venue": "NYSE",
+      "venue_symbol": "NEWCO",
+      "valid_from": "2024-03-01T00:00:00Z",
+      "valid_to": null
+    },
+    {
+      "artifact_id": "55555555-5555-4555-8555-555555555555",
+      "canonical_id": "NYSE:DELCO:synthetic-fixture:equity",
+      "asset_class": "equity",
+      "venue": "NYSE",
+      "venue_symbol": "DELCO",
+      "valid_from": "2024-01-01T00:00:00Z",
+      "valid_to": "2024-02-01T00:00:00Z"
+    }
+  ],
+  "bars": [
+    {"symbol": "DIVCO", "traded_on": "2024-01-02", "close": "98", "volume": "10000", "available_at": "2024-01-02T21:00:00Z"},
+    {"symbol": "DIVCO", "traded_on": "2024-01-03", "close": "100", "volume": "12000", "available_at": "2024-01-03T21:00:00Z"},
+    {"symbol": "DIVCO", "traded_on": "2024-01-04", "close": "98", "volume": "15000", "available_at": "2024-01-04T21:00:00Z"},
+    {"symbol": "DIVCO", "traded_on": "2024-01-05", "close": "99", "volume": "14000", "available_at": "2024-01-05T21:00:00Z"},
+    {"symbol": "SPLTY", "traded_on": "2024-01-26", "close": "396", "volume": "900", "available_at": "2024-01-26T21:00:00Z"},
+    {"symbol": "SPLTY", "traded_on": "2024-02-01", "close": "400", "volume": "1000", "available_at": "2024-02-01T21:00:00Z"},
+    {"symbol": "SPLTY", "traded_on": "2024-02-02", "close": "404", "volume": "1100", "available_at": "2024-02-02T21:00:00Z"},
+    {"symbol": "SPLTY", "traded_on": "2024-02-05", "close": "102", "volume": "4400", "available_at": "2024-02-05T21:00:00Z"},
+    {"symbol": "SPLTY", "traded_on": "2024-02-06", "close": "103", "volume": "4500", "available_at": "2024-02-06T21:00:00Z"}
+  ],
+  "corporate_actions": [
+    {
+      "action_id": "66666666-6666-4666-8666-666666666666",
+      "instrument": {
+        "artifact_id": "11111111-1111-4111-8111-111111111111",
+        "canonical_id": "NYSE:DIVCO:synthetic-fixture:equity",
+        "asset_class": "equity",
+        "venue": "NYSE",
+        "venue_symbol": "DIVCO",
+        "valid_from": "2024-01-01T00:00:00Z",
+        "valid_to": null
+      },
+      "action_type": "dividend",
+      "announced_at": "2024-01-02T21:05:00Z",
+      "effective_at": "2024-01-04T14:30:00Z",
+      "first_available_at": "2024-01-02T22:00:00Z",
+      "ingested_at": "2024-01-02T22:05:00Z",
+      "ratio": null,
+      "cash_amount": "2",
+      "source_artifact_hash": "f7d22d756a47a49e3d332303ef1124c6809c7b4d4bdd76827569079d233715c0"
+    },
+    {
+      "action_id": "77777777-7777-4777-8777-777777777777",
+      "instrument": {
+        "artifact_id": "22222222-2222-4222-8222-222222222222",
+        "canonical_id": "NYSE:SPLTY:synthetic-fixture:equity",
+        "asset_class": "equity",
+        "venue": "NYSE",
+        "venue_symbol": "SPLTY",
+        "valid_from": "2024-01-01T00:00:00Z",
+        "valid_to": null
+      },
+      "action_type": "split",
+      "announced_at": "2024-01-29T21:05:00Z",
+      "effective_at": "2024-02-05T14:30:00Z",
+      "first_available_at": "2024-01-29T22:00:00Z",
+      "ingested_at": "2024-01-29T22:05:00Z",
+      "ratio": "4",
+      "cash_amount": null,
+      "source_artifact_hash": "965bed85cd0b8a1725150cdf9fb31807cf1d3c860f52c520c83c39f67fb27941"
+    }
+  ]
+}
