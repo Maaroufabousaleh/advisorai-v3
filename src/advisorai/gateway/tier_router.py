@@ -49,7 +49,7 @@ import json
 import re
 import threading
 import time
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from enum import StrEnum
@@ -60,6 +60,7 @@ from typing import Literal
 
 from advisorai.ports import (
     DecisionImpact,
+    GatewayChunk,
     GatewayDataClass,
     GatewayInvocationMode,
     GatewayRequest,
@@ -68,7 +69,7 @@ from advisorai.ports import (
     ModelGatewayPort,
 )
 
-from .core import GatewayFailure
+from .core import GatewayFailure, delegate_stream_chunks
 from .free_route import DailyRequestBudget, PerModelCircuitBreaker
 
 
@@ -907,6 +908,284 @@ class TierRouter:
             if provider_failures and entries:
                 # Provider failures do not escalate tiers (in particular,
                 # never into a paid tier); quota/privacy/context skips do.
+                raise TierRouterError(
+                    "tier delegate failed; refusing tier escalation",
+                    reason="delegate_failed",
+                    failure_metadata={
+                        "error_type": "delegate_failed",
+                        "tier": tier.value,
+                        "failures": tuple(provider_failures),
+                    },
+                    attempt_metadata=tuple(attempts),
+                )
+        reason = "no_eligible_delegate"
+        if attempts and all(item.get("reason") == "privacy_restricted" for item in attempts):
+            reason = "privacy_restricted"
+        elif attempts and all(item.get("reason") == "paid_not_budget_approved" for item in attempts):
+            reason = "paid_not_budget_approved"
+        elif attempts and all(item.get("reason") == "zero_price_unverified" for item in attempts):
+            reason = "zero_price_unverified"
+        elif attempts and all(
+            item.get("reason") == "paid_capability_unverified" for item in attempts
+        ):
+            reason = "paid_capability_unverified"
+        raise TierRouterError(
+            "no eligible tier delegate is available",
+            reason=reason,
+            failure_metadata={
+                "error_type": reason,
+                "tier": classification.min_tier.value,
+                "privacy_class": classification.privacy_class,
+                "attempts": tuple(attempts),
+            },
+            attempt_metadata=tuple(attempts),
+        )
+
+    def stream_complete(self, request: GatewayRequest) -> Iterator[GatewayChunk]:
+        """Stream through the same tier/price/quota gates as ``complete()``.
+
+        Price attestation (zero-price-verified for L1-L4, paid-capable and
+        budget-approved for L5/L6) and every other gate run *before* the
+        delegate is dispatched, so a priced or otherwise ineligible stream
+        aborts fail-closed with zero chunks emitted.  Fallback to the next
+        delegate is permitted only before the first chunk reaches the
+        caller; after that a delegate failure terminates the stream with
+        ``TierRouterError`` and never switches models mid-completion.  The
+        terminal chunk's response is enriched exactly like ``complete()``.
+        Complete-only delegates fall back to one buffered terminal chunk
+        (see ``delegate_stream_chunks``).  TEXT-mode enforcement stays with
+        the concrete streaming adapter.
+        """
+        classification = classify_request(
+            request,
+            token_counter=self._token_counter,
+            short_context_max_tokens=self.short_context_max_tokens,
+            long_context_tokens=self.long_context_tokens,
+        )
+        if classification.min_tier is TierLevel.L0:
+            response = self._complete_local(request, classification)
+            yield GatewayChunk(
+                request_id=request.request_id,
+                content_delta=response.content,
+                finish_reason=response.finish_reason,
+                input_tokens=response.input_tokens,
+                output_tokens=response.output_tokens,
+                reasoning_tokens=response.reasoning_tokens,
+                provider_request_id=response.provider_request_id,
+                response=response,
+            )
+            return
+        dispatch_started_at = self._clock()
+        attempts: list[dict[str, object]] = []
+        provider_failures: list[dict[str, object]] = []
+        for rank in range(classification.min_tier.rank, TierLevel.L6.rank + 1):
+            tier = TierLevel(f"L{rank}")
+            entries = self._delegates.get(tier, ())
+            for index, entry in enumerate(entries):
+                key = _delegate_key(tier, index, entry)
+                route = getattr(entry.adapter, "route", None)
+                model = route.model if route is not None else key
+                if (
+                    tier is TierLevel.L1
+                    and classification.est_input_tokens > self.short_context_max_tokens
+                ):
+                    attempts.append(
+                        {
+                            "tier": tier.value,
+                            "delegate": key,
+                            "model": model,
+                            "reason": "context_exceeds_short_tier",
+                            "est_input_tokens": classification.est_input_tokens,
+                        }
+                    )
+                    continue
+                if classification.privacy_class == "restricted" and entry.privacy != "private":
+                    attempts.append(
+                        {
+                            "tier": tier.value,
+                            "delegate": key,
+                            "model": model,
+                            "reason": "privacy_restricted",
+                        }
+                    )
+                    continue
+                if tier in PAID_TIERS:
+                    if _zero_price_verified(entry) and not _paid_capable(entry):
+                        attempts.append(
+                            {
+                                "tier": tier.value,
+                                "delegate": key,
+                                "model": model,
+                                "reason": "zero_price_delegate_at_paid_tier",
+                            }
+                        )
+                        continue
+                    if not _paid_capable(entry):
+                        attempts.append(
+                            {
+                                "tier": tier.value,
+                                "delegate": key,
+                                "model": model,
+                                "reason": "paid_capability_unverified",
+                            }
+                        )
+                        continue
+                    if not self.budget_approved:
+                        attempts.append(
+                            {
+                                "tier": tier.value,
+                                "delegate": key,
+                                "model": model,
+                                "reason": "paid_not_budget_approved",
+                            }
+                        )
+                        continue
+                elif not _zero_price_verified(entry):
+                    attempts.append(
+                        {
+                            "tier": tier.value,
+                            "delegate": key,
+                            "model": model,
+                            "reason": "zero_price_unverified",
+                        }
+                    )
+                    continue
+                breaker = self._breaker_for(entry)
+                breaker_key = _breaker_key(entry)
+                if not breaker.allows(breaker_key):
+                    attempts.append(
+                        {
+                            "tier": tier.value,
+                            "delegate": key,
+                            "model": model,
+                            "reason": "circuit_open",
+                        }
+                    )
+                    continue
+                scheduler = self._scheduler_for(tier, index, entry)
+                if scheduler is not None:
+                    decision = scheduler.try_acquire(
+                        classification.est_input_tokens,
+                        deadline_seconds=classification.deadline_seconds,
+                    )
+                    if not decision.acquired and decision.reason == "quota_wait_within_deadline" and self._wait_for_quota:
+                        self._sleeper(decision.wait_seconds)
+                        if classification.deadline_seconds is not None:
+                            remaining = classification.deadline_seconds - (
+                                self._clock() - dispatch_started_at
+                            )
+                        else:
+                            remaining = None
+                        if remaining is not None and remaining <= 0:
+                            decision = QuotaDecision(
+                                False, "quota_deadline_exceeded_after_wait", 0.0
+                            )
+                        else:
+                            decision = scheduler.try_acquire(
+                                classification.est_input_tokens,
+                                deadline_seconds=remaining,
+                            )
+                    if not decision.acquired:
+                        breaker.release_probe(breaker_key)
+                        attempts.append(
+                            {
+                                "tier": tier.value,
+                                "delegate": key,
+                                "model": model,
+                                "reason": decision.reason,
+                                "wait_seconds": decision.wait_seconds,
+                            }
+                        )
+                        continue
+                attempt_request = request
+                if route is not None and route != request.route:
+                    attempt_request = request.model_copy(update={"route": route})
+                pending_no_fallback: dict[str, object] | None = None
+                emitted = False
+                stream = delegate_stream_chunks(entry.adapter, attempt_request)
+                try:
+                    for chunk in stream:
+                        if chunk.response is None:
+                            emitted = True
+                            yield chunk
+                            continue
+                        response = GatewayResponse.model_validate(chunk.response)
+                        if response.request_id != request.request_id:
+                            breaker.record_failure(breaker_key, retryable=False)
+                            raise TierRouterError(
+                                "tier delegate returned a response for another request",
+                                reason="delegate_response_mismatch",
+                                attempt_metadata=tuple(attempts),
+                            )
+                        breaker.record_success(breaker_key)
+                        enriched = self._enrich(
+                            response, classification, tier=tier, attempts=tuple(attempts)
+                        )
+                        yield chunk.model_copy(update={"response": enriched})
+                        return
+                    # Iterator exhausted without a terminal chunk.
+                    breaker.record_failure(breaker_key, retryable=False)
+                    failure: dict[str, object] = {
+                        "tier": tier.value,
+                        "delegate": key,
+                        "model": model,
+                        "reason": "delegate_failed",
+                        "error_type": "StreamTruncated",
+                    }
+                    if emitted:
+                        raise TierRouterError(
+                            "tier delegate stream ended without a terminal chunk",
+                            reason="delegate_stream_truncated",
+                            failure_metadata=failure,
+                            attempt_metadata=tuple(attempts),
+                        )
+                    attempts.append(failure)
+                    provider_failures.append(failure)
+                except TierRouterError:
+                    raise
+                except Exception as exc:
+                    breaker.record_failure(breaker_key, retryable=_is_retryable(exc))
+                    if emitted:
+                        raise TierRouterError(
+                            "tier delegate stream failed after partial output",
+                            reason="delegate_failed",
+                            failure_metadata={
+                                "error_type": "delegate_failed",
+                                "tier": tier.value,
+                                "delegate": key,
+                                "model": model,
+                            },
+                            attempt_metadata=tuple(attempts),
+                        ) from None
+                    failure = {
+                        "tier": tier.value,
+                        "delegate": key,
+                        "model": model,
+                        "reason": "delegate_failed",
+                        "error_type": type(exc).__name__,
+                    }
+                    metadata = getattr(exc, "failure_metadata", None)
+                    if isinstance(metadata, Mapping):
+                        for field_name in ("error_type", "http_status"):
+                            value = metadata.get(field_name)
+                            if isinstance(value, (str, int)) and not isinstance(value, bool):
+                                failure[field_name] = value
+                    attempts.append(failure)
+                    provider_failures.append(failure)
+                    if getattr(exc, "no_cross_provider_fallback", False):
+                        pending_no_fallback = failure
+                finally:
+                    close = getattr(stream, "close", None)
+                    if callable(close):
+                        close()
+                if pending_no_fallback is not None:
+                    raise TierRouterError(
+                        "tier delegate failed with fallback disabled",
+                        reason="delegate_failed_no_fallback",
+                        failure_metadata=pending_no_fallback,
+                        attempt_metadata=tuple(attempts),
+                    )
+            if provider_failures and entries:
                 raise TierRouterError(
                     "tier delegate failed; refusing tier escalation",
                     reason="delegate_failed",

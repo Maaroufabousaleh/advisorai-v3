@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import json
 import re
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from hashlib import sha256
@@ -24,6 +24,7 @@ from pydantic import AliasChoices, BaseModel, ConfigDict, Field, field_validator
 from advisorai.contracts.core import is_forbidden_authority_action, normalize_authority_action
 from advisorai.ports import (
     DecisionImpact,
+    GatewayChunk,
     GatewayDataClass,
     GatewayInvocationMode,
     GatewayMessage,
@@ -40,7 +41,7 @@ from advisorai.ports import (
     validate_gateway_output,
 )
 
-from .core import GatewayAttempt, GatewayFailure, GatewayRecorder
+from .core import GatewayAttempt, GatewayFailure, GatewayRecorder, delegate_stream_chunks
 from .free_route import FreeFirstGatewayAdapter
 from .prompt_cache import (
     COMPILER_VERSION,
@@ -1398,14 +1399,16 @@ class PolicyGateway:
         self.decisions.append(decision)
         return decision
 
-    def complete(
+    def _redact_and_decide(
         self,
         request: GatewayRequest,
         *,
         payload: object | None = None,
         sensitive_values: Mapping[str, str] | Sequence[str] | None = None,
-    ) -> GatewayResponse:
-        """Route one request after redaction, classification, and tool checks."""
+    ) -> tuple[GatewayRequest, GatewayDecision]:
+        """Redaction, secret fail-closed checks, classification and routing
+        decision shared by ``complete()`` and ``stream_complete()`` — all of
+        it runs before any dispatch, streamed or not."""
 
         values = _normalise_sensitive_values(sensitive_values)
 
@@ -1446,6 +1449,20 @@ class PolicyGateway:
         decision = self.decide(candidate, payload=payload, redacted=redacted)
         if decision.tier is GatewayTier.BLOCKED:
             raise GatewayPolicyError(f"gateway request blocked: {decision.reason}")
+        return candidate, decision
+
+    def complete(
+        self,
+        request: GatewayRequest,
+        *,
+        payload: object | None = None,
+        sensitive_values: Mapping[str, str] | Sequence[str] | None = None,
+    ) -> GatewayResponse:
+        """Route one request after redaction, classification, and tool checks."""
+
+        candidate, decision = self._redact_and_decide(
+            request, payload=payload, sensitive_values=sensitive_values
+        )
         if self.profiles:
             return self._complete_profiles(candidate, decision)
         selected = self._select(decision, candidate)
@@ -1540,6 +1557,367 @@ class PolicyGateway:
                     self.recorder.record(attempt)
                     self.recorder.record_call(attempt_request, attempt)
             raise
+
+    def stream_complete(
+        self,
+        request: GatewayRequest,
+        *,
+        payload: object | None = None,
+        sensitive_values: Mapping[str, str] | Sequence[str] | None = None,
+    ) -> Iterator[GatewayChunk]:
+        """Stream one request through the same policy gates as ``complete()``.
+
+        Redaction, secret fail-closed checks, classification, tool checks
+        and profile admission all run before dispatch.  Streamed calls
+        BYPASS the exact-response cache entirely — no lookup and no store:
+        a cache hit replayed as chunks would defeat time-to-first-token,
+        and caching a streamed completion would need tee/store-on-clean-
+        finish semantics this surface deliberately does not add.  Fallback
+        across profiles happens only before the first chunk reaches the
+        caller; a mid-stream failure terminates the stream and is recorded
+        as one failed attempt.  The terminal chunk's response is validated
+        and enriched exactly like ``complete()`` and recorded through the
+        same recorder path, so its ``GatewayCallRecord`` shape is identical
+        (plus the additive first-token field carried on the attempt).
+        Complete-only delegates fall back to one buffered terminal chunk.
+        TEXT-mode/tool enforcement stays with the concrete streaming
+        adapter and the caller.
+        """
+        candidate, decision = self._redact_and_decide(
+            request, payload=payload, sensitive_values=sensitive_values
+        )
+        if self.profiles:
+            yield from self._stream_profiles(candidate, decision)
+            return
+        yield from self._stream_legacy(candidate, decision)
+
+    def _stream_legacy(
+        self, candidate: GatewayRequest, decision: GatewayDecision
+    ) -> Iterator[GatewayChunk]:
+        selected = self._select(decision, candidate)
+        self._validate_tools(candidate.tools, selected.tier)
+        attempt_request = self._align_route(candidate, selected.adapter)
+        started = perf_counter_ns()
+        stream = delegate_stream_chunks(selected.adapter, attempt_request)
+        recorded = False
+        try:
+            for chunk in stream:
+                if chunk.response is None:
+                    yield chunk
+                    continue
+                response = GatewayResponse.model_validate(chunk.response)
+                if response.request_id != candidate.request_id:
+                    raise GatewayFailure("policy gateway received a response for another request")
+                permitted_routes = {
+                    attempt_request.route.gateway,
+                    *attempt_request.route.fallback_chain,
+                }
+                if response.route.gateway not in permitted_routes:
+                    raise GatewayFailure("policy gateway received an unpinned route response")
+                self._validate_response(response, selected.tier, attempt_request)
+                elapsed = max(0, (perf_counter_ns() - started) // 1_000_000)
+                enriched = response.model_copy(
+                    update={
+                        "tier": selected.tier,
+                        "route_tier": decision.route_tier,
+                        "data_class": decision.data_class,
+                        "decision_impact": decision.decision_impact,
+                        "output_kind": candidate.output_kind,
+                        "policy_version": self.config.policy_version,
+                        "redaction_policy_version": self.config.redaction_policy_version,
+                        "escalation_reason": decision.reason
+                        if selected.tier is GatewayTier.PRIVATE
+                        else None,
+                        "retention_policy": selected.terms.retention_policy,
+                        "training_policy": selected.terms.training_policy,
+                        "terms_verified": selected.terms.terms_verified,
+                        "terms_reference": selected.terms.terms_reference,
+                        "requested_route": attempt_request.route,
+                        "invocation_mode": candidate.invocation_mode,
+                        "tool_used": bool(response.tool_calls),
+                        "tool_called": bool(response.tool_calls),
+                        "tool_execution_status": ToolExecutionStatus.NOT_EXECUTED,
+                        "actual_provider": response.actual_provider,
+                        "actual_model": response.actual_model,
+                        "actual_gateway": response.actual_gateway or response.route.gateway,
+                        "prompt_hash": candidate.prompt_hash(),
+                        "evidence_hash": candidate.evidence_hash(),
+                        "redaction_policy_hash": candidate.redaction_policy_hash,
+                        "route_policy_hash": candidate.route_policy_hash,
+                        "authoritative": False,
+                        "latency_ms": max(response.latency_ms, elapsed),
+                    }
+                )
+                if self.recorder is not None:
+                    attempt = GatewayAttempt(
+                        adapter=getattr(selected.adapter, "name", type(selected.adapter).__name__),
+                        route=enriched.route,
+                        succeeded=True,
+                        latency_ms=elapsed,
+                    )
+                    self.recorder.record(attempt)
+                    self.recorder.record_call(attempt_request, attempt, enriched)
+                recorded = True
+                yield chunk.model_copy(update={"response": enriched})
+                return
+            raise GatewayFailure("policy gateway stream ended without a terminal chunk")
+        except Exception as exc:
+            if not recorded and self.recorder is not None:
+                elapsed = max(0, (perf_counter_ns() - started) // 1_000_000)
+                transport_attempts = getattr(exc, "attempt_metadata", ())
+                if transport_attempts:
+                    for provider_attempt_number, metadata in enumerate(transport_attempts, start=1):
+                        attempt = GatewayAttempt(
+                            adapter=getattr(
+                                selected.adapter, "name", type(selected.adapter).__name__
+                            ),
+                            route=attempt_request.route,
+                            succeeded=False,
+                            latency_ms=elapsed,
+                            error=f"{type(exc).__name__}: provider failure",
+                            provider_attempt_number=provider_attempt_number,
+                            failure_metadata=metadata,
+                        )
+                        self.recorder.record(attempt)
+                        self.recorder.record_call(attempt_request, attempt)
+                else:
+                    attempt = GatewayAttempt(
+                        adapter=getattr(selected.adapter, "name", type(selected.adapter).__name__),
+                        route=attempt_request.route,
+                        succeeded=False,
+                        latency_ms=elapsed,
+                        error=f"{type(exc).__name__}: provider failure",
+                        failure_metadata=getattr(exc, "failure_metadata", {}),
+                    )
+                    self.recorder.record(attempt)
+                    self.recorder.record_call(attempt_request, attempt)
+            raise
+        finally:
+            close = getattr(stream, "close", None)
+            if callable(close):
+                close()
+
+    def _stream_profiles(
+        self, request: GatewayRequest, decision: GatewayDecision
+    ) -> Iterator[GatewayChunk]:
+        candidates = self._profile_candidates(decision)
+        failures: list[str] = []
+        failure_records: list[Mapping[str, object]] = []
+        for attempt_number, profile in enumerate(candidates):
+            if not profile.terms.permits(decision.data_class):
+                failures.append(f"{profile.profile_id}:provider_terms_denied")
+                continue
+            pinned_route = profile.route
+            if pinned_route is None:
+                failures.append(f"{profile.profile_id}:missing_pinned_route")
+                continue
+            if not pinned_route.endpoint_variant:
+                failures.append(f"{profile.profile_id}:missing_pinned_endpoint_identity")
+                continue
+            if not profile.provider_policy.admits_route(pinned_route):
+                failures.append(f"{profile.profile_id}:route_not_admitted")
+                continue
+            try:
+                self._validate_tools_for_route(request.tools, profile.route_tier)
+            except GatewayPolicyError as exc:
+                failures.append(f"{profile.profile_id}:tool_policy:{exc}")
+                continue
+            effective_adapter = profile.adapter
+            if profile.preference == "free_first" and profile.free_fallback_models:
+                with_chain = getattr(profile.adapter, "with_candidate_chain", None)
+                if with_chain is None:
+                    failures.append(f"{profile.profile_id}:free_fallback_chain_unsupported")
+                    continue
+                effective_adapter = with_chain(profile.free_fallback_models)
+            attempt_request = self._align_route(
+                request,
+                effective_adapter,
+                provider_policy=profile.provider_policy,
+            )
+            # Streamed calls bypass the exact-response cache: no lookup,
+            # no store (see stream_complete docstring).
+            started = perf_counter_ns()
+            stream = delegate_stream_chunks(effective_adapter, attempt_request)
+            emitted = False
+            try:
+                for chunk in stream:
+                    if chunk.response is None:
+                        emitted = True
+                        yield chunk
+                        continue
+                    response = GatewayResponse.model_validate(chunk.response)
+                    if response.request_id != request.request_id:
+                        raise GatewayFailure(
+                            "policy gateway received a response for another request"
+                        )
+                    if (
+                        response.route.gateway != attempt_request.route.gateway
+                        and profile.preference != "tiered"
+                    ):
+                        raise GatewayFailure("provider returned an unpinned gateway route")
+                    validation_request = attempt_request
+                    validation_pinned_route = attempt_request.route
+                    if profile.preference in {"free_first", "tiered"}:
+                        validation_pinned_route = attempt_request.route.model_copy(
+                            update={
+                                "provider": response.route.provider,
+                                "model": response.route.model,
+                                "gateway": response.route.gateway,
+                                "endpoint_variant": response.route.endpoint_variant,
+                            }
+                        )
+                        validation_request = attempt_request.model_copy(
+                            update={"route": validation_pinned_route}
+                        )
+                    profile.provider_policy.validate_response(
+                        response,
+                        pinned_route=validation_pinned_route,
+                        request=validation_request,
+                    )
+                    self._validate_response(
+                        response,
+                        GatewayTier.CONTRIBUTOR
+                        if profile.route_tier is RouteTier.CONTRIBUTOR_PUBLIC
+                        else GatewayTier.PRIVATE,
+                        validation_request,
+                        provider_policy=profile.provider_policy,
+                    )
+                    elapsed = max(0, (perf_counter_ns() - started) // 1_000_000)
+                    routing_metadata = dict(response.routing_metadata)
+                    routing_metadata.update(
+                        provider_cache_telemetry(
+                            {
+                                "cost_metadata": response.cost_metadata,
+                                "routing_metadata": response.routing_metadata,
+                            }
+                        )
+                    )
+                    enriched = response.model_copy(
+                        update={
+                            "tier": (
+                                GatewayTier.CONTRIBUTOR
+                                if profile.route_tier is RouteTier.CONTRIBUTOR_PUBLIC
+                                else GatewayTier.PRIVATE
+                            ),
+                            "route_tier": profile.route_tier,
+                            "data_class": decision.data_class,
+                            "decision_impact": decision.decision_impact,
+                            "output_kind": request.output_kind,
+                            "policy_version": self.config.policy_version,
+                            "redaction_policy_version": self.config.redaction_policy_version,
+                            "escalation_reason": decision.reason
+                            if profile.route_tier is not RouteTier.CONTRIBUTOR_PUBLIC
+                            else None,
+                            "retention_policy": profile.terms.retention_policy,
+                            "training_policy": profile.terms.training_policy,
+                            "terms_verified": profile.terms.terms_verified,
+                            "terms_reference": profile.terms.terms_reference,
+                            "requested_route": attempt_request.route,
+                            "invocation_mode": request.invocation_mode,
+                            "tool_used": bool(response.tool_calls),
+                            "tool_called": bool(response.tool_calls),
+                            "tool_execution_status": ToolExecutionStatus.NOT_EXECUTED,
+                            "actual_provider": response.actual_provider,
+                            "actual_model": response.actual_model,
+                            "actual_gateway": response.actual_gateway or response.route.gateway,
+                            "prompt_hash": request.prompt_hash(),
+                            "evidence_hash": request.evidence_hash(),
+                            "redaction_policy_hash": request.redaction_policy_hash,
+                            "route_policy_hash": request.route_policy_hash,
+                            "authoritative": False,
+                            "routing_metadata": routing_metadata,
+                            "latency_ms": max(response.latency_ms, elapsed),
+                        }
+                    )
+                    preceding_attempts = response.attempt_metadata
+                    for provider_attempt_number, metadata in enumerate(preceding_attempts, start=1):
+                        self._record_profile_attempt(
+                            request=attempt_request,
+                            profile=profile,
+                            response=None,
+                            succeeded=False,
+                            latency_ms=elapsed,
+                            error="GatewayTransportError: provider retry",
+                            attempt_number=attempt_number,
+                            provider_attempt_number=provider_attempt_number,
+                            failure_metadata=metadata,
+                        )
+                    self._record_profile_attempt(
+                        request=attempt_request,
+                        profile=profile,
+                        response=enriched,
+                        succeeded=True,
+                        latency_ms=elapsed,
+                        attempt_number=attempt_number,
+                        provider_attempt_number=len(preceding_attempts) + 1,
+                    )
+                    yield chunk.model_copy(update={"response": enriched})
+                    return
+                raise GatewayFailure("policy gateway stream ended without a terminal chunk")
+            except Exception as exc:
+                elapsed = max(0, (perf_counter_ns() - started) // 1_000_000)
+                failures.append(f"{profile.profile_id}:{type(exc).__name__}")
+                transport_attempts = getattr(exc, "attempt_metadata", ())
+                if transport_attempts:
+                    for provider_attempt_number, metadata in enumerate(transport_attempts, start=1):
+                        failure_records.append(dict(metadata))
+                        self._record_profile_attempt(
+                            request=attempt_request,
+                            profile=profile,
+                            response=None,
+                            succeeded=False,
+                            latency_ms=elapsed,
+                            error=f"{type(exc).__name__}: provider failure",
+                            attempt_number=attempt_number,
+                            provider_attempt_number=provider_attempt_number,
+                            failure_metadata=metadata,
+                        )
+                else:
+                    if getattr(exc, "failure_metadata", None):
+                        failure_records.append(dict(exc.failure_metadata))
+                    self._record_profile_attempt(
+                        request=attempt_request,
+                        profile=profile,
+                        response=None,
+                        succeeded=False,
+                        latency_ms=elapsed,
+                        error=f"{type(exc).__name__}: provider failure",
+                        attempt_number=attempt_number,
+                        failure_metadata=getattr(exc, "failure_metadata", None),
+                    )
+                if emitted:
+                    raise GatewayFailure(
+                        "policy gateway stream failed after partial output"
+                    ) from None
+                if (
+                    profile.preference in {"free_first", "tiered"}
+                    or getattr(exc, "no_cross_provider_fallback", False)
+                    or (
+                        profile.provider_policy.endpoint_admission is not None
+                        and profile.route_tier is not RouteTier.CONTRIBUTOR_PUBLIC
+                    )
+                ):
+                    break
+            finally:
+                close = getattr(stream, "close", None)
+                if callable(close):
+                    close()
+        if self.config.abstain_on_provider_failure:
+            abstain = self._abstain_response(
+                request,
+                decision,
+                "all admitted routes failed or were unavailable: " + " | ".join(failures),
+                failure_metadata={"attempts": tuple(failure_records)},
+            )
+            yield GatewayChunk(
+                request_id=request.request_id,
+                finish_reason=abstain.finish_reason or "stop",
+                input_tokens=abstain.input_tokens,
+                output_tokens=abstain.output_tokens,
+                response=abstain,
+            )
+            return
+        raise GatewayFailure("all admitted gateway routes failed: " + " | ".join(failures))
 
     def _select(self, decision: GatewayDecision, request: GatewayRequest) -> _SelectedRoute:
         if decision.tier is GatewayTier.CONTRIBUTOR:
