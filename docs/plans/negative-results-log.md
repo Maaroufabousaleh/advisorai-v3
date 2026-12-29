@@ -404,3 +404,49 @@ on this viewed window or weaken the keep criteria. Arm B only under
 a new preregistration naming a currently-available $0 model (or an
 owner-funded paid budget decision); a silent slug swap inside a
 preregistered campaign is not a reopen.
+
+## NR-2026-12-29-15 — Autoresearch campaign 4: Hermes/super-vl generation works end-to-end; 0 keeps at the frozen gates (2026-12-29)
+
+Evidence: `../evidence/autoresearch-campaign4-2026-12-29.md` (+
+same-name JSON). Preregistered before any trial (commit `9719043`,
+distinct from the runner commit `6b5799b` and from these results);
+single Hermes arm on the v2 FeatureFrame contract — the
+preregistered reopen of campaign 3 Arm B under the #342 re-pin to
+`nvidia/nemotron-3.5-super-vl:free` (verified $0). Identical gates
+(adjusted IC ≥ 0.03 + 0.001×trial, ≥ incumbent `mom12_1` + 0.005,
+net > EW, folds ≥ 4/7; dev 2016–2022, 2023+ sealed), budgets
+trials ≤10 / calls ≤40 dispatch-counted / wall ≤1800 s / $0 hard,
+≥20 s pacing, retries 0, priced/404 = typed stop with no
+substitution. One bounded run (head `6b5799b`, loop wall 1786.5 s,
+$0.0 numeric, promoted=false, registry factor/experiment 0→9,
+promotion 0→0; per-trial records in registry/JSONL only, this
+single campaign-level entry per preregistration):
+
+- **9 trials, 8 evaluated, 0 keeps.** Valid-generation rate 8/9,
+  evaluated rate 8/9, 8 distinct hypotheses/code hashes, taxonomy
+  {evaluated: 7, model: 2}. Best IC 0.02508 (T7, vol-scaled mom63-5
+  + reversal penalty, top liquidity tercile) passes only the
+  incumbent-delta leg (≥0.02285) and fails the adjusted floor
+  (0.0370), net (187.71 ≤ EW 281.36), and folds (2/7). T3 alone
+  passes net+folds legs (IC 0.00504). T0 scored degenerate
+  (`mean_ic=None`); T2 reward-to-vol negative IC (−0.00648);
+  T8 crashed on the per-generation wall budget, after which the
+  wall reserve stopped the campaign (`generator_exhausted`).
+  Incumbent re-evaluated IC 0.01785 / +417.42% / 5-of-7, unchanged.
+  **All generated definitions REJECTED FOR PROMOTION at their
+  registered forms** on this viewed, survivorship-biased window.
+- **Generation path closed:** the hardened isolated relay +
+  loopback proxy + bwrap Hermes path delivered 8/9 contract-valid
+  generations at $0 with pacing gaps 29.8–65.2 s (≥20 s), no
+  priced/404 stop, no substitution. Family adherence is a
+  measured limitation: the model sampled only liquidity-conditioned
+  (5) and low-volatility/reward-to-vol (3) families; no pure
+  volume-interaction or reversal-refinement candidate was
+  generated in 8 valid generations.
+
+Reopen triggers: definitions only under a new preregistration on
+PIT constituents with forward (post-2025) evidence, and generation
+prompts that enforce family coverage if family breadth is the
+question — do not tune on this viewed window, do not rerun or
+extend campaign 4, and do not weaken the keep criteria to
+accommodate either result.
