@@ -1,0 +1,177 @@
+{
+  "actions": {
+    "config_changes": [],
+    "dispatches": 0,
+    "promotions": []
+  },
+  "baseline": {
+    "entries": 462,
+    "snapshot_at": "2026-12-29T01:59:37.177358+00:00",
+    "snapshot_sha256": "ec2b25ab48df5960184f03801a4dac2157d199eafa62ccd1bacd0a8826d3f31e",
+    "source": "#342 snapshot (seeded from prior worktree artifacts/model-catalogue/2026-12-29.jsonl)",
+    "verified_free": 15
+  },
+  "command_window_utc": {
+    "after": "2026-12-29T09:45:52Z",
+    "before": "2026-12-29T09:45:45Z",
+    "snapshot_at": "2026-12-29T09:45:51.380317+00:00"
+  },
+  "council_chain": {
+    "intact": true,
+    "liquid/lfm-3-1.7b:free": "verified-free",
+    "nvidia/nemotron-3.5-super-vl:free": "verified-free",
+    "openrouter/free": "verified-free"
+  },
+  "current": {
+    "entries": 462,
+    "snapshot_at": "2026-12-29T09:45:51.380317+00:00",
+    "snapshot_sha256": "274aeadc5335211983f890bc9b6d2659e6be6b31ed6e21583650df5c3884c25b",
+    "verified_free": 15
+  },
+  "diff": {
+    "added": [],
+    "flips": [],
+    "free_added": [],
+    "free_removed": [],
+    "pricing_changes": [
+      {
+        "baseline": 2e-08,
+        "current": 1.5e-08,
+        "field": "pricing_prompt",
+        "model_id": "deepseek/deepseek-v4.1-flash-1214",
+        "verified_free_baseline": false,
+        "verified_free_current": false
+      },
+      {
+        "baseline": 1e-07,
+        "current": 6e-08,
+        "field": "pricing_completion",
+        "model_id": "deepseek/deepseek-v4.1-flash-1214",
+        "verified_free_baseline": false,
+        "verified_free_current": false
+      },
+      {
+        "baseline": 2.3e-08,
+        "current": 3.8e-08,
+        "field": "pricing_prompt",
+        "model_id": "deepseek/deepseek-v4.1-flash-1214:batch",
+        "verified_free_baseline": false,
+        "verified_free_current": false
+      },
+      {
+        "baseline": 6.375e-08,
+        "current": 7.5e-08,
+        "field": "pricing_prompt",
+        "model_id": "google/gemma-4-26b-a4b-it",
+        "verified_free_baseline": false,
+        "verified_free_current": false
+      },
+      {
+        "baseline": 1.9125e-07,
+        "current": 2.25e-07,
+        "field": "pricing_completion",
+        "model_id": "google/gemma-4-26b-a4b-it",
+        "verified_free_baseline": false,
+        "verified_free_current": false
+      },
+      {
+        "baseline": 8e-08,
+        "current": 8.3e-08,
+        "field": "pricing_prompt",
+        "model_id": "google/gemma-4-31b-it",
+        "verified_free_baseline": false,
+        "verified_free_current": false
+      },
+      {
+        "baseline": 1.33e-07,
+        "current": 1.39e-07,
+        "field": "pricing_completion",
+        "model_id": "google/gemma-4-31b-it",
+        "verified_free_baseline": false,
+        "verified_free_current": false
+      },
+      {
+        "baseline": 1.5e-07,
+        "current": 1.9e-07,
+        "field": "pricing_prompt",
+        "model_id": "thinkingmachines/inkling-2-small",
+        "verified_free_baseline": false,
+        "verified_free_current": false
+      },
+      {
+        "baseline": 5e-07,
+        "current": 1.5e-06,
+        "field": "pricing_completion",
+        "model_id": "thinkingmachines/inkling-2-small",
+        "verified_free_baseline": false,
+        "verified_free_current": false
+      },
+      {
+        "baseline": 2e-08,
+        "current": 1.5e-08,
+        "field": "pricing_prompt",
+        "model_id": "~deepseek/deepseek-flash-latest",
+        "verified_free_baseline": false,
+        "verified_free_current": false
+      },
+      {
+        "baseline": 1e-07,
+        "current": 6e-08,
+        "field": "pricing_completion",
+        "model_id": "~deepseek/deepseek-flash-latest",
+        "verified_free_baseline": false,
+        "verified_free_current": false
+      }
+    ],
+    "removed": []
+  },
+  "generated_at": "2026-12-29T09:45:51.380317+00:00",
+  "network": {
+    "benchmark_spend": 0,
+    "catalogue_gets": 1,
+    "inference_calls": 0,
+    "qualify_candidate_live_legs": 0
+  },
+  "quarantine": {
+    "hot_swap": false,
+    "previous_snapshot_at": "2026-12-29T01:59:37.177358+00:00",
+    "quarantined_count": 0,
+    "quarantined_routes": []
+  },
+  "run": "2026-12-29-refresh2 (third run this date; follows #359)",
+  "safety": {
+    "cpu_only_serial": true,
+    "env": "CUDA_VISIBLE_DEVICES=\"\" OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 nice -n 15",
+    "mode": "shadow",
+    "secrets": "parsed by CredentialResolver DIRECT_LLM by name, never sourced/printed"
+  },
+  "schema": "advisorai.model-lifecycle.weekly-refresh.evidence.v1",
+  "screening_per_task_profile": {
+    "coding": {
+      "candidates": [],
+      "verdicts": 0
+    },
+    "extraction": {
+      "candidates": [],
+      "verdicts": 0
+    },
+    "long-context": {
+      "candidates": [],
+      "verdicts": 0
+    },
+    "short-reasoning": {
+      "candidates": [],
+      "verdicts": 0
+    },
+    "typed-decision": {
+      "candidates": [],
+      "verdicts": 0
+    }
+  },
+  "summary_json": {
+    "changed": false,
+    "path": "configs/models/model-catalogue-summary.json",
+    "reason": "per #359 precedent; no-change refresh, refreshed summary differed only in timestamps/added_count",
+    "sha256": "4852b1bad2de2178fbd8be4c39d73841a974b14a1d45901f13082182f3810c89"
+  }
+}
