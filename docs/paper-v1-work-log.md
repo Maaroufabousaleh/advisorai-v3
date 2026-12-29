@@ -1330,3 +1330,14 @@ I5 demo not claimed closed.
 
 Next ranked CPU item: I5 SEC amendment chain. Still blocked: Kronos
 GPU bench (hold file). Owner-only: P06, IBKR, BEA, cooling.
+
+## ATT41 continuation (#416-#417) — 2026-12-29, safety protocol holds
+
+#416 `cedd102` ATT40 log. #417 `3db5299` I5 SEC amendment chain:
+MSFT DividendsCommonStockCash real snapshot (376 rows, 4 chains,
+0 fallbacks); changed-value chain $1,682M→$1,683M resolves
+exact-second PIT (original until amendment acceptance 2012-01-27
+20:04:25Z); no silent overwrite, archive joins validated.
+
+Next ranked CPU item: I1 ETHUSDT slice. Still blocked: Kronos GPU
+bench (hold file). Owner-only: P06, IBKR, BEA, cooling.
