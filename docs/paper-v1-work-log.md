@@ -966,3 +966,23 @@ the prior explicit order minus the dead slug: super-vl → ultra → router.
 All roles including `skeptic_base_rate` use this chain (no per-role
 special case); skeptic dissent retention remains unproven/more-data
 (#348). No live smoke for this flip — #348 live evidence suffices.
+
+## ATT14 continuation (#351-#353) — 2026-12-29, safety protocol holds
+
+Merges: #351 `4674c07` (campaign 4), #352 `8a49d64` (council pin-flip),
+#353 `8fc2772` (I5 MSFT submissions). CPU-only serial throughout.
+
+- Campaign 4 (#351): prereg `9719043`; Hermes v2 + super-vl generation
+  via hardened relay. 9/10 trials, 8 evaluated, 0 keeps; best IC
+  0.02508 (T7, fails adjusted floor/net/folds); incumbent mom12_1 holds.
+  Generator sampled only liquidity (5) + low-vol (3) families.
+  NR-2026-12-29-15. Super-vl replaces muse as viable generator.
+- Council pin-flip (#352): runner primary now
+  `nvidia/nemotron-3.5-super-vl:free` per #348 evidence; chain keeps
+  ultra (TEXT-mode dispatch — structured flag irrelevant) per review.
+  Skeptic dissent-retention still more-data.
+- I5 (#353): MSFT submissions PIT chain, 12 filings, 16/16 joined
+  (0 fallbacks), raw sha cross-identical with #349 facts pair. I5 OPEN.
+
+Blocked unchanged: Kronos GPU bench (hold file; owner cooling/power
+check). Owner-only: P06 arming, IBKR, BEA rotation.
