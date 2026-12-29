@@ -1092,3 +1092,17 @@ preregistered Campaign-5 hypothesis source; quiet-canary flake
 watch; weekly lifecycle refresh. Still blocked: Kronos GPU bench
 (hold file `~/.config/advisorai/gpu-bench.disabled`). Owner-only:
 P06 arming, IBKR paper acct, BEA rotation, cooling/power check.
+
+## ATT22 continuation (#376-#377) — 2026-12-29, safety protocol holds
+
+#376 `166b741` ATT21 log. #377 `638506e` Qlib sticky variant
+(preregistered single rule, prereg commit precedes results): control
+reproduces #375 exactly; sticky net +464.04% ≥ incumbent +417.42%
+(net leg PASS) but turnover 170.85 vs ≤110.18 criterion FAIL and IC
+0.02154 < 0.03 floor FAIL — preregistered primary NOT met,
+informational-only. Net gain mostly selection effect, not cost
+saving; no sweep/tuning license taken from this result.
+
+Next: weekly lifecycle catalogue refresh. Still blocked: Kronos GPU
+bench (hold file). Owner-only: P06 arming, IBKR, BEA rotation,
+cooling/power check.
