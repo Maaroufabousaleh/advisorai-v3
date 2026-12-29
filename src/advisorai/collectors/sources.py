@@ -17,6 +17,7 @@ from xml.etree import ElementTree
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from advisorai.collectors.dedup import ContentAddressedStore
 from advisorai.contracts import InstrumentIdentity, PointInTimeObservation, SourceGrade
 
 
@@ -174,10 +175,18 @@ class RawHttpRecord(BaseModel):
 
 
 class RawHttpSpool:
-    """Crash-safe JSONL spool for raw REST/bootstrap responses."""
+    """Crash-safe JSONL spool for raw REST/bootstrap responses.
 
-    def __init__(self, path: Path) -> None:
+    With ``dedup_root`` set, each new response payload is also stored in the
+    content-addressed store there (identical bytes stored once across spool
+    files/cycles, references manifest-recorded); a hash mismatch there fails
+    closed before the spool line is written. The spool JSONL itself remains
+    the per-file provenance record.
+    """
+
+    def __init__(self, path: Path, *, dedup_root: Path | None = None) -> None:
         self.path = path
+        self._dedup_store = ContentAddressedStore(dedup_root) if dedup_root is not None else None
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self._records: dict[str, RawHttpRecord] = {}
         if self.path.exists():
@@ -207,6 +216,8 @@ class RawHttpSpool:
             # retries of identical bytes are idempotent even when the retry
             # occurred later.
             return False
+        if self._dedup_store is not None:
+            self._dedup_store.put_bytes(bytes(response.body), ref=record.message_id)
         with self.path.open("a", encoding="utf-8") as handle:
             handle.write(record.model_dump_json() + "\n")
             handle.flush()
