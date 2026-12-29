@@ -125,6 +125,26 @@ def bring_loopback_up() -> None:
         sock.close()
 
 
+def _connect_tcp_blocking(tcp_host: str, tcp_port: int) -> socket.socket:
+    sock = socket.create_connection((tcp_host, tcp_port), timeout=30)
+    # The 30s deadline bounds connect only; create_connection leaves it on
+    # the socket, which would sever any response idle >30s mid-pump.
+    sock.settimeout(None)
+    return sock
+
+
+def _connect_uds_blocking(uds_path: str) -> socket.socket:
+    sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    sock.settimeout(30)
+    try:
+        sock.connect(uds_path)
+    except BaseException:
+        sock.close()
+        raise
+    sock.settimeout(None)  # connect deadline only; pumps block indefinitely
+    return sock
+
+
 def _pump(src: socket.socket, dst: socket.socket) -> None:
     try:
         while True:
@@ -199,7 +219,7 @@ def serve_uds_to_tcp(uds_path: str, tcp_host: str, tcp_port: int) -> socket.sock
         raise
 
     def connect() -> socket.socket:
-        return socket.create_connection((tcp_host, tcp_port), timeout=30)
+        return _connect_tcp_blocking(tcp_host, tcp_port)
 
     slots = threading.BoundedSemaphore(_MAX_CONNECTIONS)
     threading.Thread(
@@ -222,10 +242,7 @@ def serve_tcp_to_uds(tcp_port: int, uds_path: str) -> socket.socket:
         raise
 
     def connect() -> socket.socket:
-        upstream = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-        upstream.settimeout(30)
-        upstream.connect(uds_path)
-        return upstream
+        return _connect_uds_blocking(uds_path)
 
     slots = threading.BoundedSemaphore(_MAX_CONNECTIONS)
     threading.Thread(

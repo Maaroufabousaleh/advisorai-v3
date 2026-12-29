@@ -387,6 +387,40 @@ def test_wrapper_relay_stale_and_long_paths_fail_fast_typed(tmp_path):
     assert "loopback_relay_uds_path_too_long" in completed.stderr
 
 
+def test_relay_connect_helpers_clear_connect_timeout(tmp_path):
+    # Regression: create_connection(timeout=30) leaves the deadline on the
+    # socket; uncleared, it severed buffered-SSE responses idle >30s
+    # mid-pump (the super-vl ~70s hermes aborts). Connect helpers must
+    # return blocking sockets.
+    from advisorai.capabilities.loopback_relay import (
+        _connect_tcp_blocking,
+        _connect_uds_blocking,
+    )
+
+    tcp_listener = socket.socket()
+    tcp_listener.bind(("127.0.0.1", 0))
+    tcp_listener.listen(1)
+    tcp_port = int(tcp_listener.getsockname()[1])
+    uds_path = str(tmp_path / "p.sock")
+    uds_listener = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    uds_listener.bind(uds_path)
+    uds_listener.listen(1)
+    try:
+        tcp_sock = _connect_tcp_blocking("127.0.0.1", tcp_port)
+        try:
+            assert tcp_sock.gettimeout() is None
+        finally:
+            tcp_sock.close()
+        uds_sock = _connect_uds_blocking(uds_path)
+        try:
+            assert uds_sock.gettimeout() is None
+        finally:
+            uds_sock.close()
+    finally:
+        tcp_listener.close()
+        uds_listener.close()
+
+
 def test_smoke_isolated_bwrap_wraps_inner_in_shim_and_binds_only_socket(tmp_path):
     env = smoke.build_child_env(synthetic_key="sk-fake", proxy_base_url="http://127.0.0.1:9/v1")
     uds = tmp_path / "proxy.sock"

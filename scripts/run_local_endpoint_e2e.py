@@ -165,8 +165,14 @@ class LoggingCacheDelegate:
             "invocation_mode": request.invocation_mode.value,
             "tools": [t.name for t in request.tools],
             "messages_sha256": _sha256_text(json.dumps(messages, sort_keys=True)),
-            "messages": [{"role": r, "content_sha256": _sha256_text(c), "chars": len(c)}
-                         for r, c in messages],
+            "messages": [{
+                "role": m.role,
+                "content_sha256": _sha256_text(m.content),
+                "chars": len(m.content),
+                "tool_calls": [{"id": tc.id, "name": tc.name} for tc in m.tool_calls],
+                "tool_call_id": m.tool_call_id,
+                "name": m.name,
+            } for m in request.messages],
             "user_contents": [c for r, c in messages if r == "user"],
         }
         cache_key = None
@@ -715,7 +721,10 @@ def main() -> int:
                 generation_budget=budget)
             return app, cache
 
-        _chain = tuple(dict.fromkeys((args.primary_model, MUSE, SUPER_VL, LFM)))
+        # Muse slug retired (#342): never a fallback candidate unless pinned.
+        _chain = tuple(dict.fromkeys(
+            (args.primary_model, SUPER_VL, LFM) if args.primary_model == SUPER_VL
+            else (args.primary_model, MUSE, SUPER_VL, LFM)))
         app, cache = build_app(args.primary_model, _chain, work / "primary")
         server, thread = start_endpoint(app)
         if not wait_ready(plaintexts["e2e-curl"]):
