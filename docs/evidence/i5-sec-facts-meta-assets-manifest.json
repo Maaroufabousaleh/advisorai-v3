@@ -1,0 +1,41 @@
+{
+  "acceptance_fallback_count": 0,
+  "acceptance_source_url": "https://data.sec.gov/submissions/CIK0001326801.json",
+  "cik": "0001326801",
+  "concept": "Assets",
+  "coverage_note": "most-recent rows of one concept/unit series; acceptance times joined from the submissions recent window, older accessions use the flagged end-of-filed-date fallback",
+  "duplicate_rows_skipped": 0,
+  "earliest_published_at": "2025-01-30T01:00:50+00:00",
+  "fact_count": 16,
+  "forms": {
+    "10-K": 4,
+    "10-Q": 12
+  },
+  "latest_published_at": "2026-10-22T00:00:08+00:00",
+  "max_gap_between": [
+    "0001628280-25-047240",
+    "0001628280-26-003942"
+  ],
+  "max_gap_days": 91.05787037037037,
+  "normalized_sha256": "a82133ec61266dd69eb4dd0215ae7640bf7264a3642759fbef7285ff4eb68e2f",
+  "period_end_range": [
+    "2023-12-31",
+    "2026-09-30"
+  ],
+  "raw_bytes": 16346,
+  "raw_sha256": "0f43dfb55eaf77c67010bf40fb70e284a62fd0e729e2882b20f22371c0bf8aee",
+  "restated_period_count": 2,
+  "restated_periods": [
+    "2024-12-31",
+    "2025-12-31"
+  ],
+  "retrieved_at": "2026-12-29T14:18:03.962501+00:00",
+  "source": "sec_edgar_companyconcept",
+  "source_url": "https://data.sec.gov/api/xbrl/companyconcept/CIK0001326801/us-gaap/Assets.json",
+  "submissions_raw_bytes": 157344,
+  "submissions_raw_sha256": "fb8717d1dfbcb000bb2bc307bab409dcee9fcfbc1e9beae5f3e5eab8a8b6d708",
+  "taxonomy": "us-gaap",
+  "ticker": "META",
+  "unit": "USD",
+  "unusable_rows_skipped": 0
+}
