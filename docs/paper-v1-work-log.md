@@ -1214,3 +1214,16 @@ streaming remains explicitly refused (terminal validation design).
 Still blocked: Kronos GPU bench (hold file). Deferred: Campaign 5
 (no new hypothesis source), structured streaming. Owner-only: P06
 arming, IBKR, BEA rotation, cooling/power check.
+
+## ATT31 continuation (#396-#397) — 2026-12-29, safety protocol holds
+
+#396 `7964faa` GLM packet-(b) retry: 429-persisted third window
+(2/2 on decisive packet, stop honored) — native retention remains
+unanswered; deterministic fill covers surfacing. #397 `cf049da` P06
+shadow-record rehearsal on synthetic fixture: chained recording,
+hash-chain verified, two-form idempotent rerun (no duplicates),
+fail-closed negatives with no partial state; arming remains
+owner-only, no forward/backdating claims.
+
+Next: I5 fourth-issuer SEC snapshot (NVDA). Still blocked: Kronos
+GPU bench (hold file). Owner-only: P06 arming, IBKR, BEA, cooling.
