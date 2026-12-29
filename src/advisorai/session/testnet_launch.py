@@ -37,6 +37,7 @@ from advisorai.contracts import (
 from advisorai.execution import AccountState
 from advisorai.ledger import SqliteLedgers
 from advisorai.session.application import OwnerApplicationConfig, PaperOwnerApplication
+from advisorai.session.clock import SessionClock
 from advisorai.session.provider_profiles import (
     ProviderProfileComponents,
     ProviderProfileContext,
@@ -401,6 +402,7 @@ def build_testnet_owner_application(
     baseline_balance_cutoff: datetime | None = None,
     supervisor: SessionSupervisor | None = None,
     stop_requested: threading.Event | None = None,
+    clock: SessionClock | None = None,
 ) -> PaperOwnerApplication:
     """Compose the reviewed sandbox profile under the supervised owner.
 
@@ -419,7 +421,9 @@ def build_testnet_owner_application(
     supervisor on the same lock path refuses in the same process).
     ``stop_requested`` carries the caller-owned signal event so SIGINT /
     SIGTERM reaches the app loop; omitting it builds one (synthetic/test
-    use only — owner entry points must pass theirs).
+    use only — owner entry points must pass theirs). ``clock`` carries
+    the caller-owned session clock; omitting it leaves the real
+    wall-clock default in :class:`PaperOwnerApplication`.
     """
     validated = _validate_request(launch)
     data = TestnetFixtureDataAdapter(validated.quote_currency)
@@ -472,6 +476,8 @@ def build_testnet_owner_application(
         kwargs_app["supervisor"] = supervisor
     if stop_requested is not None:
         kwargs_app["stop_requested"] = stop_requested
+    if clock is not None:
+        kwargs_app["clock"] = clock
     return PaperOwnerApplication(
         ledgers=ledgers,
         state_dir=state_dir,
