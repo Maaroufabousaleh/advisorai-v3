@@ -1050,8 +1050,7 @@ upstream quota reset.
 
 ## ATT19 continuation (#369-#370) — 2026-12-29, safety protocol holds
 
-#369 `b58b827` is ATT17 log (prior entry); merges this wave:
-#370 `2bc08ac` paper-to-code endpoint demo. Hermes via canonical
+#370 `2bc08ac` paper-to-code endpoint demo (prior merges #366-#368 in ATT18 entry). Hermes via canonical
 endpoint implemented vol-scaled short-term reversal from preregistered
 spec (08:08:27Z, before first dispatch): clean 2-turn, sandbox fidelity
 exact (36,448 pairs, 0 mismatches), evaluated IC +0.0065 vs incumbent
