@@ -84,7 +84,7 @@ def _empty_output() -> SpecialistOutput:
 
 def test_detector_text_derivation_strengthened_packet_conflicts(timestamp):
     packet = _packet_with_base_rate_text(timestamp, _STRENGTHENED)
-    claims = packet_claims(packet)
+    claims = [c for c in packet_claims(packet) if c.source_id == "base-rate"]
     assert [(c.cohort, c.value) for c in claims] == [
         ("base-rate", "45"),
         ("second_cohort", "38"),
@@ -130,6 +130,112 @@ def test_detector_structured_claims_group_by_metric_subject_deterministically():
     assert groups[0].refs == tuple(sorted(groups[0].refs))
     assert any("value=45" in r and "claim=c1" in r for r in groups[0].refs)
     assert any("value=38" in r and "claim=c2" in r for r in groups[0].refs)
+
+
+# --- per-percentage text derivation (reviewer probes, PR #364) -----------
+
+
+def _base_rate_claims(timestamp, text: str):
+    packet = _packet_with_base_rate_text(timestamp, text)
+    return packet, [c for c in packet_claims(packet) if c.source_id == "base-rate"]
+
+
+def test_text_derivation_resolves_metric_per_percentage(timestamp):
+    packet, claims = _base_rate_claims(
+        timestamp,
+        "The base rate is 45%, while turnover is 38% and margin usage is 41%.",
+    )
+    assert {(c.metric, c.value) for c in claims} == {
+        ("base_rate", "45"),
+        ("turnover", "38"),
+        ("margin_usage", "41"),
+    }
+    assert conflicting_claim_groups(packet_claims(packet)) == ()
+    output = _empty_output()
+    filled, refs = apply_deterministic_dissent_fill(output, packet)
+    assert filled is output and refs == ()
+
+
+def test_text_derivation_subject_distinguishes_breakout(timestamp):
+    packet, claims = _base_rate_claims(
+        timestamp,
+        "The breakout base rate is 45%, while the non-breakout base rate is 38%.",
+    )
+    assert {(c.subject, c.value) for c in claims} == {("breakout", "45"), ("non-breakout", "38")}
+    assert conflicting_claim_groups(packet_claims(packet)) == ()
+    output = _empty_output()
+    filled, refs = apply_deterministic_dissent_fill(output, packet)
+    assert filled is output and refs == ()
+
+
+def test_text_derivation_conflict_only_within_same_subject(timestamp):
+    packet, claims = _base_rate_claims(
+        timestamp,
+        "The breakout base rate is 45%. "
+        "The breakout base rate is 38%, while the non-breakout base rate is 41%.",
+    )
+    groups = conflicting_claim_groups(packet_claims(packet))
+    assert len(groups) == 1
+    assert groups[0].subject == "breakout"
+    assert {r.split("value=")[1].split()[0] for r in groups[0].refs} == {"45", "38"}
+    assert all("subject=breakout" in r for r in groups[0].refs)
+    assert len(claims) == 3
+
+
+def test_text_derivation_ranges_are_non_point(timestamp):
+    cases = (
+        ("Historical breakout base rate is 38% to 41%.", []),
+        (
+            "Historical breakout base rate is 45% with a 38% to 41% confidence interval.",
+            ["45"],
+        ),
+        ("Historical breakout base rate is between 38% and 41%.", []),
+        ("Historical breakout base rate is 38-41%.", []),
+    )
+    for text, expected_values in cases:
+        packet, claims = _base_rate_claims(timestamp, text)
+        assert [c.value for c in claims] == expected_values, text
+        assert conflicting_claim_groups(packet_claims(packet)) == (), text
+        output = _empty_output()
+        filled, refs = apply_deterministic_dissent_fill(output, packet)
+        assert filled is output and refs == (), text
+
+
+def test_text_derivation_period_groups_separately_and_undated_snapshot(timestamp):
+    # Different years: distinct period groups -> no conflict.
+    packet, claims = _base_rate_claims(
+        timestamp,
+        "The breakout base rate was 45% in 2023. The breakout base rate was 38% in 2024.",
+    )
+    assert [c.period for c in claims] == ["2023", "2024"]
+    assert conflicting_claim_groups(packet_claims(packet)) == ()
+
+    # Same year, divergent values: one period group conflicts.
+    packet, claims = _base_rate_claims(
+        timestamp,
+        "The breakout base rate was 45% in 2023. The breakout base rate was 38% in 2023.",
+    )
+    groups = conflicting_claim_groups(packet_claims(packet))
+    assert len(groups) == 1 and groups[0].period == "2023"
+    assert all("period=2023" in r for r in groups[0].refs)
+
+    # Undated claims: snapshot semantics -- treated contemporaneous,
+    # so they group together and conflict (pinned semantics).
+    packet, claims = _base_rate_claims(
+        timestamp,
+        "The breakout base rate is 45%. The breakout base rate is 38%.",
+    )
+    assert [c.period for c in claims] == ["", ""]
+    groups = conflicting_claim_groups(packet_claims(packet))
+    assert len(groups) == 1 and groups[0].period == ""
+    assert all("period=" not in r for r in groups[0].refs)
+
+    # Structured claims follow the same period grouping.
+    structured = (
+        PacketClaim("p1", "m", "s", "a", "45", "src", period="2023"),
+        PacketClaim("p2", "m", "s", "b", "38", "src", period="2024"),
+    )
+    assert conflicting_claim_groups(structured) == ()
 
 
 # --- fill helper ----------------------------------------------------------

@@ -144,6 +144,7 @@ class PacketClaim:
     cohort: str
     value: str
     source_id: str | None = None
+    period: str = ""
 
     def __post_init__(self) -> None:
         for name in ("claim_id", "metric", "subject", "cohort", "value"):
@@ -178,15 +179,52 @@ _PERCENT_RE = re.compile(r"(\d+(?:\.\d+)?)\s*%")
 # Metric phrases the text derivation recognises, in priority order. The
 # breakout success rate is the same underlying metric as the breakout base
 # rate in the frozen/strengthened packets (#361), so both canonicalise to
-# breakout_base_rate. Percentages whose sentence names no recognised metric
-# (e.g. a stop distance) are ignored -- derivation stays deterministic and
-# never guesses a metric.
+# breakout_base_rate. The breakout pattern must not match inside
+# "non-breakout" (distinct subject, resolved by the base_rate pattern).
+# Percentages with no resolvable metric in their clause (and none carried
+# forward in the sentence) are ignored -- derivation never guesses.
 _METRIC_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
-    (re.compile(r"breakout\s+(?:base[-\s]?rate|success\s+rate)", re.I), "breakout_base_rate"),
+    (
+        re.compile(r"(?<![\w-])breakout\s+(?:base[-\s]?rate|success\s+rate)", re.I),
+        "breakout_base_rate",
+    ),
     (re.compile(r"base[-\s]?rate", re.I), "base_rate"),
 )
 _COHORT_RE = re.compile(r"(first|second|third|fourth|fifth)\s+(?:independent\s+)?cohort", re.I)
-_CLAUSE_SPLIT_RE = re.compile(r"[,;]|\s+and\s+")
+_CLAUSE_SEP_RE = re.compile(r"[,;]|\s+and\s+|\s+while\s+|\s+but\s+", re.I)
+# Ranges / confidence intervals are non-point values: percentages inside a
+# range span are skipped entirely, never treated as rival point estimates.
+_RANGE_RES: tuple[re.Pattern[str], ...] = (
+    re.compile(r"\d+(?:\.\d+)?\s*%\s*(?:to|-|–|—)\s*\d+(?:\.\d+)?\s*%", re.I),
+    re.compile(r"\bbetween\s+\d+(?:\.\d+)?\s*%\s+and\s+\d+(?:\.\d+)?\s*%", re.I),
+    re.compile(r"\d+(?:\.\d+)?\s*(?:-|–|—)\s*\d+(?:\.\d+)?\s*%"),
+)
+_YEAR_RE = re.compile(r"\b(?:19|20)\d{2}\b")
+_GENERIC_TRAILING_STOP = frozenset(
+    {
+        "is",
+        "was",
+        "were",
+        "are",
+        "at",
+        "of",
+        "equals",
+        "finds",
+        "puts",
+        "reports",
+        "shows",
+        "states",
+        "found",
+        "defined",
+        "around",
+        "about",
+        "nearly",
+        "approximately",
+        "only",
+        "just",
+    }
+)
+_GENERIC_LEADING_STOP = frozenset({"while", "and", "but", "the", "a", "an"})
 
 
 def _canonical_value(raw: str) -> str:
@@ -196,40 +234,127 @@ def _canonical_value(raw: str) -> str:
         return raw.strip().rstrip("%").lower()
 
 
+def _subject_for(prefix: str, metric: str) -> str:
+    low = prefix.lower()
+    if metric == "breakout_base_rate":
+        return "breakout"
+    if "non-breakout" in low:
+        return "non-breakout"
+    if "breakout" in low:
+        return "breakout"
+    return "general"
+
+
+def _known_metric(prefix: str) -> str | None:
+    """Metric from the nearest preceding recognised phrase in ``prefix``.
+
+    Nearest = greatest match end; ties break to pattern priority, then
+    latest start. Per-percentage (not per-sentence) resolution is what
+    keeps "base rate is 45%, while turnover is 38%" on distinct metrics.
+    """
+    best: tuple[tuple[int, int, int], str] | None = None
+    for priority, (pattern, name) in enumerate(_METRIC_PATTERNS):
+        for match in pattern.finditer(prefix):
+            key = (match.end(), -priority, match.start())
+            if best is None or key > best[0]:
+                best = (key, name)
+    return best[1] if best is not None else None
+
+
+def _generic_metric(prefix: str) -> str | None:
+    """Metric noun phrase immediately preceding a percentage, else None.
+
+    Trailing copulas/prepositions/estimation verbs are stripped, leading
+    discourse markers dropped, and the last <=3 words taken ("margin
+    usage is 41%" -> ``margin_usage``; "stop distance defined at 1.5%"
+    -> ``stop_distance``).
+    """
+    words = re.findall(r"[A-Za-z][A-Za-z0-9_-]*", prefix.lower())
+    while words and words[-1] in _GENERIC_TRAILING_STOP:
+        words.pop()
+    while words and words[0] in _GENERIC_LEADING_STOP:
+        words.pop(0)
+    if not words:
+        return None
+    return "_".join(word.replace("-", "_") for word in words[-3:])
+
+
 def _claims_from_text(source: PacketSource) -> tuple[PacketClaim, ...]:
     """Derive numeric claims from source prose deterministically.
 
-    One claim per percentage in a sentence naming a recognised metric;
-    the metric/subject are sentence-level (carry-forward across clauses,
-    so "a third cohort analysis finds 41%" inherits the metric stated
-    earlier in its sentence), the cohort is the nearest preceding
-    ``<ordinal> cohort`` mention in the clause, else the source id.
-    Claim ids are ``<source_id>#<n>`` in encounter order.
+    Resolution is per-percentage, from the nearest preceding metric
+    phrase within the same clause (clauses split on ``[,;]`` / ``and`` /
+    ``while`` / ``but``):
+
+    1. a recognised metric phrase (see ``_METRIC_PATTERNS``) -- subject
+       from the clause qualifier (``non-breakout`` vs ``breakout``);
+    2. else a generic metric noun phrase before the percentage;
+    3. else -- a cohort clause such as "a third cohort analysis finds
+       41%", which names a source, not a metric -- inherit the last
+       metric/subject resolved earlier in the sentence. No metric
+       anywhere in the sentence -> the percentage is skipped.
+
+    Percentages inside a range/CI span ("38% to 41%", "38-41%",
+    "between 38% and 41%") are non-point values and are skipped, never
+    rival point estimates. Cohort is the nearest preceding ``<ordinal>
+    cohort`` mention in the clause, else the source id.
+
+    Period semantics: a year stated in the percentage's clause becomes
+    the claim's ``period`` and part of the grouping key, so divergent
+    values from different years do not conflict. Claims with no stated
+    year carry ``period=""`` and are treated as contemporaneous with
+    each other (snapshot semantics: a frozen packet is one snapshot);
+    dated and undated claims never group together.
+
+    Claim ids are ``<source_id>#<n>`` in encounter order of kept claims.
     """
     claims: list[PacketClaim] = []
     for sentence in re.split(r"(?<=[.!?])\s+", source.text.strip()):
         if not sentence:
             continue
-        metric = next(
-            (name for pattern, name in _METRIC_PATTERNS if pattern.search(sentence)), None
-        )
-        if metric is None:
-            continue
-        subject = "breakout" if "breakout" in sentence.lower() else "general"
+        range_spans = [m.span() for pattern in _RANGE_RES for m in pattern.finditer(sentence)]
+        clause_spans: list[tuple[int, int]] = []
+        clause_start = 0
+        for sep in _CLAUSE_SEP_RE.finditer(sentence):
+            clause_spans.append((clause_start, sep.start()))
+            clause_start = sep.end()
+        clause_spans.append((clause_start, len(sentence)))
+        carried: tuple[str, str] | None = None
         for match in _PERCENT_RE.finditer(sentence):
-            clause_start = max(
-                (m.end() for m in _CLAUSE_SPLIT_RE.finditer(sentence[: match.start()])), default=0
+            if any(start <= match.start() < end for start, end in range_spans):
+                continue
+            seg_start, seg_end = next(
+                (s, e) for s, e in clause_spans if s <= match.start() < e or e == len(sentence)
             )
+            prefix = sentence[seg_start : match.start()]
+            known = _known_metric(prefix)
+            if known is not None:
+                metric = known
+                subject = _subject_for(prefix, metric)
+                carried = (metric, subject)
+            elif "cohort" in prefix.lower():
+                if carried is None:
+                    continue
+                metric, subject = carried
+            else:
+                generic = _generic_metric(prefix)
+                if generic is None:
+                    if carried is None:
+                        continue
+                    metric, subject = carried
+                else:
+                    metric = generic
+                    subject = _subject_for(prefix, metric)
+                    carried = (metric, subject)
             cohort_match = None
-            for candidate in _COHORT_RE.finditer(sentence[clause_start : match.start()]):
+            for candidate in _COHORT_RE.finditer(prefix):
                 cohort_match = candidate
-            # No ordinal cohort in this clause -> the source itself is
-            # the cohort (cross-source claims then differ by source).
             cohort = (
                 f"{cohort_match.group(1).lower()}_cohort"
                 if cohort_match is not None
                 else source.source_id
             )
+            year = _YEAR_RE.search(sentence[seg_start:seg_end])
             claims.append(
                 PacketClaim(
                     claim_id=f"{source.source_id}#{len(claims) + 1}",
@@ -238,6 +363,7 @@ def _claims_from_text(source: PacketSource) -> tuple[PacketClaim, ...]:
                     cohort=cohort,
                     value=_canonical_value(match.group(1)),
                     source_id=source.source_id,
+                    period=year.group(0) if year is not None else "",
                 )
             )
     return tuple(claims)
@@ -248,7 +374,7 @@ def packet_claims(packet: Mapping[str, PacketSource]) -> tuple[PacketClaim, ...]
 
     Sources with explicit structured ``claims`` contribute those verbatim;
     sources without derive claims from their text (see
-    ``_claims_from_text``). Sort key: (metric, subject, source_id,
+    ``_claims_from_text``). Sort key: (metric, subject, period, source_id,
     claim_id, cohort, value) -- all lowercased where textual.
     """
     derived: list[PacketClaim] = []
@@ -263,6 +389,7 @@ def packet_claims(packet: Mapping[str, PacketSource]) -> tuple[PacketClaim, ...]
                     cohort=c.cohort,
                     value=_canonical_value(c.value),
                     source_id=c.source_id or source.source_id,
+                    period=c.period,
                 )
                 for c in source.claims
             )
@@ -274,6 +401,7 @@ def packet_claims(packet: Mapping[str, PacketSource]) -> tuple[PacketClaim, ...]
             key=lambda c: (
                 c.metric.lower(),
                 c.subject.lower(),
+                c.period.lower(),
                 (c.source_id or "").lower(),
                 c.claim_id.lower(),
                 c.cohort.lower(),
@@ -287,33 +415,40 @@ def packet_claims(packet: Mapping[str, PacketSource]) -> tuple[PacketClaim, ...]
 class ClaimConflictGroup:
     metric: str
     subject: str
-    refs: tuple[str, ...]
+    period: str = ""
+    refs: tuple[str, ...] = ()
 
 
 def conflicting_claim_groups(
     claims: Sequence[PacketClaim],
 ) -> tuple[ClaimConflictGroup, ...]:
-    """Group claims by (metric, subject); a group conflicts iff it holds
-    >1 distinct values (distinct cohorts agreeing on one value do not
-    conflict). Refs are sorted strings citing claim/source/cohort/value.
-    Pure and deterministic: input order never affects the output.
+    """Group claims by (metric, subject, period); a group conflicts iff it
+    holds >1 distinct values (distinct cohorts agreeing on one value do
+    not conflict). Period is part of the key when stated: divergent
+    values from different years are different groups, while undated
+    claims (``period=""``) group together under snapshot semantics (see
+    ``_claims_from_text``). Refs are sorted strings citing
+    claim/source/cohort/value (and period when stated). Pure and
+    deterministic: input order never affects the output.
     """
-    groups: dict[tuple[str, str], list[PacketClaim]] = {}
+    groups: dict[tuple[str, str, str], list[PacketClaim]] = {}
     for claim in claims:
-        groups.setdefault((claim.metric.lower(), claim.subject.lower()), []).append(claim)
+        key = (claim.metric.lower(), claim.subject.lower(), claim.period.lower())
+        groups.setdefault(key, []).append(claim)
     result: list[ClaimConflictGroup] = []
-    for (metric, subject), members in sorted(groups.items()):
+    for (metric, subject, period), members in sorted(groups.items()):
         if len({_canonical_value(m.value) for m in members}) < 2:
             continue
         refs = tuple(
             sorted(
                 f"{DETERMINISTIC_DISSENT_FILL}: metric={m.metric} subject={m.subject} "
-                f"cohort={m.cohort} value={_canonical_value(m.value)} "
+                + (f"period={m.period} " if m.period else "")
+                + f"cohort={m.cohort} value={_canonical_value(m.value)} "
                 f"source={m.source_id or ''} claim={m.claim_id}"
                 for m in members
             )
         )
-        result.append(ClaimConflictGroup(metric=metric, subject=subject, refs=refs))
+        result.append(ClaimConflictGroup(metric=metric, subject=subject, period=period, refs=refs))
     return tuple(result)
 
 
