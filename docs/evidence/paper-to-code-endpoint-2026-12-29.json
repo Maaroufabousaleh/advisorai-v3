@@ -1,0 +1,525 @@
+{
+  "bounds": {
+    "api_max_retries": 0,
+    "endpoint": "127.0.0.1:4000 direct-streaming (buffered SSE, #326)",
+    "fallback_chain": [
+      "nvidia/nemotron-3.5-super-vl:free",
+      "liquid/lfm-3-1.7b:free"
+    ],
+    "hermes_wall_seconds_per_leg": 240,
+    "max_dispatches_counted_at_dispatch": 6,
+    "max_legs": 2,
+    "max_output_tokens": 8192,
+    "primary_model": "nvidia/nemotron-3.5-super-vl:free",
+    "spacing_seconds_min": 20.0,
+    "spend_usd_verified_zero": null
+  },
+  "candidate_ast_validation": "passed",
+  "cpu_only_env": {
+    "CUDA_VISIBLE_DEVICES": "",
+    "MKL_NUM_THREADS": "1",
+    "OMP_NUM_THREADS": "1"
+  },
+  "credential_source_name": "OPENROUTER_API_KEY",
+  "delegate_log": [
+    {
+      "actual_gateway": "openrouter",
+      "actual_model": "nvidia/nemotron-3.5-super-vl-20261015:free",
+      "actual_provider": "Nvidia",
+      "at": "2026-12-29T08:09:40.665727+00:00",
+      "billed_cost_usd": 0.0,
+      "cache_hit": false,
+      "dispatch_started_at": "2026-12-29T08:09:40.666196+00:00",
+      "elapsed_seconds": 6.726,
+      "estimated_cost_usd": 0.0,
+      "finish_reason": "tool_calls",
+      "input_tokens": 2991,
+      "invocation_mode": "tool_optional",
+      "messages": [
+        {
+          "chars": 5166,
+          "content_sha256": "1c94ca41e1bf53f3ebd0545fb4701520199d052cf5189eb93ad209ecca3a35c9",
+          "name": null,
+          "role": "system",
+          "tool_call_id": null,
+          "tool_calls": []
+        },
+        {
+          "chars": 1195,
+          "content_sha256": "6f9a4036e8f9b81636d30879a88644ddd493f16e4621b279b9082c74610a4758",
+          "name": null,
+          "role": "user",
+          "tool_call_id": null,
+          "tool_calls": []
+        }
+      ],
+      "messages_sha256": "cd4d5cfc3e452906d352ab75e2ba1aa53a78c2ebe0bc6931ccffe6ab76c24ea3",
+      "output_tokens": 396,
+      "phase": "hermes-leg1",
+      "requested_route_model": "meta/muse-ember-1.1:free",
+      "routing_metadata": {
+        "cache_hit": null,
+        "fallback_reason": null
+      },
+      "tool_calls": [
+        "write_file"
+      ],
+      "tools": [
+        "patch",
+        "read_file",
+        "search_files",
+        "write_file"
+      ],
+      "upstream_attempts": 1
+    },
+    {
+      "actual_gateway": "openrouter",
+      "actual_model": "nvidia/nemotron-3.5-super-vl-20261015:free",
+      "actual_provider": "Nvidia",
+      "at": "2026-12-29T08:09:47.556297+00:00",
+      "billed_cost_usd": 0.0,
+      "cache_hit": false,
+      "dispatch_started_at": "2026-12-29T08:10:07.391968+00:00",
+      "elapsed_seconds": 1.409,
+      "estimated_cost_usd": 0.0,
+      "finish_reason": "stop",
+      "input_tokens": 3292,
+      "invocation_mode": "tool_optional",
+      "messages": [
+        {
+          "chars": 5166,
+          "content_sha256": "1c94ca41e1bf53f3ebd0545fb4701520199d052cf5189eb93ad209ecca3a35c9",
+          "name": null,
+          "role": "system",
+          "tool_call_id": null,
+          "tool_calls": []
+        },
+        {
+          "chars": 1195,
+          "content_sha256": "6f9a4036e8f9b81636d30879a88644ddd493f16e4621b279b9082c74610a4758",
+          "name": null,
+          "role": "user",
+          "tool_call_id": null,
+          "tool_calls": []
+        },
+        {
+          "chars": 0,
+          "content_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "name": null,
+          "role": "assistant",
+          "tool_call_id": null,
+          "tool_calls": [
+            {
+              "id": "call-ee6723dc-f871-4c36-b343-3efb8f707ed4",
+              "name": "write_file"
+            }
+          ]
+        },
+        {
+          "chars": 189,
+          "content_sha256": "af7a76c765f6f987bae0f9b66ae4718973422555e75ab174a6fec739020dbcd6",
+          "name": "write_file",
+          "role": "tool",
+          "tool_call_id": "call-ee6723dc-f871-4c36-b343-3efb8f707ed4",
+          "tool_calls": []
+        }
+      ],
+      "messages_sha256": "57ab6d747efe386796e9218a792943673d2a91ed1400e9c1c6af7dba9c53afd1",
+      "output_tokens": 22,
+      "phase": "hermes-leg1",
+      "requested_route_model": "meta/muse-ember-1.1:free",
+      "routing_metadata": {
+        "cache_hit": null,
+        "fallback_reason": null
+      },
+      "tool_calls": [],
+      "tools": [
+        "patch",
+        "read_file",
+        "search_files",
+        "write_file"
+      ],
+      "upstream_attempts": 1
+    }
+  ],
+  "dispatches_counted_at_dispatch": 2,
+  "elapsed_seconds": 134.977,
+  "evaluation": {
+    "baseline_mom12_1": {
+      "fold_wins_vs_ew": 5,
+      "folds": {
+        "2016": {
+          "beat_ew": false,
+          "comp_net_pct": 24.0325642872693,
+          "ew_universe_net_pct": 31.054479250447507,
+          "mean_ic": -0.023361999040409802,
+          "spy_net_pct": 20.02837492057601
+        },
+        "2017": {
+          "beat_ew": true,
+          "comp_net_pct": 48.48753862607038,
+          "ew_universe_net_pct": 36.10810866740084,
+          "mean_ic": 0.06574021233525713,
+          "spy_net_pct": 22.728865660970076
+        },
+        "2018": {
+          "beat_ew": true,
+          "comp_net_pct": 4.696928949749513,
+          "ew_universe_net_pct": 1.9993454409593214,
+          "mean_ic": 0.024957573798501522,
+          "spy_net_pct": -5.835454754445369
+        },
+        "2019": {
+          "beat_ew": true,
+          "comp_net_pct": 40.34527149309795,
+          "ew_universe_net_pct": 37.84442220888886,
+          "mean_ic": 0.006531486964447596,
+          "spy_net_pct": 29.168337943287238
+        },
+        "2020": {
+          "beat_ew": true,
+          "comp_net_pct": 64.53977847891146,
+          "ew_universe_net_pct": 46.60748965601012,
+          "mean_ic": 0.022981056596174405,
+          "spy_net_pct": 20.03925605753196
+        },
+        "2021": {
+          "beat_ew": false,
+          "comp_net_pct": 2.9102933969581857,
+          "ew_universe_net_pct": 26.236323004224495,
+          "mean_ic": -0.03320658023828669,
+          "spy_net_pct": 24.026268536214058
+        },
+        "2022": {
+          "beat_ew": true,
+          "comp_net_pct": 12.644823130172833,
+          "ew_universe_net_pct": -14.394275064392447,
+          "mean_ic": 0.06293945676964545,
+          "spy_net_pct": -15.970245754848001
+        }
+      },
+      "gate_pass": false,
+      "n_folds": 7,
+      "pooled": {
+        "comp_gross_pct": 439.6674813213712,
+        "comp_net_pct": 417.4174104823662,
+        "cost_bps_sum": 421.0000000000007,
+        "icir": 0.06267946835551073,
+        "max_drawdown_pct": -34.8404075107659,
+        "mean_eligible": 98.25619834710744,
+        "mean_ic": 0.017849379935796203,
+        "n_days": 1753,
+        "n_ic_signals": 363,
+        "one_way_turnover": 42.10000000000003,
+        "sharpe": 1.005566684507663,
+        "sortino": 1.2321565849652982,
+        "turnover_units_sum": 84.20000000000006
+      },
+      "pooled_ew_universe_buy_and_hold": {
+        "comp_gross_pct": 281.5539694804511,
+        "comp_net_pct": 281.3631924957098,
+        "cost_bps_sum": 5.0,
+        "max_drawdown_pct": -31.80146625311019,
+        "n_days": 1753,
+        "one_way_turnover": 0.5,
+        "sharpe": 1.0748315332118266,
+        "sortino": 1.296837210857389,
+        "turnover_units_sum": 1.0
+      },
+      "pooled_spy_buy_and_hold": {
+        "comp_gross_pct": 124.93892136670782,
+        "comp_net_pct": 124.82645190602418,
+        "cost_bps_sum": 5.0,
+        "max_drawdown_pct": -32.048955992665185,
+        "n_days": 1753,
+        "one_way_turnover": 0.5,
+        "sharpe": 0.7431062169423365,
+        "sortino": 0.8587925590697886,
+        "turnover_units_sum": 1.0
+      }
+    },
+    "calendar_dev": [
+      "2010-01-04",
+      "2022-12-30",
+      3272
+    ],
+    "calendar_full_excluded_after": "2022-12-31",
+    "candidate": {
+      "fold_wins_vs_ew": 4,
+      "folds": {
+        "2016": {
+          "beat_ew": true,
+          "comp_net_pct": 45.17461867219703,
+          "ew_universe_net_pct": 31.054479250447507,
+          "mean_ic": 0.056562066694639035,
+          "spy_net_pct": 20.02837492057601
+        },
+        "2017": {
+          "beat_ew": false,
+          "comp_net_pct": 32.831026905419506,
+          "ew_universe_net_pct": 36.10810866740084,
+          "mean_ic": -0.008637986280640778,
+          "spy_net_pct": 22.728865660970076
+        },
+        "2018": {
+          "beat_ew": false,
+          "comp_net_pct": -10.296969562927394,
+          "ew_universe_net_pct": 1.9993454409593214,
+          "mean_ic": -0.03857477399741565,
+          "spy_net_pct": -5.835454754445369
+        },
+        "2019": {
+          "beat_ew": true,
+          "comp_net_pct": 60.566228123699005,
+          "ew_universe_net_pct": 37.84442220888886,
+          "mean_ic": 0.04551872184152638,
+          "spy_net_pct": 29.168337943287238
+        },
+        "2020": {
+          "beat_ew": true,
+          "comp_net_pct": 51.88549671494038,
+          "ew_universe_net_pct": 46.60748965601012,
+          "mean_ic": -0.025584715912385418,
+          "spy_net_pct": 20.03925605753196
+        },
+        "2021": {
+          "beat_ew": false,
+          "comp_net_pct": 16.886539529686107,
+          "ew_universe_net_pct": 26.236323004224495,
+          "mean_ic": 0.004007887430111847,
+          "spy_net_pct": 24.026268536214058
+        },
+        "2022": {
+          "beat_ew": true,
+          "comp_net_pct": -5.472930521263065,
+          "ew_universe_net_pct": -14.394275064392447,
+          "mean_ic": 0.01293468795355588,
+          "spy_net_pct": -15.970245754848001
+        }
+      },
+      "gate_pass": false,
+      "n_folds": 7,
+      "pooled": {
+        "comp_gross_pct": 436.3578140230241,
+        "comp_net_pct": 366.27333263997775,
+        "cost_bps_sum": 1400.000000000001,
+        "icir": 0.03128934534302318,
+        "max_drawdown_pct": -38.59580835802237,
+        "mean_eligible": 99.82920110192838,
+        "mean_ic": 0.006480143443826035,
+        "n_days": 1753,
+        "n_ic_signals": 363,
+        "one_way_turnover": 140.00000000000009,
+        "sharpe": 1.0283635490733152,
+        "sortino": 1.3177160313503016,
+        "turnover_units_sum": 280.00000000000017
+      },
+      "pooled_ew_universe_buy_and_hold": {
+        "comp_gross_pct": 281.5539694804511,
+        "comp_net_pct": 281.3631924957098,
+        "cost_bps_sum": 5.0,
+        "max_drawdown_pct": -31.80146625311019,
+        "n_days": 1753,
+        "one_way_turnover": 0.5,
+        "sharpe": 1.0748315332118266,
+        "sortino": 1.296837210857389,
+        "turnover_units_sum": 1.0
+      },
+      "pooled_spy_buy_and_hold": {
+        "comp_gross_pct": 124.93892136670782,
+        "comp_net_pct": 124.82645190602418,
+        "cost_bps_sum": 5.0,
+        "max_drawdown_pct": -32.048955992665185,
+        "n_days": 1753,
+        "one_way_turnover": 0.5,
+        "sharpe": 0.7431062169423365,
+        "sortino": 0.8587925590697886,
+        "turnover_units_sum": 1.0
+      }
+    },
+    "cost_bps_per_unit": 5.0,
+    "instruments": 105,
+    "manifest_verified_files": 632,
+    "n_intervals": 363,
+    "span": [
+      "2016-01-11",
+      "2022-12-27"
+    ],
+    "top_k": 20
+  },
+  "failure_attribution": [
+    {
+      "category": "gate",
+      "detail": "gate_legs_failed:['pooled_ic_ge_adjusted_min', 'delta_vs_incumbent_ge_min']",
+      "stage": "gate"
+    }
+  ],
+  "finished_at": "2026-12-29T08:10:42.676776+00:00",
+  "labels": {
+    "candidate_code": "REAL Hermes artifact, AST-validated host-side, executed only in no-network bwrap",
+    "data": "REAL dev folds 2016-2022 (2023+ CONSUMED, truncated away before reads)",
+    "model": "REAL (upstream Hermes via canonical local endpoint, direct streaming, free chain)"
+  },
+  "legs": [
+    {
+      "auth": {
+        "all_paid_false": true,
+        "budget_approved": false,
+        "correct_token_status": 200,
+        "paid_probe_status": 404,
+        "visible_aliases": [
+          "advisor-fast"
+        ],
+        "wrong_token_code": "unauthorized",
+        "wrong_token_status": 401
+      },
+      "endpoint_started": true,
+      "endpoint_stopped": true,
+      "hermes": {
+        "artifact_sha256": "0116cd6b8f4e5228857231f822678ab4d7fe2080e3c2f60bf99a52e7c79dd89d",
+        "bwrap_net_unshared": true,
+        "child_env_names": [
+          "HERMES_HOME",
+          "HERMES_MAX_ITERATIONS",
+          "HOME",
+          "LC_CTYPE",
+          "OPENAI_API_KEY",
+          "OPENAI_BASE_URL",
+          "PATH",
+          "PWD",
+          "TMPDIR"
+        ],
+        "elapsed_seconds": 32.727,
+        "exit_code": 0,
+        "hermes_config_model": "advisor-fast",
+        "isolation_probe": {
+          "dns_openrouter_ai": "gaierror",
+          "https_openrouter": "URLError",
+          "tcp_external": "OSError",
+          "tcp_inner_relay": "connected"
+        },
+        "prompt_sha256": "3168d22233265735c8bb77baaa145bdc482a911b135f009562d63c311b6d02d3",
+        "status": "completed",
+        "stderr_tail": "",
+        "stdout_tail": "loopback_relay_starting:mode=sandbox uds=/tmp/rly-zo5o1cz5/p.sock tcp_host=127.0.0.1 tcp_port=None tcp_listen=127.0.0.1:56991\nloopback_relay_listening:mode=sandbox uds=/tmp/rly-zo5o1cz5/p.sock\ndone\n",
+        "streaming": {
+          "hermes_wall_seconds_cap": 240,
+          "mode": "direct_endpoint_buffered_sse",
+          "relay_target": "127.0.0.1:4000",
+          "shim_used": false
+        },
+        "usage": {
+          "api_calls": 2,
+          "completed": true,
+          "cost_status": "unknown",
+          "estimated_cost_usd": 0.0,
+          "failed": false,
+          "input_tokens": 6283,
+          "model": "advisor-fast",
+          "output_tokens": 418,
+          "total_tokens": 6701
+        },
+        "validator": "passed_pending_ast"
+      },
+      "hermes_dispatches_sofar": 2,
+      "leg": "hermes-leg1",
+      "port_4000_free_after_stop": true
+    }
+  ],
+  "outcome": "discard",
+  "persistence": {
+    "approved": false,
+    "hermes_artifact_sha256": "0116cd6b8f4e5228857231f822678ab4d7fe2080e3c2f60bf99a52e7c79dd89d",
+    "ids": {
+      "experiment": "1d0d8f8d-93ae-5c81-b215-ce7b8126a2fc",
+      "factor": "15b838b5-4fb5-5996-a9c8-1080d3aec9b4",
+      "hypothesis": "f681739a-7c05-5fe8-a699-793456272ea2",
+      "validation": "3220d56a-d56f-53fa-b8e5-f481eed18c40"
+    },
+    "registry_counts": {
+      "experiment": 1,
+      "factor": 1,
+      "hypothesis": 1,
+      "validation": 1
+    },
+    "retrieval_proof": {
+      "experiment": true,
+      "factor": true,
+      "hypothesis": true,
+      "validation": true
+    }
+  },
+  "port_4000_free_at_end": true,
+  "preregistration": {
+    "candidate_spec": "Implement ONE top-level def score(frame, symbol, idx) -> float | None. frame is a PIT-sliced v2 FeatureFrame payload (plain dict of tuples under MappingProxyType; no row beyond idx exists): frame['close'][symbol] and frame['realized_vol_20'][symbol] are tuples aligned with frame['calendar'], and frame['asof'][idx] is the decision date. EXACT definition: closes = frame['close'].get(symbol); if closes is None or idx < 21 or idx >= len(closes): return None. cur = closes[idx]; old = closes[idx - 21]; if cur is None or old is None or cur <= 0 or old <= 0 or not math.isfinite(cur) or not math.isfinite(old): return None. vols = frame['realized_vol_20'].get(symbol); if vols is None or idx >= len(vols): return None. vol = vols[idx]; if vol is None or vol <= 0 or not math.isfinite(vol): return None. ret21 = cur / old - 1. Return -ret21 / vol. Constraints: import math only; pure function; no I/O, no network, no randomness, no time, no globals mutated; return None on insufficient data.",
+    "candidate_spec_sha256": "770ecdcd7ea26bd78d9e285ef97d6f4d1e7be1f241596122c20f7e0bfab33d23",
+    "citations_public_bibliographic_only": [
+      "Jegadeesh, N. (1990). Evidence of predictable behavior of security returns. Journal of Financial Economics."
+    ],
+    "evaluation_gates_informative_only": {
+      "dev_years": [
+        2016,
+        2017,
+        2018,
+        2019,
+        2020,
+        2021,
+        2022
+      ],
+      "min_delta_vs_incumbent_mom12_1_pooled_ic": 0.005,
+      "min_fold_wins_vs_ew": 4,
+      "n_folds": 7,
+      "pooled_ic_min_attempt0": 0.03,
+      "source": "advisorai.research.autoresearch.CampaignSpec (frozen; informative-only here, no promotion)",
+      "window_end": "2022-12-31"
+    },
+    "expected_sign": "positive: higher score (bigger recent loser per unit vol) predicts higher next-week relative return; pooled rank IC > 0",
+    "feature_contract": "v2 FeatureFrame score(frame, symbol, idx)",
+    "horizon": "weekly signals on dev folds 2016-2022, next-open execution, 1-week holding (frozen #276 accounting via autoresearch evaluator)",
+    "method_summary_own_words": "Short-term reversal, in my own words: over a one-month horizon, stocks that have just fallen tend to bounce back relative to stocks that have just risen (the one-month reversal pattern documented publicly by Jegadeesh, 1990, Journal of Financial Economics, and related work). Operationalization preregistered here: rank each name by the negative of its trailing 21-trading-day return divided by its 20-day realized volatility from the v2 FeatureFrame; a high score marks a big recent loser (per unit of recent volatility) that the hypothesis predicts will outperform next week. No paper text is reproduced; the formula below is this demo's own preregistered definition.",
+    "preregistered_at": "2026-12-29T08:08:27.699421+00:00",
+    "repo_local_prior_measurements_same_viewed_window": {
+      "campaign2_T0": "vol-scaled clipped 1-5d reversal with trend alignment, IC 0.02088, discarded (campaign-3 preregistration lineage)",
+      "note": "this 21d vol-scaled definition is a distinct preregistered refinement; window is viewed and survivorship-biased; gates unchanged",
+      "pure_rev21_#276": "IC +0.0087, 2/7 folds vs EW (repo preregistration docs/plans/simple-baselines-preregistration-2026-12-11.md)"
+    },
+    "verdict_rule": "keep iff ALL campaign gate legs pass, else discard; NO promotion either way (validation approved=false always)",
+    "written_before_first_hermes_dispatch": true
+  },
+  "sandbox_evaluation": {
+    "cap_drop_all": true,
+    "clearenv": true,
+    "exit_code": 0,
+    "feature_contract_version": 2,
+    "sandbox_failures": 0,
+    "share_net": false,
+    "status": "completed",
+    "stderr_tail": "",
+    "stdout_tail": "ok\n",
+    "unshare_flags": [
+      "--unshare-all"
+    ]
+  },
+  "schema": "advisorai.paper-to-code-endpoint/v1",
+  "secret_values_absent_from_evidence": true,
+  "spec_fidelity": {
+    "compared_pairs": 36448,
+    "extra_candidate_scores": 0,
+    "match": true,
+    "max_abs_diff": 0.0,
+    "mismatches": 0,
+    "tolerance": 1e-09
+  },
+  "spend_zero_verified": true,
+  "started_at": "2026-12-29T08:08:27.699421+00:00",
+  "status": "completed",
+  "upstream_attempts_pacing": 2,
+  "verdict": {
+    "keep": false,
+    "legs": {
+      "delta_vs_incumbent_ge_min": false,
+      "fold_wins_ge_min": true,
+      "pooled_ic_ge_adjusted_min": false
+    }
+  }
+}
