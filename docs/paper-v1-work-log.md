@@ -1364,3 +1364,16 @@ authoritative, EdgarTools not adopted as facts source.
 Next ranked item #6: I4 ModernFinBERT provenance/license audit.
 Still blocked: Kronos GPU bench (hold file). Owner-only: P06, IBKR,
 BEA, cooling.
+
+## ATT44 continuation (#421-#423) — 2026-12-29, safety protocol holds
+
+#422 `0886aed` ATT43 log. #423 `bd0d5b0` I4 ModernFinBERT
+provenance audit (rank #6): pinned cache identity verified,
+Apache-2.0 card-level both hops, training-data chain undisclosed
+upstream ("synthetic and real financial data...automated AI agentic
+pipeline") — DEFER qualification, challenger-only, no bundling.
+#421 `ff5289c` EdgarTools diff (rank #5; ruff import-order fix,
+offline outputs identical).
+
+Next ranked item #7: I5-BARS manifest. Still blocked: Kronos GPU
+bench (hold file). Owner-only: P06, IBKR, BEA, cooling.
