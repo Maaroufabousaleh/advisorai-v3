@@ -1274,3 +1274,14 @@ NR-2026-12-29-17. Hypothesis formally closed; no sweep taken.
 Next: structured-output streaming design decision record. Still
 blocked: Kronos GPU bench (hold file). Owner-only: P06 arming,
 IBKR, BEA rotation, cooling/power check.
+
+## ATT36 continuation (#406-#407) — 2026-12-29, safety protocol holds
+
+#406 `b688b90` ATT35 log. #407 `2d1e2e1` structured-output streaming
+decision: KEEP REFUSED — no real consumer needs incremental
+structured streaming (council uses complete(); Hermes tools already
+stream); relayed-then-rejected semantics rejected across options;
+4 revisit triggers + 5-slice decomposition recorded if triggered.
+
+Next: I5 fifth-issuer SEC snapshot (META). Still blocked: Kronos
+GPU bench (hold file). Owner-only: P06 arming, IBKR, BEA, cooling.
