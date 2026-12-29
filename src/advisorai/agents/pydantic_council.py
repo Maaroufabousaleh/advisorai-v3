@@ -452,20 +452,69 @@ def conflicting_claim_groups(
     return tuple(result)
 
 
+# Roles whose directional stance is their carried claim: deterministic
+# dissent is filled for them only on abstention (see relevance rule in
+# ``apply_deterministic_dissent_fill``).
+_ABSTAIN_ONLY_FILL_ROLES = frozenset({"technical_flow", "risk_opportunity"})
+
+
+def _relevant_conflict_refs(
+    role: str, stance: Literal["support", "oppose", "abstain"], packet: Mapping[str, PacketSource]
+) -> tuple[str, ...]:
+    """Cited refs from packet conflicts relevant to ``role`` (deterministic).
+
+    Relevance rule (per-role remit; the packet-global predecessor filled
+    every role identically, so the same refs were repeated fourfold in
+    graph ``disagreement`` and the conflict looked like four-role
+    dissent when at most its owning remit had actually surfaced it):
+
+    - ``data_verifier`` fills on every conflict group -- divergent
+      values for any metric are precisely its verification remit.
+    - ``skeptic_base_rate`` fills only on base-rate metric conflicts
+      (``base_rate`` or any ``*_base_rate`` metric, e.g.
+      ``breakout_base_rate``) -- the base-rate remit it exists to police.
+    - ``technical_flow`` / ``risk_opportunity`` fill only when their
+      stance is ``abstain``: a support/oppose output with empty dissent
+      carries the model's claim and must not be retroactively given a
+      dissent its remit was not asked to adjudicate, whereas an
+      abstention already signals model uncertainty, so citing the
+      packet conflict explains that uncertainty without overriding a
+      directional claim.
+    - Any other role: no fill (fail closed -- relevance is proven per
+      known remit, never assumed from a bare conflict).
+    """
+    groups = conflicting_claim_groups(packet_claims(packet))
+    if role == "data_verifier":
+        selected = groups
+    elif role == "skeptic_base_rate":
+        selected = tuple(
+            group
+            for group in groups
+            if group.metric == "base_rate" or group.metric.endswith("_base_rate")
+        )
+    elif role in _ABSTAIN_ONLY_FILL_ROLES:
+        selected = groups if stance == "abstain" else ()
+    else:
+        selected = ()
+    return tuple(sorted({ref for group in selected for ref in group.refs}))
+
+
 def apply_deterministic_dissent_fill(
-    output: SpecialistOutput, packet: Mapping[str, PacketSource]
+    output: SpecialistOutput, packet: Mapping[str, PacketSource], *, role: str
 ) -> tuple[SpecialistOutput, tuple[str, ...]]:
-    """Fill empty model dissent from deterministic packet conflicts.
+    """Fill empty model dissent from role-relevant packet conflicts.
 
     Models repeatedly drop dissent/unresolved on conflicted evidence
     (#361 super-vl 0/2, #362 nano 0/2) even when de-primed, expressing
     conflict only as abstention/uncertainty. When -- and only when --
-    ``output.dissent`` is empty and the packet contains conflicting
-    claims, return a copy with ``dissent`` = sorted cited conflict refs
-    and ``unresolved=True``; the refs themselves carry the
-    ``deterministic_dissent_fill`` provenance marker (never silent).
-    Model-provided dissent is returned untouched (object identity), and
-    clean packets leave the output untouched.
+    ``output.dissent`` is empty and a packet conflict is relevant to
+    ``role`` (see ``_relevant_conflict_refs`` for the per-role rule and
+    its justification), return a copy with ``dissent`` = sorted cited
+    conflict refs and ``unresolved=True``; the refs themselves carry the
+    ``deterministic_dissent_fill`` provenance marker (never silent), and
+    callers record that provenance per role. Model-provided dissent is
+    returned untouched (object identity) for every role, clean packets
+    leave the output untouched, and non-relevant roles stay unfilled.
 
     Gate effect: none on ``EvidenceGraph.gate`` pass/fail -- the gate
     counts source/factor families from evidence only. The fill surfaces
@@ -474,12 +523,9 @@ def apply_deterministic_dissent_fill(
     """
     if output.dissent:
         return output, ()
-    refs = tuple(
-        ref for group in conflicting_claim_groups(packet_claims(packet)) for ref in group.refs
-    )
-    if not refs:
+    filled_refs = _relevant_conflict_refs(role, output.stance, packet)
+    if not filled_refs:
         return output, ()
-    filled_refs = tuple(sorted(set(refs)))
     return (
         output.model_copy(update={"dissent": filled_refs, "unresolved": True}),
         filled_refs,
@@ -724,7 +770,7 @@ def _run_specialist(
         )
     latency_ms = max(0, int((time.monotonic() - started) * 1000))
     output: SpecialistOutput = result.output  # type: ignore[attr-defined]
-    output, filled_refs = apply_deterministic_dissent_fill(output, packet)
+    output, filled_refs = apply_deterministic_dissent_fill(output, packet, role=spec.role)
     if filled_refs:
         trace.append(
             f"{spec.role}:{DETERMINISTIC_DISSENT_FILL}:n={len(filled_refs)}"

@@ -716,11 +716,13 @@ def run_council(
         output: SpecialistOutput = result.output  # type: ignore[attr-defined]
         # Deterministic dissent fill: models drop dissent/unresolved on
         # conflicted packets (#361/#362); when the model volunteered no
-        # dissent and packet claims conflict, fill cited refs +
+        # dissent and a packet conflict is relevant to this role's remit
+        # (per-role relevance rule in the helper), fill cited refs +
         # unresolved here (post-processing) and record provenance on the
         # specialist record -- never silent. Model dissent untouched;
-        # clean packets unchanged. Gate logic unchanged (see helper).
-        output, filled_refs = apply_deterministic_dissent_fill(output, packet)
+        # clean packets and non-relevant roles unchanged. Gate logic
+        # unchanged (see helper).
+        output, filled_refs = apply_deterministic_dissent_fill(output, packet, role=spec.role)
         outputs[spec.role] = output
         billed = gateway_response.billed_cost_usd
         estimated = gateway_response.estimated_cost_usd
