@@ -38,6 +38,7 @@ class LedgerNamespace(StrEnum):
     CAPABILITY = "capability"
     INCIDENT = "incident"
     VENUE = "venue"
+    STORAGE = "storage"
 
 
 class LedgerEvent(BaseModel):
