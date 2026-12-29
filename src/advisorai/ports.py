@@ -962,9 +962,9 @@ class GatewayChunk(BaseModel):
         if self.response is not None:
             if self.response.request_id != self.request_id:
                 raise ValueError("gateway chunk response must belong to the chunk request")
-            if self.response.content != self.content_delta and self.finish_reason is None:
-                # A terminal chunk with no delta of its own is valid only
-                # once a finish reason is recorded on it.
+            if self.finish_reason is None:
+                # A response-bearing chunk is terminal by definition, so it
+                # must carry the finish reason it terminates with.
                 raise ValueError("terminal gateway chunk requires a finish_reason")
         return self
 
@@ -981,25 +981,18 @@ class ModelGatewayPort(Protocol):
     def stream_complete(self, request: GatewayRequest) -> Iterator[GatewayChunk]:
         """Yield incremental chunks for one typed request.
 
-        The default implementation is complete-only compatible: it runs
-        ``complete()`` once and yields a single terminal chunk carrying
-        the whole response. Delegates with a true streaming path override
-        this; callers must not assume incremental delivery from the
-        default. Partial-stream failure semantics (errors after the first
-        chunk) belong to concrete streaming implementations and phase-2
-        wiring, not to this buffered default.
+        Optional surface: delegates without this method remain
+        complete-only and callers must discover streaming with
+        ``getattr`` rather than assuming it. There is deliberately no
+        default implementation on the protocol — a protocol body would
+        be unreachable for structural delegates that never inherit it.
+        ``TypedGatewayAdapter`` provides the buffered default (one
+        terminal chunk from ``complete()``) for its real subclasses;
+        wrapper delegates (TierRouter, PolicyGateway, free-first)
+        gain streaming only with the stage-4 wiring. Partial-stream
+        failure semantics belong to concrete streaming implementations
+        and phase-2 wiring, not to this declaration.
         """
-        response = self.complete(request)
-        yield GatewayChunk(
-            request_id=request.request_id,
-            content_delta=response.content,
-            finish_reason=response.finish_reason,
-            input_tokens=response.input_tokens,
-            output_tokens=response.output_tokens,
-            reasoning_tokens=response.reasoning_tokens,
-            provider_request_id=response.provider_request_id,
-            response=response,
-        )
 
 
 class ArchiveObject(BaseModel):

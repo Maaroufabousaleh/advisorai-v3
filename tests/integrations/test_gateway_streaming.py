@@ -9,13 +9,14 @@ content chunks reach the consumer before the transport completes, while
 from __future__ import annotations
 
 import json
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from typing import Any
 from uuid import uuid4
 
 import pytest
 from pydantic import ValidationError
 
+from advisorai.gateway.adapters import TypedGatewayAdapter
 from advisorai.integrations import (
     GatewayTransportError,
     HttpClientConfig,
@@ -31,7 +32,6 @@ from advisorai.ports import (
     GatewayResponse,
     GatewayRoute,
     GenerationBudget,
-    ModelGatewayPort,
 )
 
 RESOLVED = "inclusionai/ling-2.6-flash-20260421"
@@ -318,7 +318,55 @@ def test_transport_stream_lines_rejects_unreviewed_host_before_dispatch() -> Non
     assert transport.calls == []
 
 
-def test_port_default_stream_complete_is_buffered_single_terminal_chunk() -> None:
+def test_typed_adapter_buffered_default_yields_single_terminal_chunk() -> None:
+    """The buffered default lives on the real base class, so a real
+    TypedGatewayAdapter instance inherits it (a Protocol body would be
+    unreachable for structural delegates)."""
+    route = _route()
+    request = _request(route)
+    calls: list[GatewayRequest] = []
+
+    def transport(req: GatewayRequest) -> Mapping[str, Any]:
+        calls.append(req)
+        return {
+            "content": "buffered hello",
+            "input_tokens": 4,
+            "output_tokens": 2,
+            "estimated_cost_usd": 0.0,
+            "finish_reason": "stop",
+            "actual_provider": "FakeProvider",
+            "actual_model": "fake-model-1",
+            "actual_gateway": route.gateway,
+            "actual_endpoint_variant": route.endpoint_variant,
+            "provider_request_id": "gen-buffered-1",
+        }
+
+    adapter = TypedGatewayAdapter(name="fake", route=route, transport=transport)
+    chunks = list(adapter.stream_complete(request))
+
+    assert len(calls) == 1  # exactly one complete() dispatch behind the stream
+    assert len(chunks) == 1
+    chunk = chunks[0]
+    assert chunk.content_delta == "buffered hello"
+    assert chunk.finish_reason == "stop"
+    assert chunk.input_tokens == 4
+    assert chunk.output_tokens == 2
+    assert chunk.provider_request_id == "gen-buffered-1"
+    assert chunk.response is not None
+
+    whole = adapter.complete(request)
+    streamed = chunk.response
+    assert streamed.content == whole.content
+    assert streamed.input_tokens == whole.input_tokens
+    assert streamed.output_tokens == whole.output_tokens
+    assert streamed.finish_reason == whole.finish_reason
+    assert streamed.actual_provider == whole.actual_provider == "FakeProvider"
+    assert streamed.actual_model == whole.actual_model == "fake-model-1"
+    assert streamed.provider_request_id == whole.provider_request_id
+    assert streamed.request_id == whole.request_id == request.request_id
+
+
+def test_gateway_chunk_response_requires_terminal_finish_reason() -> None:
     route = _route()
     request = _request(route)
     whole = GatewayResponse(
@@ -329,21 +377,16 @@ def test_port_default_stream_complete_is_buffered_single_terminal_chunk() -> Non
         input_tokens=4,
         output_tokens=2,
         estimated_cost_usd=0.0,
-        finish_reason="stop",
     )
 
-    class CompleteOnly(ModelGatewayPort):
-        name = "complete-only"
+    with pytest.raises(ValidationError):
+        GatewayChunk(request_id=request.request_id, response=whole)
 
-        def complete(self, request: GatewayRequest) -> GatewayResponse:
-            return whole
-
-    chunks = list(CompleteOnly().stream_complete(request))
-
-    assert len(chunks) == 1
-    assert chunks[0].content_delta == "buffered hello"
-    assert chunks[0].response is whole
-    assert chunks[0].finish_reason == "stop"
+    terminal = GatewayChunk(
+        request_id=request.request_id, response=whole, finish_reason="stop"
+    )
+    assert terminal.finish_reason == "stop"
+    assert terminal.response is whole
 
 
 def test_gateway_chunk_preserves_delta_whitespace_and_tool_index_rule() -> None:

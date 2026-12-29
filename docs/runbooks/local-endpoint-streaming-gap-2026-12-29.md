@@ -146,10 +146,15 @@ free-first/cache wiring, endpoint relay, metrics) remain pending and
   (`ports.py`): verbatim `content_delta` (no whitespace stripping),
   tool-call fragments by `tool_call_index` (carried, not yet assembled),
   optional finish reason and usage tokens, and a terminal-only
-  `response` holding the fully validated whole `GatewayResponse`.
-  `ModelGatewayPort.stream_complete` is an optional protocol method with
-  a buffered default (one terminal chunk from `complete()`), so
-  complete-only delegates are unaffected.
+  `response` holding the fully validated whole `GatewayResponse`
+  (a response-bearing chunk must carry a finish reason).
+  `ModelGatewayPort.stream_complete` is an optional protocol
+  declaration with deliberately no protocol-body default — that would
+  be unreachable for structural delegates. The buffered default (one
+  terminal chunk from `complete()`) lives on `TypedGatewayAdapter`,
+  the real base class, so its subclasses inherit it; TierRouter /
+  PolicyGateway / free-first wrappers have no `stream_complete` until
+  stage-4 wiring, and complete-only delegates are unaffected.
 - **Transport (stage 2).** `SafeHttpClient.stream_lines` yields decoded
   lines incrementally under the existing guards (HTTPS/host allowlist,
   pacing, circuit, cumulative size cap aborted mid-stream). Timeout
@@ -173,7 +178,11 @@ chunked transport): first content chunk arrives before the transport
 completes; usage-only chunk handling; malformed-line, tool-delta, and
 truncation fail-closed; 429 retry only pre-first-chunk; size-cap abort
 and iterator-abandon both close the underlying response; port default
-is a single buffered terminal chunk.
+is a single buffered terminal chunk from the real
+`TypedGatewayAdapter` default, and a response-bearing chunk without a
+finish reason is rejected. Suites (serial, CPU-only, threads=1):
+84 passed (streaming + followup2 + ports + local_endpoint),
+69 passed (transports + adapters + lifecycle + invocation_modes).
 
 Live evidence (1 dispatch, maximum_attempts=1, $0 budget ceilings):
 TEXT stream vs `nvidia/nemotron-3.5-super-vl:free` via OpenRouter —

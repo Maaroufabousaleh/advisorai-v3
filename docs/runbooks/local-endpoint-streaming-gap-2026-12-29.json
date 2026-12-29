@@ -52,7 +52,7 @@
   "phase1": {
     "branch": "omp/stream-phase1",
     "stages_done": [
-      "1 port: GatewayChunk + optional ModelGatewayPort.stream_complete with buffered complete-only default",
+      "1 port: GatewayChunk (response-bearing chunk requires finish_reason) + optional ModelGatewayPort.stream_complete declaration (no protocol-body default); buffered default on TypedGatewayAdapter for its subclasses; TierRouter/PolicyGateway/free-first wrappers stage-4-pending",
       "2 transport: SafeHttpClient.stream_lines line-yield with host/pacing/circuit/cumulative-cap guards, per-read timeout preserved, close-on-abandon",
       "3 adapter: OpenAICompatibleGatewayAdapter.stream_complete (TEXT only) with pre-first-chunk 429/503 retry, fail-closed SSE parse, terminal chunk carrying _parse_success-validated GatewayResponse"
     ],
@@ -67,7 +67,7 @@
       "reasoning-delta relay (reasoning_tokens still counted from usage only)"
     ],
     "complete_path_unchanged": "stream: False pin in tests/contracts/test_gateway_followup2.py still passes",
-    "offline_tests": "tests/integrations/test_gateway_streaming.py: incremental yield before completion, usage-only chunk, malformed/tool/truncated fail-closed, pre-first-chunk retry, size-cap mid-stream abort, abandon-close (transport and adapter), port buffered default, chunk whitespace/tool-index rules",
+    "offline_tests": "tests/integrations/test_gateway_streaming.py: incremental yield before completion, usage-only chunk, malformed/tool/truncated fail-closed, pre-first-chunk retry, size-cap mid-stream abort, abandon-close (transport and adapter), TypedGatewayAdapter buffered default on a real instance (single terminal chunk equal to complete(), one dispatch), terminal-chunk finish_reason rule, chunk whitespace/tool-index rules; suites serial threads=1: 84 passed (streaming+followup2+ports+local_endpoint), 69 passed (transports+adapters+lifecycle+invocation_modes)",
     "live": {
       "dispatches": 1,
       "maximum_attempts": 1,
