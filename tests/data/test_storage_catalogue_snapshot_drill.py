@@ -2,6 +2,9 @@
 
 import hashlib
 import json
+import subprocess
+import sys
+from pathlib import Path
 
 import pytest
 
@@ -132,3 +135,66 @@ def test_drill_reports_uncovered_archive_events_honestly(catalogue, tmp_path):
     assert report.uncovered["archive_events"] == 1
     assert "not_rebuilt" in report.coverage["archive_events"]
     assert "not_rebuilt" in report.coverage["placement_decisions"]
+
+
+def _rehashed_missing_field_snapshot(catalogue, tmp_path) -> Path:
+    _seed(catalogue, tmp_path)
+    snapshot_path = tmp_path / "snapshot.json"
+    catalogue.export_snapshot(snapshot_path)
+    payload = json.loads(snapshot_path.read_text())
+    del payload["entries"][0]["dataset_name"]
+    payload["snapshot_sha256"] = hashlib.sha256(_canonical(payload["entries"])).hexdigest()
+    snapshot_path.write_text(json.dumps(payload, sort_keys=True))
+    return snapshot_path
+
+
+def test_import_refuses_rehashed_payload_missing_required_field(catalogue, tmp_path):
+    snapshot_path = _rehashed_missing_field_snapshot(catalogue, tmp_path)
+    with pytest.raises(
+        CatalogueError,
+        match=r"malformed catalogue snapshot entry 0: missing required field\(s\) \['dataset_name'\]",
+    ):
+        StorageCatalogue(tmp_path / "other.sqlite3").import_snapshot(snapshot_path)
+
+
+def test_drill_fail_named_on_rehashed_missing_field(catalogue, tmp_path):
+    snapshot_path = _rehashed_missing_field_snapshot(catalogue, tmp_path)
+    report = run_snapshot_drill(catalogue, snapshot_path, tmp_path / "rebuilt.sqlite3")
+    assert report.verdict == "FAIL"
+    named = [
+        d
+        for d in report.diffs
+        if "snapshot_import_refused" in d
+        and "malformed catalogue snapshot entry 0" in d
+        and "dataset_name" in d
+    ]
+    assert named, report.diffs
+
+
+def test_drill_script_fail_json_no_traceback_on_missing_field(catalogue, tmp_path):
+    snapshot_path = _rehashed_missing_field_snapshot(catalogue, tmp_path)
+    script = Path(__file__).resolve().parents[2] / "scripts" / "storage_catalogue_snapshot_drill.py"
+    result = subprocess.run(
+        [
+            sys.executable,
+            str(script),
+            "--db",
+            str(tmp_path / "catalogue.sqlite3"),
+            "--snapshot",
+            str(snapshot_path),
+            "--rebuilt-db",
+            str(tmp_path / "rebuilt.sqlite3"),
+        ],
+        capture_output=True,
+        text=True,
+        timeout=120,
+        check=False,
+    )
+    assert result.returncode == 1
+    assert "Traceback" not in result.stderr
+    payload = json.loads(result.stdout)
+    assert payload["verdict"] == "FAIL"
+    assert any(
+        "malformed catalogue snapshot entry 0" in d and "dataset_name" in d
+        for d in payload["diffs"]
+    )

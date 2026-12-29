@@ -937,6 +937,10 @@ class StorageCatalogue:
                 payload = json.loads(Path(source).read_text(encoding="utf-8"))
             except (OSError, ValueError) as exc:
                 raise CatalogueError(f"unreadable catalogue snapshot {source}: {exc}") from exc
+            if not isinstance(payload, dict):
+                raise CatalogueError(
+                    f"malformed catalogue snapshot {source}: expected JSON object, got {type(payload).__name__}"
+                )
             if payload.get("schema") != SNAPSHOT_SCHEMA:
                 raise CatalogueError(f"snapshot schema mismatch: {payload.get('schema')!r}")
             raw_entries = payload.get("entries")
@@ -954,8 +958,32 @@ class StorageCatalogue:
         if "count" in payload and payload["count"] != len(entries):
             raise CatalogueError("catalogue snapshot count mismatch; refusing import")
         created = existing = 0
-        for raw in entries:
-            _, was_created = self.register(CatalogueEntry.from_dict(dict(raw)))
+        for index, raw in enumerate(entries):
+            # Structure errors (missing required fields, wrong types) are
+            # data errors, not programming errors: name them and refuse
+            # as CatalogueError so CLI/drill callers fail cleanly instead
+            # of leaking a TypeError traceback.
+            if not isinstance(raw, dict):
+                raise CatalogueError(
+                    f"malformed catalogue snapshot entry {index}: "
+                    f"expected JSON object, got {type(raw).__name__}"
+                )
+            missing = [f for f in ("dataset_id", "dataset_name", "sha256") if f not in raw]
+            if missing:
+                raise CatalogueError(
+                    f"malformed catalogue snapshot entry {index}: "
+                    f"missing required field(s) {missing} "
+                    f"(sha256={raw.get('sha256')!r} version={raw.get('version')!r})"
+                )
+            try:
+                _, was_created = self.register(CatalogueEntry.from_dict(dict(raw)))
+            except CatalogueError:
+                raise
+            except (TypeError, ValueError) as exc:
+                raise CatalogueError(
+                    f"malformed catalogue snapshot entry {index}: {exc} "
+                    f"(sha256={raw.get('sha256')!r} version={raw.get('version')!r})"
+                ) from exc
             created += was_created
             existing += not was_created
         return {"created": created, "existing": existing, "total": len(entries)}
