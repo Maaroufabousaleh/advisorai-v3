@@ -1062,3 +1062,16 @@ Deterministic dissent fill (#364) + per-role gating (#367) with live
 proofs (#365/#368) stand. Skeptic model-side retention remains FAIL
 across super-vl/nano/de-primed (#361/#362); GLM/intellect retry queued.
 Campaign 5 deferred. Kronos GPU bench still blocked by hold file.
+
+## ATT20 continuation (#371-#372) — 2026-12-29, safety protocol holds
+
+#371 `c6b7cba` ATT19 log. #372 `f2336e0` GLM-5.3 skeptic retry:
+unavailable (429 persists across both authorized legs; packet (b) not
+attempted per stop rule) — native-retention question still unanswered,
+deterministic fill (#364/#367, live #365/#368) remains the surfacing
+mechanism. Phase-acceptance CI flake on first run (quiet-canary test,
+docs-only diff); rerun green, noted for monitoring.
+
+Next: Qlib corrected screening (bounded, informational-only). Still
+blocked: Kronos GPU bench (hold file). Deferred: Campaign 5.
+Owner-only: P06 arming, IBKR, BEA rotation, cooling/power check.
