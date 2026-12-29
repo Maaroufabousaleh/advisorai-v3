@@ -1,0 +1,62 @@
+{
+  "schema": "advisorai.storage-s4-catalogue-snapshots-evidence.v1",
+  "date": "2026-12-29",
+  "base_commit": "299f82155e11ac28aec7e53037990960a53a1663",
+  "branch": "omp/storage-s4-snapshots",
+  "module": "src/advisorai/lake/catalogue.py",
+  "script": "scripts/storage_catalogue_snapshot_drill.py",
+  "cli": "scripts/storage_catalogue.py",
+  "tests": "tests/data/test_storage_catalogue_snapshot_drill.py",
+  "immutable_snapshot_write": {
+    "pattern": "qualify_rclone_archive._write_immutable_evidence: open(xb), flush+fsync file, fsync parent dir",
+    "previous_behavior": "export_snapshot wrote a .tmp file then os.replace, silently overwriting an existing snapshot despite the exclusive-create docstring",
+    "new_behavior": "exclusive-create via _write_immutable_bytes; existing destination raises CatalogueError and is left byte-identical"
+  },
+  "drill": {
+    "flow": "export snapshot -> rebuild into fresh DB from snapshot -> verify row-count + per-entry (sha256, version) field equality incl. tickers child rows + query spot-checks (by sha256, checksum prefix, dataset name, ticker when present)",
+    "verdict_rule": "PASS only when diffs empty; any mismatch/tamper/refusal is a named diff and exit 1",
+    "fresh_paths_only": "existing rebuilt DB, existing report, or rebuilt path colliding with source/snapshot are refused, never wiped"
+  },
+  "coverage": {
+    "catalogue_entries": "compared",
+    "catalogue_tickers": "compared via entry tickers (child rows rebuilt by import)",
+    "placement_decisions": "not_in_snapshot_schema_v1_not_rebuilt",
+    "archive_events": "not_in_snapshot_schema_v1_not_rebuilt",
+    "note": "snapshot schema v1 carries entries only; source counts for decisions/events are reported under uncovered so PASS is never full-DB equality"
+  },
+  "evidence_run": {
+    "source": "read-only sqlite backup copy of /tmp/omp-storage-s3-evidence/catalogue.sqlite3 at /tmp/omp-storage-s4-evidence-drill/catalogue-copy.sqlite3 (469 rows); no real catalogue DB written",
+    "snapshot_path": "/tmp/omp-storage-s4-evidence-drill/snapshot.json",
+    "snapshot_sha256": "89456e12019db0e56ee642c93c89b3af753916cca3f13889d386034442432cf5",
+    "snapshot_file_sha256": "492016b052f5cfd33a9c0d2cef1e8bf6ae5fcac6a88b40185311659b8c399bab",
+    "rebuilt_db": "/tmp/omp-storage-s4-evidence-drill/rebuilt.sqlite3",
+    "verdict": "PASS",
+    "mode": "export_then_rebuild",
+    "source_count": 469,
+    "rebuilt_count": 469,
+    "import_outcome": {"created": 469, "existing": 0, "total": 469},
+    "source_ticker_rows": 0,
+    "rebuilt_ticker_rows": 0,
+    "uncovered": {"placement_decisions": 0, "archive_events": 0},
+    "spot_checks": [
+      {"name": "by_sha256", "source_count": 1, "rebuilt_count": 1, "ok": true},
+      {"name": "by_checksum_prefix", "source_count": 1, "rebuilt_count": 1, "ok": true},
+      {"name": "by_dataset_name (finbert-minilm)", "source_count": 5, "rebuilt_count": 5, "ok": true}
+    ],
+    "diffs": [],
+    "notes": "S3 evidence catalogue carries no tickers, so the by_ticker spot-check was not applicable in this run; it is covered synthetically. Re-running the script against the same rebuilt path correctly FAILs (rebuilt_db_already_exists, exit 1)."
+  },
+  "tests_run": {
+    "command": "CUDA_VISIBLE_DEVICES=\"\" OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 nice -n 15 python -m pytest tests/data/test_storage_catalogue_snapshot_drill.py tests/data/test_storage_catalogue.py -q",
+    "result": "15 passed (6 new S4 + 9 existing S3)",
+    "new_tests": [
+      "test_export_snapshot_refuses_to_overwrite_existing",
+      "test_drill_pass_on_synthetic_catalogue",
+      "test_drill_fail_names_tampered_rehashed_row (FAIL diff names sha256/version + dataset_name field)",
+      "test_drill_fail_on_tampered_snapshot_sha (snapshot_sha256_mismatch, no rebuild attempted)",
+      "test_drill_refuses_existing_rebuilt_db",
+      "test_drill_reports_uncovered_archive_events_honestly"
+    ],
+    "adjacent": "test_storage_placement.py + test_storage_archival.py -k snapshot: 3 passed"
+  }
+}
