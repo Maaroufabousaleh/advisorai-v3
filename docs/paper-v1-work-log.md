@@ -1198,3 +1198,19 @@ deferred). No incremental claim made.
 
 Next: streaming phase-3 tool-delta assembly. Still blocked: Kronos
 GPU bench (hold file). Owner-only: P06, IBKR, BEA, cooling check.
+
+## ATT30 continuation (#393-#394) — 2026-12-29, safety protocol holds
+
+#393 `90182d7` ATT29 log. #394 `aedb99c` streaming phase-3
+(tool-delta): fragment assembly by index fail-closed (name
+redefinition, index gaps, truncated args), conjunction attestation
+across wrappers, harness passthrough, endpoint tools-stream guard;
+reviewer fixes for pre-relay name conflict + id-less synthesis
+consistency. Live Hermes incremental tool leg PASS (2/2 dispatches
+$0, pairing intact, validator passed). Streaming trilogy complete:
+TEXT (phase-2) + tools (phase-3) incremental; structured-output
+streaming remains explicitly refused (terminal validation design).
+
+Still blocked: Kronos GPU bench (hold file). Deferred: Campaign 5
+(no new hypothesis source), structured streaming. Owner-only: P06
+arming, IBKR, BEA rotation, cooling/power check.
