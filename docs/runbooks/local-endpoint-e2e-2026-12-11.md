@@ -279,3 +279,104 @@ reproduced offline above; Meta's 400 on that shape in #327 is thereby
 explained without further spend. Clean Hermes 2-turn completion
 remains gated on muse call-1 tool-argument validity, a separate
 known flake, not on message translation.
+
+## Addendum — clean 2-turn follow-up after #333/#342 (2026-12-28)
+
+Base: `origin/main` at `7f178ef` (includes #333 tool-pairing fix and
+#342 super-vl re-pin after muse retirement), branch `omp/hermes-2turn`.
+Evidence: `local-endpoint-e2e-hermes-2turn-2026-12-28.json` (run 1) and
+`local-endpoint-e2e-hermes-2turn-run2-2026-12-28.json` (run 2, after the
+relay fix below). Both runs: `--direct-streaming`, hermes-only,
+primary `nvidia/nemotron-3.5-super-vl:free`, 120 s Hermes wall cap,
+same #327/#322 task + validator. **Verdict: clean 2-turn completion
+NOT achieved** — turn 1 never produced a tool call in either run, so
+turn 2 (and live wire pairing) was never reached. Per-leg attribution
+below; one shipped defect found and fixed in this change.
+
+### Harness changes (this branch)
+
+- Delegate log now records sanitized per-message tool-pairing shape
+  (`tool_calls[{id,name}]`, `tool_call_id`, `name`; no content beyond
+  the existing sha/chars) so a reached turn 2 would prove pairing on
+  the wire from evidence alone.
+- Fallback chain excludes the retired muse slug unless explicitly
+  pinned (super-vl primary → `[super-vl, lfm]`).
+
+### Run 1 — relay socket-timeout defect (fixed in this change)
+
+1 dispatch counted at delegate entry, no outcome recorded (delegate
+still in flight when evidence was written; counted as 1 dispatched,
+$0). Hermes: `API call failed after 1 retries: Connection error.`
+after 68.7 s; artifact missing; prompt verbatim
+(`prompt_verbatim_in_user_message=true`, system 5165 ch + user 869 ch,
+tools `[patch, read_file, search_files, write_file]` reached the
+delegate intact). This reproduces the #322 runs 4–5 "~70 s super-vl
+hang" — now root-caused offline: both relay connect paths left a 30 s
+socket timeout on the pump socket (`socket.create_connection(timeout=30)`
+leaves it set; the sandbox UDS side set it explicitly), so any
+response idle >30 s was severed mid-pump by the relay itself,
+regardless of the Hermes-side `HERMES_*_TIMEOUT=900` envs (verified
+present in the child env). Fast models (muse ~4 s in #327) never
+tripped it; slow buffered-SSE generations always did.
+
+Fix: `_connect_tcp_blocking` / `_connect_uds_blocking` in
+`src/advisorai/capabilities/loopback_relay.py` clear the timeout
+after connect (30 s bounds connect only; pumps block indefinitely),
+with regression test `test_relay_connect_helpers_clear_connect_timeout`.
+Full relay suite: 11 passed.
+
+### Run 2 — provider/model blank-content (turn 1), turn 2 not reached
+
+With the relay fix, Hermes ran 99.3 s and received the typed endpoint
+502 (`configured gateway delegate failed`) instead of a severed
+connection — the relay defect no longer fires. Delegate outcome:
+`FreeRouteError`, `failure_reason=blank_content_length`, rotated
+super-vl → LFM (2 upstream attempts, both $0):
+
+| Attempt | Model | Latency | error_type | finish | reasoning_tokens |
+|---|---|---|---|---|---|
+| 1 | `nvidia/nemotron-3.5-super-vl:free` | 17 187 ms | `blank_content` / `blank_content_length` | `length` | 1024 |
+| 2 | `liquid/lfm-3-1.7b:free` | 6 878 ms | `blank_content` / `blank_content_length` | `length` | 1024 |
+
+Both reasoning models exhausted the endpoint generation budget
+(1024 output tokens) on reasoning tokens and returned empty content
+— no tool call was ever issued, so Hermes wrote no artifact
+(`validator=failed:hermes_artifact_missing`, `api_calls=1,
+failed=true`). Attribution: **provider/model-side** (reasoning-budget
+exhaustion at the harness's 1024-token generation cap), not endpoint
+translation (prompt/tools reached the delegate verbatim; typed 502
+surfaced correctly) and not Hermes (surfaced the 502 terminally,
+`api_max_retries: 0`).
+
+### Budget accounting (≤4 counted at dispatch, ≥20 s spacing, $0)
+
+| Run | Dispatches | What |
+|---|---|---|
+| 1 | 1 | super-vl dispatched, relay-severed at 30 s idle; outcome unobservable (worst case the orphaned delegate completed rotation attempts after evidence snapshot — counted as 1, the dispatch-counted convention; even worst-case total stays ≤4) |
+| 2 | 2 | super-vl blank/length (17.2 s) → LFM blank/length (6.9 s) |
+| **Total** | **3 / 4** | billed/estimated sums 0.0 both runs; `secret_values_absent_from_evidence=true`; endpoint stopped, port 4000 verified free after each run |
+
+Remaining budget (1) deliberately unspent: a clean 2-turn needs ≥2
+further dispatches, and re-running unchanged would repeat the
+1024-token reasoning exhaustion deterministically.
+
+### What stands between here and a clean 2-turn (not done here)
+
+- Generation budget for the Hermes leg: 1024 output tokens is below
+  these reasoning models' spend before first content token. Raising
+  the harness endpoint budget (and/or a non-reasoning primary) is the
+  next bounded attempt; needs a fresh ≤4 budget.
+- Live wire pairing (turn-2 `tool_calls` + `tool_call_id`) remains
+  proven offline by the #333 tests and the #327 direct-provider
+  replay (HTTP 200 on the fixed shape); this session's added shape
+  capture will evidence it live once a turn 1 tool call succeeds.
+
+### Reproduce (bounded, gated)
+
+```bash
+ADVISORAI_RUN_LOCAL_ENDPOINT_E2E=1 python scripts/run_local_endpoint_e2e.py \
+  --phases hermes-only --direct-streaming --max-upstream-attempts 4 \
+  --hermes-wall-seconds 120 \
+  --primary-model nvidia/nemotron-3.5-super-vl:free \
+  --evidence-out docs/runbooks/local-endpoint-e2e-hermes-2turn-2026-12-28.json
+```
