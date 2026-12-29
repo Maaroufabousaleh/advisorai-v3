@@ -255,6 +255,32 @@ def test_no_verified_free_candidate_fails_closed_without_any_dispatch():
     assert transport.calls == []
 
 
+def test_retired_slug_fails_closed_typed_never_paid_fallback():
+    # meta/muse-ember-1.1:free was retired upstream (HTTP 404): absent
+    # from the live catalogue and only its priced slug remains. A caller
+    # still pinned to it must get the typed fail-closed error with zero
+    # dispatch — never a silent substitution of the paid model.
+    retired = "meta/muse-ember-1.1:free"
+    transport = FakeTransport({})
+    catalogue = catalogue_payload(
+        {"meta/muse-ember-1.1": ("0.00000007", "0.00000035"), NEXT: ("0", "0")}
+    )
+    adapter = make_adapter(
+        transport,
+        catalogue,
+        pinned_model=retired,
+        candidate_models=(retired,),
+        route=template_route(retired),
+    )
+
+    with pytest.raises(FreeRouteError) as excinfo:
+        adapter.complete(make_request(template_route(retired)))
+
+    assert excinfo.value.reason == "no_verified_free_candidate"
+    assert excinfo.value.no_cross_provider_fallback is True
+    assert transport.calls == []
+
+
 def test_paid_response_is_rejected_not_returned():
     transport = FakeTransport({PINNED: [{"billed_cost_usd": 0.01}], ROUTER: [{}]})
     adapter = make_adapter(transport, FREE_CATALOGUE, recorder=GatewayRecorder())
@@ -614,13 +640,15 @@ def test_route_profile_free_first_rejects_paid_style_admission():
 
 def test_default_chain_contains_explicit_ids_only_no_router_alias():
     assert DEFAULT_FREE_FALLBACK_MODELS == (
-        "meta/muse-ember-1.1:free",
         "nvidia/nemotron-3.5-super-vl:free",
         "liquid/lfm-3-1.7b:free",
     )
+    # Upstream retired this slug (HTTP 404); it must not be re-pinned and
+    # its paid counterpart must never be substituted silently.
+    assert "meta/muse-ember-1.1:free" not in DEFAULT_FREE_FALLBACK_MODELS
     assert ROUTER not in DEFAULT_FREE_FALLBACK_MODELS
     adapter = FreeFirstGatewayAdapter(
-        route=template_route(),
+        route=template_route(DEFAULT_FREE_FALLBACK_MODELS[0]),
         transport=FakeTransport({}),
         catalogue=FREE_CATALOGUE,
     )

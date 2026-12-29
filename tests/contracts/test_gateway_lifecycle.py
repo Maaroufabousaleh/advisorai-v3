@@ -385,7 +385,8 @@ def test_run_lifecycle_end_to_end_no_route_mutation(tmp_path: Path) -> None:
     assert summary["flips"][0]["normalized_id"] == "meta/muse-ember-1.1:free"
     # v1 never hot-swaps production routes.
     assert free_route.DEFAULT_FREE_FALLBACK_MODELS == chain_before
-    assert "meta/muse-ember-1.1:free" in free_route.DEFAULT_FREE_FALLBACK_MODELS
+    assert "nvidia/nemotron-3.5-super-vl:free" in free_route.DEFAULT_FREE_FALLBACK_MODELS
+    assert "meta/muse-ember-1.1:free" not in free_route.DEFAULT_FREE_FALLBACK_MODELS
 
 
 def test_run_lifecycle_requires_exactly_one_source(tmp_path: Path) -> None:
