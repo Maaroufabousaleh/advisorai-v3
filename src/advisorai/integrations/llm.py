@@ -69,6 +69,14 @@ _REMOTE_SAFE_GENERATION_BUDGET = GenerationBudget(
 class OpenAICompatibleGatewayAdapter(TypedGatewayAdapter):
     """A single admitted direct route; no fallback or trading authority is implicit."""
 
+    # Tool-delta streaming capability, distinct from plain TEXT streaming:
+    # ``stream_complete`` assembles provider tool-call fragments by index
+    # and validates the whole call through the unchanged ``_parse_success``
+    # path. Delegates without this attestation must stay on the buffered
+    # ``complete()`` rendering at callers (endpoint guard), never relayed
+    # incrementally.
+    supports_tool_streaming = True
+
     # TierRouter attestation: this adapter can bill (paid prices are
     # configured per route); it never attests zero-price by itself.
     paid_capability = True
@@ -273,17 +281,20 @@ class OpenAICompatibleGatewayAdapter(TypedGatewayAdapter):
         )
 
     def stream_complete(self, request: GatewayRequest) -> Iterator[GatewayChunk]:
-        """Yield incremental TEXT-mode chunks from the provider SSE stream.
+        """Yield incremental chunks from the provider SSE stream.
 
-        Phase 1 scope, deliberately narrow: TEXT invocation mode only (no
-        tools, no structured output, no tool-delta assembly — a tool delta
-        from the provider fails closed), reasoning deltas are not relayed,
-        and ``complete()`` is untouched. Retries (429/503) happen only
-        before the first chunk is yielded; after that any transport or
-        parse failure terminates the stream with ``GatewayTransportError``
-        and no terminal chunk. The terminal chunk carries the validated
-        whole ``GatewayResponse`` built by the same ``_parse_success``
-        checks as the complete path over the assembled deltas.
+        Admitted shapes: TEXT mode without tools, and tool-bearing
+        TOOL_OPTIONAL/TOOL_REQUIRED modes without structured output
+        (phase-3 tool-delta streaming). Structured-output streaming stays
+        fail-closed. Tool-call fragments are assembled by ``index`` across
+        chunks (id/name capture, arguments concatenated verbatim) and the
+        terminal chunk carries fully assembled ``tool_calls`` validated by
+        the unchanged ``_parse_success`` path; malformed, conflicting, or
+        index-gapped fragments fail closed. Reasoning deltas are not
+        relayed, and ``complete()`` is untouched. Retries (429/503) happen
+        only before the first chunk is yielded; after that any transport
+        or parse failure terminates the stream with
+        ``GatewayTransportError`` and no terminal chunk.
         """
         if request.route != self.route:
             raise ValueError(
@@ -293,18 +304,27 @@ class OpenAICompatibleGatewayAdapter(TypedGatewayAdapter):
             raise PermissionError(f"{self.name} refuses secret or credential-class requests")
         if request.privacy_class != self.privacy_class:
             raise PermissionError(f"{self.name} refuses privacy class {request.privacy_class}")
-        if request.invocation_mode is not GatewayInvocationMode.TEXT:
+        if request.invocation_mode is GatewayInvocationMode.STRUCTURED_OUTPUT:
             raise GatewayTransportError(
-                "streaming is admitted for TEXT mode only in phase 1",
+                "structured-output streaming is not admitted",
                 failure_metadata={
                     "error_type": "unsupported_streaming_mode",
                     "invocation_mode": request.invocation_mode.value,
                 },
                 no_cross_provider_fallback=True,
             )
-        if request.tools:
+        if request.response_format_with_tools_admitted:
             raise GatewayTransportError(
-                "streaming phase 1 does not admit tool-bearing TEXT requests",
+                "combined tools and structured-output streaming is not admitted",
+                failure_metadata={
+                    "error_type": "unsupported_streaming_mode",
+                    "invocation_mode": request.invocation_mode.value,
+                },
+                no_cross_provider_fallback=True,
+            )
+        if request.invocation_mode is GatewayInvocationMode.TEXT and request.tools:
+            raise GatewayTransportError(
+                "TEXT mode does not dispatch tools; streaming refuses tool-bearing TEXT requests",
                 failure_metadata={"error_type": "unsupported_streaming_tools"},
                 no_cross_provider_fallback=True,
             )
@@ -368,6 +388,7 @@ class OpenAICompatibleGatewayAdapter(TypedGatewayAdapter):
                     timeout_seconds=remaining,
                 )
                 content_parts: list[str] = []
+                tool_fragments: dict[int, dict[str, object]] = {}
                 finish_reason: str | None = None
                 usage: Mapping[str, object] | None = None
                 provider_request_id: str | None = None
@@ -485,16 +506,177 @@ class OpenAICompatibleGatewayAdapter(TypedGatewayAdapter):
                             attempt_metadata=attempt_metadata,
                             no_cross_provider_fallback=True,
                         )
-                    if delta.get("tool_calls"):
-                        raise GatewayTransportError(
-                            "direct model gateway stream returned unexpected tool calls",
-                            failure_metadata={
-                                "error_type": "unexpected_tool_calls",
-                                "attempt": attempt_number,
-                            },
-                            attempt_metadata=attempt_metadata,
-                            no_cross_provider_fallback=True,
-                        )
+                    fragment_chunks: list[GatewayChunk] = []
+                    raw_tool_calls = delta.get("tool_calls")
+                    # Present-but-null carries no fragments (normal on
+                    # content chunks). A present non-list value is
+                    # malformed even when falsy (0, "", {}); an empty list
+                    # carries no fragments and the terminal
+                    # ``_parse_success`` validation decides whether a
+                    # finish without calls is acceptable.
+                    if raw_tool_calls is not None:
+                        if not isinstance(raw_tool_calls, list):
+                            raise GatewayTransportError(
+                                "direct model gateway stream tool fragments must be a list",
+                                failure_metadata={
+                                    "error_type": "malformed_tool_fragment",
+                                    "attempt": attempt_number,
+                                },
+                                attempt_metadata=attempt_metadata,
+                                no_cross_provider_fallback=True,
+                            )
+                        if raw_tool_calls and not request.tools:
+                            raise GatewayTransportError(
+                                "direct model gateway stream returned unexpected tool calls",
+                                failure_metadata={
+                                    "error_type": "unexpected_tool_calls",
+                                    "attempt": attempt_number,
+                                },
+                                attempt_metadata=attempt_metadata,
+                                no_cross_provider_fallback=True,
+                            )
+                        for item in raw_tool_calls:
+                            if not isinstance(item, Mapping):
+                                raise GatewayTransportError(
+                                    "direct model gateway stream tool fragment must be an object",
+                                    failure_metadata={
+                                        "error_type": "malformed_tool_fragment",
+                                        "attempt": attempt_number,
+                                    },
+                                    attempt_metadata=attempt_metadata,
+                                    no_cross_provider_fallback=True,
+                                )
+                            index = item.get("index")
+                            if (
+                                isinstance(index, bool)
+                                or not isinstance(index, int)
+                                or index < 0
+                            ):
+                                raise GatewayTransportError(
+                                    "direct model gateway stream tool fragment has no valid index",
+                                    failure_metadata={
+                                        "error_type": "malformed_tool_fragment",
+                                        "attempt": attempt_number,
+                                    },
+                                    attempt_metadata=attempt_metadata,
+                                    no_cross_provider_fallback=True,
+                                )
+                            raw_type = item.get("type")
+                            if raw_type is not None and (
+                                not isinstance(raw_type, str)
+                                or raw_type.strip().lower() != "function"
+                            ):
+                                raise GatewayTransportError(
+                                    "direct model gateway stream tool fragment type is malformed",
+                                    failure_metadata={
+                                        "error_type": "malformed_tool_fragment",
+                                        "attempt": attempt_number,
+                                    },
+                                    attempt_metadata=attempt_metadata,
+                                    no_cross_provider_fallback=True,
+                                )
+                            raw_id = item.get("id")
+                            id_delta: str | None = None
+                            if raw_id is not None:
+                                if not isinstance(raw_id, str) or not raw_id.strip():
+                                    raise GatewayTransportError(
+                                        "direct model gateway stream tool fragment id is malformed",
+                                        failure_metadata={
+                                            "error_type": "malformed_tool_fragment",
+                                            "attempt": attempt_number,
+                                        },
+                                        attempt_metadata=attempt_metadata,
+                                        no_cross_provider_fallback=True,
+                                    )
+                                id_delta = raw_id.strip()
+                            function = item.get("function")
+                            if function is None:
+                                function = {}
+                            if not isinstance(function, Mapping):
+                                raise GatewayTransportError(
+                                    "direct model gateway stream tool fragment function is malformed",
+                                    failure_metadata={
+                                        "error_type": "malformed_tool_fragment",
+                                        "attempt": attempt_number,
+                                    },
+                                    attempt_metadata=attempt_metadata,
+                                    no_cross_provider_fallback=True,
+                                )
+                            name_delta = function.get("name")
+                            if name_delta is not None and not isinstance(name_delta, str):
+                                raise GatewayTransportError(
+                                    "direct model gateway stream tool fragment name is malformed",
+                                    failure_metadata={
+                                        "error_type": "malformed_tool_fragment",
+                                        "attempt": attempt_number,
+                                    },
+                                    attempt_metadata=attempt_metadata,
+                                    no_cross_provider_fallback=True,
+                                )
+                            arguments_delta = function.get("arguments")
+                            if arguments_delta is not None and not isinstance(
+                                arguments_delta, str
+                            ):
+                                raise GatewayTransportError(
+                                    "direct model gateway stream tool fragment arguments are malformed",
+                                    failure_metadata={
+                                        "error_type": "malformed_tool_fragment",
+                                        "attempt": attempt_number,
+                                    },
+                                    attempt_metadata=attempt_metadata,
+                                    no_cross_provider_fallback=True,
+                                )
+                            entry = tool_fragments.setdefault(
+                                index, {"id": None, "name": [], "arguments": []}
+                            )
+                            if id_delta is not None:
+                                if entry["id"] is not None and entry["id"] != id_delta:
+                                    raise GatewayTransportError(
+                                        "direct model gateway stream tool fragment id conflicts",
+                                        failure_metadata={
+                                            "error_type": "malformed_tool_fragment",
+                                            "attempt": attempt_number,
+                                        },
+                                        attempt_metadata=attempt_metadata,
+                                        no_cross_provider_fallback=True,
+                                    )
+                                entry["id"] = id_delta
+                            if name_delta:
+                                name_parts = entry["name"]
+                                assert isinstance(name_parts, list)
+                                if name_parts:
+                                    # Name is sent once (first fragment)
+                                    # in the OpenAI delta shape; any later
+                                    # name fragment — identical repeat or a
+                                    # different value — is a redefinition
+                                    # and fails closed here, before the
+                                    # fragment can be relayed, rather than
+                                    # corrupting the assembled name and
+                                    # failing only at terminal validation.
+                                    raise GatewayTransportError(
+                                        "direct model gateway stream tool fragment redefines name",
+                                        failure_metadata={
+                                            "error_type": "malformed_tool_fragment",
+                                            "attempt": attempt_number,
+                                        },
+                                        attempt_metadata=attempt_metadata,
+                                        no_cross_provider_fallback=True,
+                                    )
+                                name_parts.append(name_delta)
+                            if arguments_delta:
+                                argument_parts = entry["arguments"]
+                                assert isinstance(argument_parts, list)
+                                argument_parts.append(arguments_delta)
+                            fragment_chunks.append(
+                                GatewayChunk(
+                                    request_id=request.request_id,
+                                    tool_call_index=index,
+                                    tool_call_id=id_delta,
+                                    tool_call_name_delta=name_delta or "",
+                                    tool_call_arguments_delta=arguments_delta or "",
+                                    provider_request_id=provider_request_id,
+                                )
+                            )
                     raw_content = delta.get("content")
                     if raw_content is None:
                         content_delta = ""
@@ -528,6 +710,9 @@ class OpenAICompatibleGatewayAdapter(TypedGatewayAdapter):
                             finish_reason=chunk_finish,
                             provider_request_id=provider_request_id,
                         )
+                    for fragment_chunk in fragment_chunks:
+                        yielded = True
+                        yield fragment_chunk
                 if not done:
                     raise GatewayTransportError(
                         "direct model gateway stream ended before [DONE]",
@@ -548,6 +733,38 @@ class OpenAICompatibleGatewayAdapter(TypedGatewayAdapter):
                         attempt_metadata=attempt_metadata,
                         no_cross_provider_fallback=True,
                     )
+                assembled_calls: list[dict[str, object]] = []
+                if tool_fragments:
+                    indices = sorted(tool_fragments)
+                    if indices != list(range(len(indices))):
+                        raise GatewayTransportError(
+                            "direct model gateway stream tool call indices have a gap",
+                            failure_metadata={
+                                "error_type": "tool_call_index_gap",
+                                "attempt": attempt_number,
+                            },
+                            attempt_metadata=attempt_metadata,
+                            no_cross_provider_fallback=True,
+                        )
+                    for index in indices:
+                        entry = tool_fragments[index]
+                        name_parts = entry["name"]
+                        argument_parts = entry["arguments"]
+                        assert isinstance(name_parts, list)
+                        assert isinstance(argument_parts, list)
+                        assembled_call: dict[str, object] = {
+                            "type": "function",
+                            "function": {
+                                "name": "".join(name_parts),
+                                "arguments": "".join(argument_parts) or "{}",
+                            },
+                        }
+                        if isinstance(entry["id"], str):
+                            assembled_call["id"] = entry["id"]
+                        assembled_calls.append(assembled_call)
+                assembled_message: dict[str, object] = {"content": "".join(content_parts)}
+                if assembled_calls:
+                    assembled_message["tool_calls"] = assembled_calls
                 assembled: dict[str, object] = {
                     "id": provider_request_id,
                     "model": top_level_model,
@@ -557,7 +774,7 @@ class OpenAICompatibleGatewayAdapter(TypedGatewayAdapter):
                     "openrouter_metadata": routing_metadata,
                     "choices": [
                         {
-                            "message": {"content": "".join(content_parts)},
+                            "message": assembled_message,
                             "finish_reason": finish_reason,
                         }
                     ],
@@ -665,8 +882,8 @@ class OpenAICompatibleGatewayAdapter(TypedGatewayAdapter):
         """Build the terminal whole response from a ``_parse_success`` result.
 
         Mirrors the field mapping ``TypedGatewayAdapter.complete`` applies
-        to the same result shape, restricted to phase-1 TEXT results (no
-        tool calls, no typed payload).
+        to the same result shape, including assembled tool calls and any
+        typed payload ``_parse_success`` produced.
         """
         actual_route = self.route.model_copy(
             update={
@@ -682,11 +899,11 @@ class OpenAICompatibleGatewayAdapter(TypedGatewayAdapter):
             route=actual_route,
             requested_route=self.route,
             content=str(result["content"]),
-            typed_payload=None,
-            tool_calls=(),
+            typed_payload=result["typed_payload"],  # type: ignore[arg-type]
+            tool_calls=tuple(result["tool_calls"]),  # type: ignore[arg-type]
             invocation_mode=request.invocation_mode,
-            tool_used=False,
-            tool_called=False,
+            tool_used=bool(result["tool_calls"]),
+            tool_called=bool(result["tool_calls"]),
             tool_execution_status=ToolExecutionStatus.NOT_EXECUTED,
             latency_ms=latency_ms,
             input_tokens=int(result["input_tokens"]),  # type: ignore[arg-type]

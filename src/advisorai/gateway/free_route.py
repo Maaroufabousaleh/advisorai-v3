@@ -837,6 +837,31 @@ class FreeFirstGatewayAdapter:
             breaker_threshold, cooldown_seconds=breaker_cooldown_seconds, clock=clock
         )
         self._adapter_cache: dict[str, ModelGatewayPort] = {}
+        self._tool_streaming_probe: bool | None = None
+
+    @property
+    def supports_tool_streaming(self) -> bool:
+        """True only when the factory-built delegates attest tool streaming.
+
+        Transport-based delegates are plain ``TypedGatewayAdapter``s (no
+        attestation) and stay buffered at callers. The probe builds one
+        delegate for the template route (no dispatch) and caches the
+        verdict; any probe failure fails closed to buffered.
+        """
+        if getattr(self, "_tool_streaming_probe", None) is not None:
+            return self._tool_streaming_probe
+        if self._adapter_factory is None:
+            self._tool_streaming_probe = False
+            return False
+        try:
+            probe = self._adapter_factory(self.route)
+        except Exception:
+            self._tool_streaming_probe = False
+            return False
+        self._tool_streaming_probe = (
+            getattr(probe, "supports_tool_streaming", False) is True
+        )
+        return self._tool_streaming_probe
 
     def with_candidate_chain(self, models: Sequence[str]) -> FreeFirstGatewayAdapter:
         """Shallow copy with a replaced fallback chain (shared scheduler state)."""

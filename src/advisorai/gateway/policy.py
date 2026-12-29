@@ -1558,6 +1558,28 @@ class PolicyGateway:
                     self.recorder.record_call(attempt_request, attempt)
             raise
 
+    @property
+    def supports_tool_streaming(self) -> bool:
+        """True only when every selectable delegate attests tool streaming.
+
+        Conservative conjunction: any complete-only delegate in the
+        profile set keeps tools-bearing streams on the caller's buffered
+        rendering instead of risking a mid-stream refusal.
+        """
+        delegates: tuple[object, ...]
+        if self.profiles:
+            delegates = tuple(profile.adapter for profile in self.profiles)
+        else:
+            delegates = tuple(
+                adapter
+                for adapter in (self.contributor, self.private)
+                if adapter is not None
+            )
+        return bool(delegates) and all(
+            getattr(delegate, "supports_tool_streaming", False) is True
+            for delegate in delegates
+        )
+
     def stream_complete(
         self,
         request: GatewayRequest,
