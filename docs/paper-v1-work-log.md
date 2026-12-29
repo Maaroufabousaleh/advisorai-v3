@@ -1133,3 +1133,15 @@ turnover/IC-floor legs failed — hypothesis-generating, not a tuning
 license); GLM/intellect skeptic retry on quota reset; weekly
 lifecycle rhythm. Kronos GPU bench blocked by owner hold file.
 Owner-only: P06 arming, IBKR, BEA rotation, cooling/power check.
+
+## ATT25 continuation (#383-#384) — 2026-12-29, safety protocol holds
+
+#383 `6e743dc` ATT24 log. #384 `442ed96` intellect-4 skeptic retry:
+429-persisted (2/4 dispatches, stop rule honored) — with GLM (#372)
+and super-vl/nano (#361/#362), model-side skeptic dissent retention
+is closed as unavailable/empty across all tried free candidates;
+deterministic fill (#364/#367) is the surfacing mechanism.
+
+Next: endpoint true-streaming investigation/implementation.
+Still blocked: Kronos GPU bench (hold file). Owner-only: P06 arming,
+IBKR, BEA rotation, cooling/power check.
