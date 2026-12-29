@@ -1015,3 +1015,21 @@ Queued CPU-safe next: skeptic dissent-retention bounded run
 (super-vl, packet variants). Campaign 5 deferred (deterministic sweep
 #356 + campaign 4 #351 both negative on same families; gates unmet).
 GPU bench still blocked by hold file pending owner cooling/power check.
+
+## ATT17 continuation (#360-#365) — 2026-12-29, safety protocol holds
+
+#360 `b58b827` ATT16 log. #361 `db05874` skeptic dissent FAIL (super-vl
+0/2). #362 `35cc456` alt search: nano-omni 0/2, GLM/intellect
+429-unavailable (not judged), de-prime insufficient. #363 `df179b5`
+spawn parent-deadline fix (bootstrap allowance; child alarm stays
+authoritative) — cleared CI flake class. #364 `8046182` deterministic
+dissent fill (per-% clause-local resolution, subject/period grouping,
+range skipping; model dissent never overwritten, provenance recorded).
+#365 `4efda70` live proof: strengthened packet council — skeptic
+abstain/empty pre-fill, post-fill 3 cited refs + unresolved=true,
+clean control no-fill. Caveat: fill is packet-global (all roles) —
+per-role relevance filtering is a queued refinement.
+
+Still blocked: Kronos GPU bench (hold file). Deferred: Campaign 5
+(deterministic sweep + C4 negative on same families). Owner-only:
+P06 arming, IBKR, BEA rotation, cooling/power check.
