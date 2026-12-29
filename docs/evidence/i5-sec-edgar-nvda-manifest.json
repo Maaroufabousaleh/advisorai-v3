@@ -1,0 +1,32 @@
+{
+  "acceptance_fallback_count": 0,
+  "cik": "0001045810",
+  "coverage_note": "recent-filings window only; older EDGAR citation archives not fetched",
+  "duplicate_accessions_skipped": 0,
+  "earliest_accepted_at": "2024-02-21T21:36:57+00:00",
+  "fact_count": 12,
+  "filing_count": 12,
+  "forms": {
+    "10-K": 3,
+    "10-Q": 9
+  },
+  "latest_accepted_at": "2026-12-09T21:41:29+00:00",
+  "max_gap_between": [
+    "0001045810-26-000075",
+    "0001045810-26-000101"
+  ],
+  "max_gap_days": 105.04547453703704,
+  "missing_report_date_count": 0,
+  "normalized_sha256": "890ac2f5714148a58352f24ad235120c873fda52ba1d02a6da1a5ac711a0dbc6",
+  "raw_bytes": 160614,
+  "raw_sha256": "9a1463ce21ca9cd0275d89a329cdf2b4a4d9098b0c0131742235e2988592e18b",
+  "report_date_range": [
+    "2024-01-28",
+    "2026-10-25"
+  ],
+  "retrieved_at": "2026-12-29T12:54:37.625786+00:00",
+  "source": "sec_edgar_submissions",
+  "source_url": "https://data.sec.gov/submissions/CIK0001045810.json",
+  "ticker": "NVDA",
+  "unusable_rows_skipped": 0
+}
