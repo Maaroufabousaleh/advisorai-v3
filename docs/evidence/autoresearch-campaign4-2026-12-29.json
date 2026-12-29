@@ -1,0 +1,2017 @@
+{
+  "campaign": {
+    "final_dev_incumbent": {
+      "ew_net_pct": 281.3631924957098,
+      "fold_wins_vs_ew": 5,
+      "folds": {
+        "2016": {
+          "beat_ew": false,
+          "comp_net_pct": 24.0325642872693,
+          "ew_universe_net_pct": 31.054479250447507,
+          "max_drawdown_pct": -17.814974851304257,
+          "mean_ic": -0.023361999040409802,
+          "spy_net_pct": 20.02837492057601
+        },
+        "2017": {
+          "beat_ew": true,
+          "comp_net_pct": 48.48753862607038,
+          "ew_universe_net_pct": 36.10810866740084,
+          "max_drawdown_pct": -9.28520636373349,
+          "mean_ic": 0.06574021233525713,
+          "spy_net_pct": 22.728865660970076
+        },
+        "2018": {
+          "beat_ew": true,
+          "comp_net_pct": 4.696928949749513,
+          "ew_universe_net_pct": 1.9993454409593214,
+          "max_drawdown_pct": -24.661167263139717,
+          "mean_ic": 0.024957573798501522,
+          "spy_net_pct": -5.835454754445369
+        },
+        "2019": {
+          "beat_ew": true,
+          "comp_net_pct": 40.34527149309795,
+          "ew_universe_net_pct": 37.84442220888886,
+          "max_drawdown_pct": -10.387302183379177,
+          "mean_ic": 0.006531486964447596,
+          "spy_net_pct": 29.168337943287238
+        },
+        "2020": {
+          "beat_ew": true,
+          "comp_net_pct": 64.53977847891146,
+          "ew_universe_net_pct": 46.60748965601012,
+          "max_drawdown_pct": -34.840407510765935,
+          "mean_ic": 0.022981056596174405,
+          "spy_net_pct": 20.03925605753196
+        },
+        "2021": {
+          "beat_ew": false,
+          "comp_net_pct": 2.9102933969581857,
+          "ew_universe_net_pct": 26.236323004224495,
+          "max_drawdown_pct": -19.579486541677294,
+          "mean_ic": -0.03320658023828669,
+          "spy_net_pct": 24.026268536214058
+        },
+        "2022": {
+          "beat_ew": true,
+          "comp_net_pct": 12.644823130172833,
+          "ew_universe_net_pct": -14.394275064392447,
+          "max_drawdown_pct": -17.588691666359267,
+          "mean_ic": 0.06293945676964545,
+          "spy_net_pct": -15.970245754848001
+        }
+      },
+      "max_date_used": "2022-12-30",
+      "max_interval_end": "2022-12-27",
+      "mean_eligible": 98.25619834710744,
+      "mean_ic": 0.017849379935796203,
+      "n_folds": 7,
+      "n_ic_signals": 363,
+      "n_intervals": 363,
+      "one_way_turnover": 42.10000000000003,
+      "pooled_gross_pct": 439.6674813213712,
+      "pooled_max_drawdown_pct": -34.8404075107659,
+      "pooled_net_pct": 417.4174104823662,
+      "span": [
+        "2016-01-11",
+        "2022-12-27"
+      ],
+      "spy_net_pct": 124.82645190602418,
+      "window_end": "2022-12-31"
+    },
+    "loop_total_calls": 24,
+    "measurement": {
+      "best_ic": 0.025077131740922,
+      "best_trial_index": 7,
+      "codes_by_trial_sha256": {
+        "0": "dc693766e432a1630614272bbca9e795b963b145583e6eb40543a020637f1a05",
+        "1": "32c136176eba19bd9b301dde7dad569a0ebe1ed4c3a938320df0b755561bc9dc",
+        "2": "61581a74c463caf900b1fcef993b8e4126e3006ca825c3769d96a57d038024c0",
+        "3": "f2b74362ec122e8023084f5973f63727777ac019711d2f12a435596cbf41897e",
+        "4": "b2df6014f73c1f9aca11a1993f2e77615236c2cd48cbd796aca1c47376c3ad0a",
+        "5": "146c3bd182eb38e2c06476e8583f48e2fddd8d984ce52acd8d3ae6f1f03c1e48",
+        "6": "d02e7327f9ef11d98099114af0153e4358531e0e35c71e516fe30c403dd88fea",
+        "7": "176ec19f27196099b77102e397d389bd3bf4e027a0463042bc62c07a5b4c654f"
+      },
+      "distinct_candidate_code_sha256": 8,
+      "distinct_hypotheses": 8,
+      "evaluated_rate": 0.8889,
+      "evaluated_trials": 8,
+      "failure_taxonomy_counts": {
+        "evaluated": 7,
+        "model": 2
+      },
+      "keeps": 0,
+      "mean_one_way_turnover_evaluated": 85.41416153667025,
+      "per_trial_taxonomy": [
+        {
+          "category": "model",
+          "trial_index": 0
+        },
+        {
+          "category": "evaluated",
+          "trial_index": 1
+        },
+        {
+          "category": "evaluated",
+          "trial_index": 2
+        },
+        {
+          "category": "evaluated",
+          "trial_index": 3
+        },
+        {
+          "category": "evaluated",
+          "trial_index": 4
+        },
+        {
+          "category": "evaluated",
+          "trial_index": 5
+        },
+        {
+          "category": "evaluated",
+          "trial_index": 6
+        },
+        {
+          "category": "evaluated",
+          "trial_index": 7
+        },
+        {
+          "category": "model",
+          "trial_index": 8
+        }
+      ],
+      "trials_attempted": 9,
+      "valid_generation_rate": 0.8889,
+      "valid_generations": 8,
+      "worst_max_drawdown_pct_evaluated": -34.94105408005992
+    },
+    "observed_calls_by_trial": [
+      2,
+      2,
+      2,
+      3,
+      3,
+      2,
+      3,
+      3,
+      2
+    ],
+    "observed_upstream_calls": 22,
+    "promoted": false,
+    "stop_reason": "generator_exhausted",
+    "trials": [
+      {
+        "adjusted_ic_min": 0.03,
+        "calls_used": 2,
+        "campaign_id": "campaign4-2026-12-29",
+        "code_sha256": "dc693766e432a1630614272bbca9e795b963b145583e6eb40543a020637f1a05",
+        "family": "liquidity-conditioned momentum (mom63-5 within dollar-volume terciles)",
+        "generation_detail": {
+          "artifact_sha256": "dc693766e432a1630614272bbca9e795b963b145583e6eb40543a020637f1a05",
+          "bwrap": {
+            "cap_drop_all": true,
+            "clearenv": true,
+            "net_unshared": true,
+            "network_mode": "isolated",
+            "unshare_flags": [
+              "--unshare-all"
+            ]
+          },
+          "credential_source_name": "OPENROUTER_API_KEY",
+          "free_model_id": "nvidia/nemotron-3.5-super-vl:free",
+          "generation_ended_at": "2026-12-29T03:43:08.878328+00:00",
+          "generation_started_at": "2026-12-29T03:41:38.737535+00:00",
+          "hermes_elapsed_seconds": 78.838,
+          "hermes_exit_code": 0,
+          "hermes_stderr_tail": "",
+          "hermes_stdout_tail": "loopback_relay_starting:mode=sandbox uds=/tmp/rly-ksoojsex/p.sock tcp_host=127.0.0.1 tcp_port=None tcp_listen=127.0.0.1:47037\nloopback_relay_listening:mode=sandbox uds=/tmp/rly-ksoojsex/p.sock\ndone\n",
+          "hermes_timed_out": false,
+          "min_generation_spacing_seconds": 20.0,
+          "observed_upstream_calls": 2,
+          "pacing_sleep_seconds": 0.0,
+          "per_generation_cap": 4,
+          "prompt_sha256": "8b521e8fc620ed5e6b14841050c109d0436b8e270f6f55cedb759b7266b10b3a",
+          "proxy_alias": "hermes-smoke-free",
+          "proxy_model_ids": [
+            "hermes-smoke-free"
+          ],
+          "status": "completed",
+          "trial_index": 0,
+          "uds_relay": {
+            "socket_name": "p.sock",
+            "socket_path_bytes": 24,
+            "via_unix_socket": true
+          },
+          "upstream_cap_breached": false,
+          "upstream_model": "openrouter/nvidia/nemotron-3.5-super-vl:free",
+          "usage": {
+            "api_calls": 2,
+            "completed": true,
+            "cost_status": "unknown",
+            "estimated_cost_usd": 0.0,
+            "failed": false,
+            "input_tokens": 5519,
+            "model": "hermes-smoke-free",
+            "output_tokens": 3691,
+            "total_tokens": 13546
+          }
+        },
+        "hypothesis_summary": "63-day momentum skipping the last 5 days predicts next-period returns, strongest in the top dollar-volume tercile",
+        "incumbent_mean_ic": 0.017849379935796203,
+        "metrics": {
+          "ew_net_pct": 281.3631924957098,
+          "fold_wins_vs_ew": 1,
+          "folds": {
+            "2016": {
+              "beat_ew": false,
+              "comp_net_pct": 0.0,
+              "ew_universe_net_pct": 31.054479250447507,
+              "max_drawdown_pct": 0.0,
+              "mean_ic": null,
+              "spy_net_pct": 20.02837492057601
+            },
+            "2017": {
+              "beat_ew": false,
+              "comp_net_pct": 0.0,
+              "ew_universe_net_pct": 36.10810866740084,
+              "max_drawdown_pct": 0.0,
+              "mean_ic": null,
+              "spy_net_pct": 22.728865660970076
+            },
+            "2018": {
+              "beat_ew": false,
+              "comp_net_pct": 0.0,
+              "ew_universe_net_pct": 1.9993454409593214,
+              "max_drawdown_pct": 0.0,
+              "mean_ic": null,
+              "spy_net_pct": -5.835454754445369
+            },
+            "2019": {
+              "beat_ew": false,
+              "comp_net_pct": 0.0,
+              "ew_universe_net_pct": 37.84442220888886,
+              "max_drawdown_pct": 0.0,
+              "mean_ic": null,
+              "spy_net_pct": 29.168337943287238
+            },
+            "2020": {
+              "beat_ew": false,
+              "comp_net_pct": 0.0,
+              "ew_universe_net_pct": 46.60748965601012,
+              "max_drawdown_pct": 0.0,
+              "mean_ic": null,
+              "spy_net_pct": 20.03925605753196
+            },
+            "2021": {
+              "beat_ew": false,
+              "comp_net_pct": 0.0,
+              "ew_universe_net_pct": 26.236323004224495,
+              "max_drawdown_pct": 0.0,
+              "mean_ic": null,
+              "spy_net_pct": 24.026268536214058
+            },
+            "2022": {
+              "beat_ew": true,
+              "comp_net_pct": 0.0,
+              "ew_universe_net_pct": -14.394275064392447,
+              "max_drawdown_pct": 0.0,
+              "mean_ic": null,
+              "spy_net_pct": -15.970245754848001
+            }
+          },
+          "max_date_used": "2022-12-30",
+          "max_interval_end": "2022-12-27",
+          "mean_eligible": 0.0,
+          "mean_ic": null,
+          "n_folds": 7,
+          "n_ic_signals": 0,
+          "n_intervals": 363,
+          "one_way_turnover": 0.0,
+          "pooled_gross_pct": 0.0,
+          "pooled_max_drawdown_pct": 0.0,
+          "pooled_net_pct": 0.0,
+          "span": [
+            "2016-01-11",
+            "2022-12-27"
+          ],
+          "spy_net_pct": 124.82645190602418,
+          "window_end": "2022-12-31"
+        },
+        "promoted": false,
+        "reasons": [
+          "ic_below_adjusted_min:None<0.0300",
+          "incumbent_ic_missing:fail_closed_no_replacement",
+          "pooled_net_not_above_ew:0.0!>281.3631924957098",
+          "fold_wins_below_min:1<4"
+        ],
+        "trial_id": "bded9cac-c599-5509-a054-1f012cdfb086",
+        "trial_index": 0,
+        "verdict": "discard",
+        "wall_seconds": 155.33268397199936
+      },
+      {
+        "adjusted_ic_min": 0.031,
+        "calls_used": 2,
+        "campaign_id": "campaign4-2026-12-29",
+        "code_sha256": "32c136176eba19bd9b301dde7dad569a0ebe1ed4c3a938320df0b755561bc9dc",
+        "family": "liquidity-conditioned momentum (mom63-5 within dollar-volume terciles)",
+        "generation_detail": {
+          "artifact_sha256": "32c136176eba19bd9b301dde7dad569a0ebe1ed4c3a938320df0b755561bc9dc",
+          "bwrap": {
+            "cap_drop_all": true,
+            "clearenv": true,
+            "net_unshared": true,
+            "network_mode": "isolated",
+            "unshare_flags": [
+              "--unshare-all"
+            ]
+          },
+          "credential_source_name": "OPENROUTER_API_KEY",
+          "free_model_id": "nvidia/nemotron-3.5-super-vl:free",
+          "generation_ended_at": "2026-12-29T03:45:33.699262+00:00",
+          "generation_started_at": "2026-12-29T03:44:14.106807+00:00",
+          "hermes_elapsed_seconds": 73.038,
+          "hermes_exit_code": 0,
+          "hermes_stderr_tail": "",
+          "hermes_stdout_tail": "loopback_relay_starting:mode=sandbox uds=/tmp/rly-qdql39tb/p.sock tcp_host=127.0.0.1 tcp_port=None tcp_listen=127.0.0.1:43779\nloopback_relay_listening:mode=sandbox uds=/tmp/rly-qdql39tb/p.sock\ndone\n",
+          "hermes_timed_out": false,
+          "min_generation_spacing_seconds": 20.0,
+          "observed_upstream_calls": 2,
+          "pacing_sleep_seconds": 0.0,
+          "per_generation_cap": 4,
+          "prompt_sha256": "5757d1f3037bec44072e05955031a49fc8dc5852b4138870f9333a23e1a79f80",
+          "proxy_alias": "hermes-smoke-free",
+          "proxy_model_ids": [
+            "hermes-smoke-free"
+          ],
+          "status": "completed",
+          "trial_index": 1,
+          "uds_relay": {
+            "socket_name": "p.sock",
+            "socket_path_bytes": 24,
+            "via_unix_socket": true
+          },
+          "upstream_cap_breached": false,
+          "upstream_model": "openrouter/nvidia/nemotron-3.5-super-vl:free",
+          "usage": {
+            "api_calls": 2,
+            "completed": true,
+            "cost_status": "unknown",
+            "estimated_cost_usd": 0.0,
+            "failed": false,
+            "input_tokens": 5621,
+            "model": "hermes-smoke-free",
+            "output_tokens": 4785,
+            "total_tokens": 14742
+          }
+        },
+        "hypothesis_summary": "63-day momentum ending 5 days ago scaled by inverse realized volatility, only in the top dollar-volume tercile",
+        "incumbent_mean_ic": 0.017849379935796203,
+        "metrics": {
+          "ew_net_pct": 281.3631924957098,
+          "fold_wins_vs_ew": 1,
+          "folds": {
+            "2016": {
+              "beat_ew": false,
+              "comp_net_pct": 20.41992698222579,
+              "ew_universe_net_pct": 31.054479250447507,
+              "max_drawdown_pct": -7.585144253919163,
+              "mean_ic": -0.016742330250394764,
+              "spy_net_pct": 20.02837492057601
+            },
+            "2017": {
+              "beat_ew": false,
+              "comp_net_pct": 26.944455069100925,
+              "ew_universe_net_pct": 36.10810866740084,
+              "max_drawdown_pct": -4.448366864008946,
+              "mean_ic": 0.0378552898714189,
+              "spy_net_pct": 22.728865660970076
+            },
+            "2018": {
+              "beat_ew": false,
+              "comp_net_pct": 1.7619859761736967,
+              "ew_universe_net_pct": 1.9993454409593214,
+              "max_drawdown_pct": -19.580867356174668,
+              "mean_ic": 0.06966986405435174,
+              "spy_net_pct": -5.835454754445369
+            },
+            "2019": {
+              "beat_ew": false,
+              "comp_net_pct": 23.367480411032627,
+              "ew_universe_net_pct": 37.84442220888886,
+              "max_drawdown_pct": -9.239114251497993,
+              "mean_ic": -0.022968131252049648,
+              "spy_net_pct": 29.168337943287238
+            },
+            "2020": {
+              "beat_ew": true,
+              "comp_net_pct": 55.13793005231913,
+              "ew_universe_net_pct": 46.60748965601012,
+              "max_drawdown_pct": -26.632934401051813,
+              "mean_ic": 0.047140766338073986,
+              "spy_net_pct": 20.03925605753196
+            },
+            "2021": {
+              "beat_ew": false,
+              "comp_net_pct": 16.143997848130343,
+              "ew_universe_net_pct": 26.236323004224495,
+              "max_drawdown_pct": -11.156835780917152,
+              "mean_ic": -0.01616667646079411,
+              "spy_net_pct": 24.026268536214058
+            },
+            "2022": {
+              "beat_ew": false,
+              "comp_net_pct": -20.607981582303847,
+              "ew_universe_net_pct": -14.394275064392447,
+              "max_drawdown_pct": -33.202655976567776,
+              "mean_ic": 0.047394957983193285,
+              "spy_net_pct": -15.970245754848001
+            }
+          },
+          "max_date_used": "2022-12-30",
+          "max_interval_end": "2022-12-27",
+          "mean_eligible": 33.42424242424242,
+          "mean_ic": 0.020809656598152215,
+          "n_folds": 7,
+          "n_ic_signals": 363,
+          "n_intervals": 363,
+          "one_way_turnover": 102.1999999999999,
+          "pooled_gross_pct": 204.62366714946984,
+          "pooled_max_drawdown_pct": -34.38529660122215,
+          "pooled_net_pct": 175.02487294898813,
+          "span": [
+            "2016-01-11",
+            "2022-12-27"
+          ],
+          "spy_net_pct": 124.82645190602418,
+          "window_end": "2022-12-31"
+        },
+        "promoted": false,
+        "reasons": [
+          "ic_below_adjusted_min:0.020809656598152215<0.0310",
+          "ic_below_incumbent_plus_min_delta:0.020809656598152215<0.0228",
+          "pooled_net_not_above_ew:175.02487294898813!>281.3631924957098",
+          "fold_wins_below_min:1<4"
+        ],
+        "trial_id": "7db2c98e-e8cf-5264-9d9d-93882bc5d8a5",
+        "trial_index": 1,
+        "verdict": "discard",
+        "wall_seconds": 110.86792428999979
+      },
+      {
+        "adjusted_ic_min": 0.032,
+        "calls_used": 2,
+        "campaign_id": "campaign4-2026-12-29",
+        "code_sha256": "61581a74c463caf900b1fcef993b8e4126e3006ca825c3769d96a57d038024c0",
+        "family": "low-volatility (rank by -realized_vol_20 / reward-to-vol)",
+        "generation_detail": {
+          "artifact_sha256": "61581a74c463caf900b1fcef993b8e4126e3006ca825c3769d96a57d038024c0",
+          "bwrap": {
+            "cap_drop_all": true,
+            "clearenv": true,
+            "net_unshared": true,
+            "network_mode": "isolated",
+            "unshare_flags": [
+              "--unshare-all"
+            ]
+          },
+          "credential_source_name": "OPENROUTER_API_KEY",
+          "free_model_id": "nvidia/nemotron-3.5-super-vl:free",
+          "generation_ended_at": "2026-12-29T03:47:04.231453+00:00",
+          "generation_started_at": "2026-12-29T03:46:05.129139+00:00",
+          "hermes_elapsed_seconds": 52.527,
+          "hermes_exit_code": 0,
+          "hermes_stderr_tail": "",
+          "hermes_stdout_tail": "loopback_relay_starting:mode=sandbox uds=/tmp/rly-3zzedei8/p.sock tcp_host=127.0.0.1 tcp_port=None tcp_listen=127.0.0.1:50051\nloopback_relay_listening:mode=sandbox uds=/tmp/rly-3zzedei8/p.sock\ndone\n",
+          "hermes_timed_out": false,
+          "min_generation_spacing_seconds": 20.0,
+          "observed_upstream_calls": 2,
+          "pacing_sleep_seconds": 0.0,
+          "per_generation_cap": 4,
+          "prompt_sha256": "3f7b82c5c16b83836c1ad28299484416ad8b32adff909935dccd34ed140d6dc1",
+          "proxy_alias": "hermes-smoke-free",
+          "proxy_model_ids": [
+            "hermes-smoke-free"
+          ],
+          "status": "completed",
+          "trial_index": 2,
+          "uds_relay": {
+            "socket_name": "p.sock",
+            "socket_path_bytes": 24,
+            "via_unix_socket": true
+          },
+          "upstream_cap_breached": false,
+          "upstream_model": "openrouter/nvidia/nemotron-3.5-super-vl:free",
+          "usage": {
+            "api_calls": 2,
+            "completed": true,
+            "cost_status": "unknown",
+            "estimated_cost_usd": 0.0,
+            "failed": false,
+            "input_tokens": 5594,
+            "model": "hermes-smoke-free",
+            "output_tokens": 2767,
+            "total_tokens": 12697
+          }
+        },
+        "hypothesis_summary": "21-day momentum divided by 20-day realized volatility (reward-to-vol) ranks low-volatility, positively trending stocks highest",
+        "incumbent_mean_ic": 0.017849379935796203,
+        "metrics": {
+          "ew_net_pct": 281.3631924957098,
+          "fold_wins_vs_ew": 3,
+          "folds": {
+            "2016": {
+              "beat_ew": false,
+              "comp_net_pct": 16.611306089792286,
+              "ew_universe_net_pct": 31.054479250447507,
+              "max_drawdown_pct": -6.951382116569571,
+              "mean_ic": -0.056562066694639035,
+              "spy_net_pct": 20.02837492057601
+            },
+            "2017": {
+              "beat_ew": false,
+              "comp_net_pct": 26.50069038240206,
+              "ew_universe_net_pct": 36.10810866740084,
+              "max_drawdown_pct": -5.193158305291745,
+              "mean_ic": 0.008637986280640778,
+              "spy_net_pct": 22.728865660970076
+            },
+            "2018": {
+              "beat_ew": true,
+              "comp_net_pct": 6.16698308109116,
+              "ew_universe_net_pct": 1.9993454409593214,
+              "max_drawdown_pct": -18.84612753643897,
+              "mean_ic": 0.03857477399741565,
+              "spy_net_pct": -5.835454754445369
+            },
+            "2019": {
+              "beat_ew": false,
+              "comp_net_pct": 28.246498701968182,
+              "ew_universe_net_pct": 37.84442220888886,
+              "max_drawdown_pct": -8.012377226730095,
+              "mean_ic": -0.04551872184152638,
+              "spy_net_pct": 29.168337943287238
+            },
+            "2020": {
+              "beat_ew": true,
+              "comp_net_pct": 74.20070341676966,
+              "ew_universe_net_pct": 46.60748965601012,
+              "max_drawdown_pct": -22.83636759699965,
+              "mean_ic": 0.025584715912385418,
+              "spy_net_pct": 20.03925605753196
+            },
+            "2021": {
+              "beat_ew": false,
+              "comp_net_pct": 10.20785912082438,
+              "ew_universe_net_pct": 26.236323004224495,
+              "max_drawdown_pct": -10.767367088718505,
+              "mean_ic": -0.004007887430111847,
+              "spy_net_pct": 24.026268536214058
+            },
+            "2022": {
+              "beat_ew": true,
+              "comp_net_pct": -13.216022203097666,
+              "ew_universe_net_pct": -14.394275064392447,
+              "max_drawdown_pct": -25.297699986602098,
+              "mean_ic": -0.01293468795355588,
+              "spy_net_pct": -15.970245754848001
+            }
+          },
+          "max_date_used": "2022-12-30",
+          "max_interval_end": "2022-12-27",
+          "mean_eligible": 99.82920110192838,
+          "mean_ic": -0.006480143443826035,
+          "n_folds": 7,
+          "n_ic_signals": 363,
+          "n_intervals": 363,
+          "one_way_turnover": 140.54999999999995,
+          "pooled_gross_pct": 285.2407036028151,
+          "pooled_max_drawdown_pct": -25.573062364094966,
+          "pooled_net_pct": 234.7180942461751,
+          "span": [
+            "2016-01-11",
+            "2022-12-27"
+          ],
+          "spy_net_pct": 124.82645190602418,
+          "window_end": "2022-12-31"
+        },
+        "promoted": false,
+        "reasons": [
+          "ic_below_adjusted_min:-0.006480143443826035<0.0320",
+          "ic_below_incumbent_plus_min_delta:-0.006480143443826035<0.0228",
+          "pooled_net_not_above_ew:234.7180942461751!>281.3631924957098",
+          "fold_wins_below_min:3<4"
+        ],
+        "trial_id": "16bdab4c-ff54-5132-ad5e-b807d4f07458",
+        "trial_index": 2,
+        "verdict": "discard",
+        "wall_seconds": 89.95122154599812
+      },
+      {
+        "adjusted_ic_min": 0.033,
+        "calls_used": 3,
+        "campaign_id": "campaign4-2026-12-29",
+        "code_sha256": "f2b74362ec122e8023084f5973f63727777ac019711d2f12a435596cbf41897e",
+        "family": "liquidity-conditioned momentum (mom63-5 within dollar-volume terciles)",
+        "generation_detail": {
+          "artifact_sha256": "f2b74362ec122e8023084f5973f63727777ac019711d2f12a435596cbf41897e",
+          "bwrap": {
+            "cap_drop_all": true,
+            "clearenv": true,
+            "net_unshared": true,
+            "network_mode": "isolated",
+            "unshare_flags": [
+              "--unshare-all"
+            ]
+          },
+          "credential_source_name": "OPENROUTER_API_KEY",
+          "free_model_id": "nvidia/nemotron-3.5-super-vl:free",
+          "generation_ended_at": "2026-12-29T03:51:37.705998+00:00",
+          "generation_started_at": "2026-12-29T03:47:35.097257+00:00",
+          "hermes_elapsed_seconds": 236.115,
+          "hermes_exit_code": 0,
+          "hermes_stderr_tail": "",
+          "hermes_stdout_tail": "loopback_relay_starting:mode=sandbox uds=/tmp/rly-lco601cx/p.sock tcp_host=127.0.0.1 tcp_port=None tcp_listen=127.0.0.1:47919\nloopback_relay_listening:mode=sandbox uds=/tmp/rly-lco601cx/p.sock\ndone\n",
+          "hermes_timed_out": false,
+          "min_generation_spacing_seconds": 20.0,
+          "observed_upstream_calls": 3,
+          "pacing_sleep_seconds": 0.0,
+          "per_generation_cap": 4,
+          "prompt_sha256": "9f7fa591944450a6f4517e29a0e688ad7cd67535a81a310d640c1bb36e931d17",
+          "proxy_alias": "hermes-smoke-free",
+          "proxy_model_ids": [
+            "hermes-smoke-free"
+          ],
+          "status": "completed",
+          "trial_index": 3,
+          "uds_relay": {
+            "socket_name": "p.sock",
+            "socket_path_bytes": 24,
+            "via_unix_socket": true
+          },
+          "upstream_cap_breached": false,
+          "upstream_model": "openrouter/nvidia/nemotron-3.5-super-vl:free",
+          "usage": {
+            "api_calls": 3,
+            "completed": true,
+            "cost_status": "unknown",
+            "estimated_cost_usd": 0.0,
+            "failed": false,
+            "input_tokens": 1656,
+            "model": "hermes-smoke-free",
+            "output_tokens": 6695,
+            "total_tokens": 17023
+          }
+        },
+        "hypothesis_summary": "63-day momentum ending five days ago scaled by the symbol's cross-sectional dollar-volume percentile rank (continuous liquidity conditioning), so liquid, strongly trending stocks rank highest while av",
+        "incumbent_mean_ic": 0.017849379935796203,
+        "metrics": {
+          "ew_net_pct": 281.3631924957098,
+          "fold_wins_vs_ew": 4,
+          "folds": {
+            "2016": {
+              "beat_ew": true,
+              "comp_net_pct": 33.9166936489607,
+              "ew_universe_net_pct": 31.054479250447507,
+              "max_drawdown_pct": -7.926662229320103,
+              "mean_ic": -0.04648209884433378,
+              "spy_net_pct": 20.02837492057601
+            },
+            "2017": {
+              "beat_ew": false,
+              "comp_net_pct": 33.578568046803255,
+              "ew_universe_net_pct": 36.10810866740084,
+              "max_drawdown_pct": -6.856273357975162,
+              "mean_ic": 0.04256395899732967,
+              "spy_net_pct": 22.728865660970076
+            },
+            "2018": {
+              "beat_ew": true,
+              "comp_net_pct": 3.7104158239036567,
+              "ew_universe_net_pct": 1.9993454409593214,
+              "max_drawdown_pct": -13.890735621551798,
+              "mean_ic": 0.00987038510906341,
+              "spy_net_pct": -5.835454754445369
+            },
+            "2019": {
+              "beat_ew": false,
+              "comp_net_pct": 25.48120834573875,
+              "ew_universe_net_pct": 37.84442220888886,
+              "max_drawdown_pct": -9.020509872740789,
+              "mean_ic": -0.004244201071911478,
+              "spy_net_pct": 29.168337943287238
+            },
+            "2020": {
+              "beat_ew": true,
+              "comp_net_pct": 71.37340899731706,
+              "ew_universe_net_pct": 46.60748965601012,
+              "max_drawdown_pct": -27.406007514247086,
+              "mean_ic": 0.037124614307349015,
+              "spy_net_pct": 20.03925605753196
+            },
+            "2021": {
+              "beat_ew": false,
+              "comp_net_pct": 21.90791284241831,
+              "ew_universe_net_pct": 26.236323004224495,
+              "max_drawdown_pct": -11.161468905306327,
+              "mean_ic": -0.027890518917862615,
+              "spy_net_pct": 24.026268536214058
+            },
+            "2022": {
+              "beat_ew": true,
+              "comp_net_pct": -13.107177608143827,
+              "ew_universe_net_pct": -14.394275064392447,
+              "max_drawdown_pct": -28.447410870988065,
+              "mean_ic": 0.02444267053701015,
+              "spy_net_pct": -15.970245754848001
+            }
+          },
+          "max_date_used": "2022-12-30",
+          "max_interval_end": "2022-12-27",
+          "mean_eligible": 99.53443526170798,
+          "mean_ic": 0.005036499722586324,
+          "n_folds": 7,
+          "n_ic_signals": 363,
+          "n_intervals": 363,
+          "one_way_turnover": 89.45000000000006,
+          "pooled_gross_pct": 363.00810188739234,
+          "pooled_max_drawdown_pct": -29.67036631307525,
+          "pooled_net_pct": 323.38505321636524,
+          "span": [
+            "2016-01-11",
+            "2022-12-27"
+          ],
+          "spy_net_pct": 124.82645190602418,
+          "window_end": "2022-12-31"
+        },
+        "promoted": false,
+        "reasons": [
+          "ic_below_adjusted_min:0.005036499722586324<0.0330",
+          "ic_below_incumbent_plus_min_delta:0.005036499722586324<0.0228"
+        ],
+        "trial_id": "9b433e58-7085-586e-abf1-d20313295aae",
+        "trial_index": 3,
+        "verdict": "discard",
+        "wall_seconds": 274.079828345999
+      },
+      {
+        "adjusted_ic_min": 0.034,
+        "calls_used": 3,
+        "campaign_id": "campaign4-2026-12-29",
+        "code_sha256": "b2df6014f73c1f9aca11a1993f2e77615236c2cd48cbd796aca1c47376c3ad0a",
+        "family": "liquidity-conditioned momentum (mom63-5 within dollar-volume terciles)",
+        "generation_detail": {
+          "artifact_sha256": "b2df6014f73c1f9aca11a1993f2e77615236c2cd48cbd796aca1c47376c3ad0a",
+          "bwrap": {
+            "cap_drop_all": true,
+            "clearenv": true,
+            "net_unshared": true,
+            "network_mode": "isolated",
+            "unshare_flags": [
+              "--unshare-all"
+            ]
+          },
+          "credential_source_name": "OPENROUTER_API_KEY",
+          "free_model_id": "nvidia/nemotron-3.5-super-vl:free",
+          "generation_ended_at": "2026-12-29T03:56:03.924674+00:00",
+          "generation_started_at": "2026-12-29T03:52:09.196144+00:00",
+          "hermes_elapsed_seconds": 228.12,
+          "hermes_exit_code": 0,
+          "hermes_stderr_tail": "",
+          "hermes_stdout_tail": "loopback_relay_starting:mode=sandbox uds=/tmp/rly-yi_z4goy/p.sock tcp_host=127.0.0.1 tcp_port=None tcp_listen=127.0.0.1:34687\nloopback_relay_listening:mode=sandbox uds=/tmp/rly-yi_z4goy/p.sock\ndone\n",
+          "hermes_timed_out": false,
+          "min_generation_spacing_seconds": 20.0,
+          "observed_upstream_calls": 3,
+          "pacing_sleep_seconds": 0.0,
+          "per_generation_cap": 4,
+          "prompt_sha256": "37e92b302a09e327dc534c31781cf312cbc623981427a56c60f39486275aef83",
+          "proxy_alias": "hermes-smoke-free",
+          "proxy_model_ids": [
+            "hermes-smoke-free"
+          ],
+          "status": "completed",
+          "trial_index": 4,
+          "uds_relay": {
+            "socket_name": "p.sock",
+            "socket_path_bytes": 24,
+            "via_unix_socket": true
+          },
+          "upstream_cap_breached": false,
+          "upstream_model": "openrouter/nvidia/nemotron-3.5-super-vl:free",
+          "usage": {
+            "api_calls": 3,
+            "completed": true,
+            "cost_status": "unknown",
+            "estimated_cost_usd": 0.0,
+            "failed": false,
+            "input_tokens": 1739,
+            "model": "hermes-smoke-free",
+            "output_tokens": 6079,
+            "total_tokens": 16490
+          }
+        },
+        "hypothesis_summary": "63-day momentum ending 5 days ago scaled by inverse realized volatility and cross-sectional dollar-volume rank, so liquid, low-volatility, strongly trending stocks rank highest",
+        "incumbent_mean_ic": 0.017849379935796203,
+        "metrics": {
+          "ew_net_pct": 281.3631924957098,
+          "fold_wins_vs_ew": 3,
+          "folds": {
+            "2016": {
+              "beat_ew": false,
+              "comp_net_pct": 21.893852860975294,
+              "ew_universe_net_pct": 31.054479250447507,
+              "max_drawdown_pct": -7.926662229320103,
+              "mean_ic": -0.049936367501299046,
+              "spy_net_pct": 20.02837492057601
+            },
+            "2017": {
+              "beat_ew": false,
+              "comp_net_pct": 29.28764636118246,
+              "ew_universe_net_pct": 36.10810866740084,
+              "max_drawdown_pct": -5.984692020354487,
+              "mean_ic": 0.031041379533120854,
+              "spy_net_pct": 22.728865660970076
+            },
+            "2018": {
+              "beat_ew": true,
+              "comp_net_pct": 5.982698729278857,
+              "ew_universe_net_pct": 1.9993454409593214,
+              "max_drawdown_pct": -12.355102996336631,
+              "mean_ic": 0.017058975220133346,
+              "spy_net_pct": -5.835454754445369
+            },
+            "2019": {
+              "beat_ew": false,
+              "comp_net_pct": 27.227453776219047,
+              "ew_universe_net_pct": 37.84442220888886,
+              "max_drawdown_pct": -7.892483201599831,
+              "mean_ic": -0.008727370544359911,
+              "spy_net_pct": 29.168337943287238
+            },
+            "2020": {
+              "beat_ew": true,
+              "comp_net_pct": 64.9610507670167,
+              "ew_universe_net_pct": 46.60748965601012,
+              "max_drawdown_pct": -26.938376074016336,
+              "mean_ic": 0.041470595625451356,
+              "spy_net_pct": 20.03925605753196
+            },
+            "2021": {
+              "beat_ew": false,
+              "comp_net_pct": 20.876171377501418,
+              "ew_universe_net_pct": 26.236323004224495,
+              "max_drawdown_pct": -12.252645619389801,
+              "mean_ic": -0.022856163838416155,
+              "spy_net_pct": 24.026268536214058
+            },
+            "2022": {
+              "beat_ew": true,
+              "comp_net_pct": -11.750353148240567,
+              "ew_universe_net_pct": -14.394275064392447,
+              "max_drawdown_pct": -27.480330176393274,
+              "mean_ic": 0.02667903794318887,
+              "spy_net_pct": -15.970245754848001
+            }
+          },
+          "max_date_used": "2022-12-30",
+          "max_interval_end": "2022-12-27",
+          "mean_eligible": 99.53443526170798,
+          "mean_ic": 0.004942360921503246,
+          "n_folds": 7,
+          "n_ic_signals": 363,
+          "n_intervals": 363,
+          "one_way_turnover": 88.75000000000009,
+          "pooled_gross_pct": 309.4767938766992,
+          "pooled_max_drawdown_pct": -27.480330176393373,
+          "pooled_net_pct": 274.6970924194127,
+          "span": [
+            "2016-01-11",
+            "2022-12-27"
+          ],
+          "spy_net_pct": 124.82645190602418,
+          "window_end": "2022-12-31"
+        },
+        "promoted": false,
+        "reasons": [
+          "ic_below_adjusted_min:0.004942360921503246<0.0340",
+          "ic_below_incumbent_plus_min_delta:0.004942360921503246<0.0228",
+          "pooled_net_not_above_ew:274.6970924194127!>281.3631924957098",
+          "fold_wins_below_min:3<4"
+        ],
+        "trial_id": "53ca9341-1f67-5b97-b6c7-01eed0f6b095",
+        "trial_index": 4,
+        "verdict": "discard",
+        "wall_seconds": 266.08595806499943
+      },
+      {
+        "adjusted_ic_min": 0.034999999999999996,
+        "calls_used": 2,
+        "campaign_id": "campaign4-2026-12-29",
+        "code_sha256": "146c3bd182eb38e2c06476e8583f48e2fddd8d984ce52acd8d3ae6f1f03c1e48",
+        "family": "liquidity-conditioned momentum (mom63-5 within dollar-volume terciles)",
+        "generation_detail": {
+          "artifact_sha256": "146c3bd182eb38e2c06476e8583f48e2fddd8d984ce52acd8d3ae6f1f03c1e48",
+          "bwrap": {
+            "cap_drop_all": true,
+            "clearenv": true,
+            "net_unshared": true,
+            "network_mode": "isolated",
+            "unshare_flags": [
+              "--unshare-all"
+            ]
+          },
+          "credential_source_name": "OPENROUTER_API_KEY",
+          "free_model_id": "nvidia/nemotron-3.5-super-vl:free",
+          "generation_ended_at": "2026-12-29T03:57:30.932957+00:00",
+          "generation_started_at": "2026-12-29T03:56:35.322588+00:00",
+          "hermes_elapsed_seconds": 48.025,
+          "hermes_exit_code": 0,
+          "hermes_stderr_tail": "",
+          "hermes_stdout_tail": "loopback_relay_starting:mode=sandbox uds=/tmp/rly-6sudr7ow/p.sock tcp_host=127.0.0.1 tcp_port=None tcp_listen=127.0.0.1:41469\nloopback_relay_listening:mode=sandbox uds=/tmp/rly-6sudr7ow/p.sock\ndone\n",
+          "hermes_timed_out": false,
+          "min_generation_spacing_seconds": 20.0,
+          "observed_upstream_calls": 2,
+          "pacing_sleep_seconds": 0.0,
+          "per_generation_cap": 4,
+          "prompt_sha256": "79f5aaa50fd65ca5bca5846a3d7a598b995aae667e5a78f8b137c7651df8be9b",
+          "proxy_alias": "hermes-smoke-free",
+          "proxy_model_ids": [
+            "hermes-smoke-free"
+          ],
+          "status": "completed",
+          "trial_index": 5,
+          "uds_relay": {
+            "socket_name": "p.sock",
+            "socket_path_bytes": 24,
+            "via_unix_socket": true
+          },
+          "upstream_cap_breached": false,
+          "upstream_model": "openrouter/nvidia/nemotron-3.5-super-vl:free",
+          "usage": {
+            "api_calls": 2,
+            "completed": true,
+            "cost_status": "unknown",
+            "estimated_cost_usd": 0.0,
+            "failed": false,
+            "input_tokens": 6135,
+            "model": "hermes-smoke-free",
+            "output_tokens": 2991,
+            "total_tokens": 13462
+          }
+        },
+        "hypothesis_summary": "63-day momentum ending five days ago, scaled by inverse 20-day realized volatility and weighted by cross-sectional dollar-volume rank, restricted to the top liquidity tercile",
+        "incumbent_mean_ic": 0.017849379935796203,
+        "metrics": {
+          "ew_net_pct": 281.3631924957098,
+          "fold_wins_vs_ew": 2,
+          "folds": {
+            "2016": {
+              "beat_ew": false,
+              "comp_net_pct": 18.871580981597624,
+              "ew_universe_net_pct": 31.054479250447507,
+              "max_drawdown_pct": -7.703040952117679,
+              "mean_ic": -0.02119755244755244,
+              "spy_net_pct": 20.02837492057601
+            },
+            "2017": {
+              "beat_ew": false,
+              "comp_net_pct": 27.927476376451764,
+              "ew_universe_net_pct": 36.10810866740084,
+              "max_drawdown_pct": -4.7041117921677085,
+              "mean_ic": 0.03534570268441236,
+              "spy_net_pct": 22.728865660970076
+            },
+            "2018": {
+              "beat_ew": true,
+              "comp_net_pct": 2.8267326473843557,
+              "ew_universe_net_pct": 1.9993454409593214,
+              "max_drawdown_pct": -18.8260601975456,
+              "mean_ic": 0.06881273967967516,
+              "spy_net_pct": -5.835454754445369
+            },
+            "2019": {
+              "beat_ew": false,
+              "comp_net_pct": 24.629324992051394,
+              "ew_universe_net_pct": 37.84442220888886,
+              "max_drawdown_pct": -9.193321773189378,
+              "mean_ic": -0.015744585111283405,
+              "spy_net_pct": 29.168337943287238
+            },
+            "2020": {
+              "beat_ew": true,
+              "comp_net_pct": 54.29962963027679,
+              "ew_universe_net_pct": 46.60748965601012,
+              "max_drawdown_pct": -26.225269357762027,
+              "mean_ic": 0.04644677103951746,
+              "spy_net_pct": 20.03925605753196
+            },
+            "2021": {
+              "beat_ew": false,
+              "comp_net_pct": 14.28264677322284,
+              "ew_universe_net_pct": 26.236323004224495,
+              "max_drawdown_pct": -11.699063000910748,
+              "mean_ic": -0.013817065287653517,
+              "spy_net_pct": 24.026268536214058
+            },
+            "2022": {
+              "beat_ew": false,
+              "comp_net_pct": -20.98600476899413,
+              "ew_universe_net_pct": -14.394275064392447,
+              "max_drawdown_pct": -33.79420145492873,
+              "mean_ic": 0.04683473389355742,
+              "spy_net_pct": -15.970245754848001
+            }
+          },
+          "max_date_used": "2022-12-30",
+          "max_interval_end": "2022-12-27",
+          "mean_eligible": 33.42424242424242,
+          "mean_ic": 0.020882027588670526,
+          "n_folds": 7,
+          "n_ic_signals": 363,
+          "n_intervals": 363,
+          "one_way_turnover": 102.09999999999992,
+          "pooled_gross_pct": 201.27932284928448,
+          "pooled_max_drawdown_pct": -34.94105408005992,
+          "pooled_net_pct": 172.03267054978215,
+          "span": [
+            "2016-01-11",
+            "2022-12-27"
+          ],
+          "spy_net_pct": 124.82645190602418,
+          "window_end": "2022-12-31"
+        },
+        "promoted": false,
+        "reasons": [
+          "ic_below_adjusted_min:0.020882027588670526<0.0350",
+          "ic_below_incumbent_plus_min_delta:0.020882027588670526<0.0228",
+          "pooled_net_not_above_ew:172.03267054978215!>281.3631924957098",
+          "fold_wins_below_min:2<4"
+        ],
+        "trial_id": "099e5b75-840a-5131-86f1-10ea98c59458",
+        "trial_index": 5,
+        "verdict": "discard",
+        "wall_seconds": 85.40499768100199
+      },
+      {
+        "adjusted_ic_min": 0.036,
+        "calls_used": 3,
+        "campaign_id": "campaign4-2026-12-29",
+        "code_sha256": "d02e7327f9ef11d98099114af0153e4358531e0e35c71e516fe30c403dd88fea",
+        "family": "low-volatility (rank by -realized_vol_20 / reward-to-vol)",
+        "generation_detail": {
+          "artifact_sha256": "d02e7327f9ef11d98099114af0153e4358531e0e35c71e516fe30c403dd88fea",
+          "bwrap": {
+            "cap_drop_all": true,
+            "clearenv": true,
+            "net_unshared": true,
+            "network_mode": "isolated",
+            "unshare_flags": [
+              "--unshare-all"
+            ]
+          },
+          "credential_source_name": "OPENROUTER_API_KEY",
+          "free_model_id": "nvidia/nemotron-3.5-super-vl:free",
+          "generation_ended_at": "2026-12-29T04:02:35.509768+00:00",
+          "generation_started_at": "2026-12-29T03:58:00.739825+00:00",
+          "hermes_elapsed_seconds": 269.278,
+          "hermes_exit_code": 0,
+          "hermes_stderr_tail": "",
+          "hermes_stdout_tail": "loopback_relay_starting:mode=sandbox uds=/tmp/rly-sshot1wj/p.sock tcp_host=127.0.0.1 tcp_port=None tcp_listen=127.0.0.1:51163\nloopback_relay_listening:mode=sandbox uds=/tmp/rly-sshot1wj/p.sock\ndone\n",
+          "hermes_timed_out": false,
+          "min_generation_spacing_seconds": 20.0,
+          "observed_upstream_calls": 3,
+          "pacing_sleep_seconds": 0.0,
+          "per_generation_cap": 4,
+          "prompt_sha256": "f1f74df612c30131784f2366fa06315f4deb95ff952e8f9f33b935fe2b5730c0",
+          "proxy_alias": "hermes-smoke-free",
+          "proxy_model_ids": [
+            "hermes-smoke-free"
+          ],
+          "status": "completed",
+          "trial_index": 6,
+          "uds_relay": {
+            "socket_name": "p.sock",
+            "socket_path_bytes": 24,
+            "via_unix_socket": true
+          },
+          "upstream_cap_breached": false,
+          "upstream_model": "openrouter/nvidia/nemotron-3.5-super-vl:free",
+          "usage": {
+            "api_calls": 3,
+            "completed": true,
+            "cost_status": "unknown",
+            "estimated_cost_usd": 0.0,
+            "failed": false,
+            "input_tokens": 1961,
+            "model": "hermes-smoke-free",
+            "output_tokens": 11544,
+            "total_tokens": 22177
+          }
+        },
+        "hypothesis_summary": "63-day momentum ending 5 days ago divided by 20-day realized volatility (reward-to-vol), scaled by dollar-volume rank, ranks low-vol liquid trenders highest",
+        "incumbent_mean_ic": 0.017849379935796203,
+        "metrics": {
+          "ew_net_pct": 281.3631924957098,
+          "fold_wins_vs_ew": 3,
+          "folds": {
+            "2016": {
+              "beat_ew": false,
+              "comp_net_pct": 21.893852860975294,
+              "ew_universe_net_pct": 31.054479250447507,
+              "max_drawdown_pct": -7.926662229320103,
+              "mean_ic": -0.049936367501299046,
+              "spy_net_pct": 20.02837492057601
+            },
+            "2017": {
+              "beat_ew": false,
+              "comp_net_pct": 29.28764636118246,
+              "ew_universe_net_pct": 36.10810866740084,
+              "max_drawdown_pct": -5.984692020354487,
+              "mean_ic": 0.031041379533120854,
+              "spy_net_pct": 22.728865660970076
+            },
+            "2018": {
+              "beat_ew": true,
+              "comp_net_pct": 5.982698729278857,
+              "ew_universe_net_pct": 1.9993454409593214,
+              "max_drawdown_pct": -12.355102996336631,
+              "mean_ic": 0.017058975220133346,
+              "spy_net_pct": -5.835454754445369
+            },
+            "2019": {
+              "beat_ew": false,
+              "comp_net_pct": 27.227453776219047,
+              "ew_universe_net_pct": 37.84442220888886,
+              "max_drawdown_pct": -7.892483201599831,
+              "mean_ic": -0.008727370544359911,
+              "spy_net_pct": 29.168337943287238
+            },
+            "2020": {
+              "beat_ew": true,
+              "comp_net_pct": 64.9610507670167,
+              "ew_universe_net_pct": 46.60748965601012,
+              "max_drawdown_pct": -26.938376074016336,
+              "mean_ic": 0.041470595625451356,
+              "spy_net_pct": 20.03925605753196
+            },
+            "2021": {
+              "beat_ew": false,
+              "comp_net_pct": 20.876171377501418,
+              "ew_universe_net_pct": 26.236323004224495,
+              "max_drawdown_pct": -12.252645619389801,
+              "mean_ic": -0.022856163838416155,
+              "spy_net_pct": 24.026268536214058
+            },
+            "2022": {
+              "beat_ew": true,
+              "comp_net_pct": -11.750353148240567,
+              "ew_universe_net_pct": -14.394275064392447,
+              "max_drawdown_pct": -27.480330176393274,
+              "mean_ic": 0.02667903794318887,
+              "spy_net_pct": -15.970245754848001
+            }
+          },
+          "max_date_used": "2022-12-30",
+          "max_interval_end": "2022-12-27",
+          "mean_eligible": 99.53443526170798,
+          "mean_ic": 0.004942360921503246,
+          "n_folds": 7,
+          "n_ic_signals": 363,
+          "n_intervals": 363,
+          "one_way_turnover": 88.75000000000009,
+          "pooled_gross_pct": 309.4767938766992,
+          "pooled_max_drawdown_pct": -27.480330176393373,
+          "pooled_net_pct": 274.6970924194127,
+          "span": [
+            "2016-01-11",
+            "2022-12-27"
+          ],
+          "spy_net_pct": 124.82645190602418,
+          "window_end": "2022-12-31"
+        },
+        "promoted": false,
+        "reasons": [
+          "ic_below_adjusted_min:0.004942360921503246<0.0360",
+          "ic_below_incumbent_plus_min_delta:0.004942360921503246<0.0228",
+          "pooled_net_not_above_ew:274.6970924194127!>281.3631924957098",
+          "fold_wins_below_min:3<4"
+        ],
+        "trial_id": "41a2ffac-907e-58d6-8b37-f66dc37e2b25",
+        "trial_index": 6,
+        "verdict": "discard",
+        "wall_seconds": 318.67638673200054
+      },
+      {
+        "adjusted_ic_min": 0.037,
+        "calls_used": 3,
+        "campaign_id": "campaign4-2026-12-29",
+        "code_sha256": "176ec19f27196099b77102e397d389bd3bf4e027a0463042bc62c07a5b4c654f",
+        "family": "low-volatility (rank by -realized_vol_20 / reward-to-vol)",
+        "generation_detail": {
+          "artifact_sha256": "176ec19f27196099b77102e397d389bd3bf4e027a0463042bc62c07a5b4c654f",
+          "bwrap": {
+            "cap_drop_all": true,
+            "clearenv": true,
+            "net_unshared": true,
+            "network_mode": "isolated",
+            "unshare_flags": [
+              "--unshare-all"
+            ]
+          },
+          "credential_source_name": "OPENROUTER_API_KEY",
+          "free_model_id": "nvidia/nemotron-3.5-super-vl:free",
+          "generation_ended_at": "2026-12-29T04:07:53.751609+00:00",
+          "generation_started_at": "2026-12-29T04:03:19.529123+00:00",
+          "hermes_elapsed_seconds": 266.641,
+          "hermes_exit_code": 0,
+          "hermes_stderr_tail": "",
+          "hermes_stdout_tail": "loopback_relay_starting:mode=sandbox uds=/tmp/rly-hb1zqqf_/p.sock tcp_host=127.0.0.1 tcp_port=None tcp_listen=127.0.0.1:40361\nloopback_relay_listening:mode=sandbox uds=/tmp/rly-hb1zqqf_/p.sock\ndone\n",
+          "hermes_timed_out": false,
+          "min_generation_spacing_seconds": 20.0,
+          "observed_upstream_calls": 3,
+          "pacing_sleep_seconds": 0.0,
+          "per_generation_cap": 4,
+          "prompt_sha256": "86bd6827cf46a486d65f8b29edf048be0d46620b034b489d1bbc35b74bf6efbe",
+          "proxy_alias": "hermes-smoke-free",
+          "proxy_model_ids": [
+            "hermes-smoke-free"
+          ],
+          "status": "completed",
+          "trial_index": 7,
+          "uds_relay": {
+            "socket_name": "p.sock",
+            "socket_path_bytes": 24,
+            "via_unix_socket": true
+          },
+          "upstream_cap_breached": false,
+          "upstream_model": "openrouter/nvidia/nemotron-3.5-super-vl:free",
+          "usage": {
+            "api_calls": 3,
+            "completed": true,
+            "cost_status": "unknown",
+            "estimated_cost_usd": 0.0,
+            "failed": false,
+            "input_tokens": 2427,
+            "model": "hermes-smoke-free",
+            "output_tokens": 9529,
+            "total_tokens": 20628
+          }
+        },
+        "hypothesis_summary": "63-day momentum ending five days ago scaled by inverse realized volatility (reward-to-vol), restricted to the top liquidity tercile, with a short-term reversal penalty for overextended stocks",
+        "incumbent_mean_ic": 0.017849379935796203,
+        "metrics": {
+          "ew_net_pct": 281.3631924957098,
+          "fold_wins_vs_ew": 2,
+          "folds": {
+            "2016": {
+              "beat_ew": false,
+              "comp_net_pct": 17.875112270310556,
+              "ew_universe_net_pct": 31.054479250447507,
+              "max_drawdown_pct": -8.806333668898493,
+              "mean_ic": 0.035742492029597624,
+              "spy_net_pct": 20.02837492057601
+            },
+            "2017": {
+              "beat_ew": false,
+              "comp_net_pct": 32.80922557203452,
+              "ew_universe_net_pct": 36.10810866740084,
+              "max_drawdown_pct": -4.6058771283911115,
+              "mean_ic": -0.00032005295217818903,
+              "spy_net_pct": 22.728865660970076
+            },
+            "2018": {
+              "beat_ew": true,
+              "comp_net_pct": 2.6439123795477304,
+              "ew_universe_net_pct": 1.9993454409593214,
+              "max_drawdown_pct": -17.01587174020093,
+              "mean_ic": 0.13059132508973173,
+              "spy_net_pct": -5.835454754445369
+            },
+            "2019": {
+              "beat_ew": false,
+              "comp_net_pct": 25.452897511117744,
+              "ew_universe_net_pct": 37.84442220888886,
+              "max_drawdown_pct": -9.040184333413503,
+              "mean_ic": -0.019394505059684257,
+              "spy_net_pct": 29.168337943287238
+            },
+            "2020": {
+              "beat_ew": true,
+              "comp_net_pct": 52.805112146570174,
+              "ew_universe_net_pct": 46.60748965601012,
+              "max_drawdown_pct": -27.909426221465704,
+              "mean_ic": 0.02131551151585643,
+              "spy_net_pct": 20.03925605753196
+            },
+            "2021": {
+              "beat_ew": false,
+              "comp_net_pct": 16.90058571870805,
+              "ew_universe_net_pct": 26.236323004224495,
+              "max_drawdown_pct": -9.924787876294571,
+              "mean_ic": 0.01109019104749129,
+              "spy_net_pct": 24.026268536214058
+            },
+            "2022": {
+              "beat_ew": false,
+              "comp_net_pct": -20.26977125445163,
+              "ew_universe_net_pct": -14.394275064392447,
+              "max_drawdown_pct": -31.26484650360214,
+              "mean_ic": -0.005786853331778641,
+              "spy_net_pct": -15.970245754848001
+            }
+          },
+          "max_date_used": "2022-12-30",
+          "max_interval_end": "2022-12-27",
+          "mean_eligible": 20.9366391184573,
+          "mean_ic": 0.025077131740922,
+          "n_folds": 7,
+          "n_ic_signals": 361,
+          "n_intervals": 363,
+          "one_way_turnover": 71.513292293362,
+          "pooled_gross_pct": 209.04462763754609,
+          "pooled_max_drawdown_pct": -33.919178298373566,
+          "pooled_net_pct": 187.71274214355483,
+          "span": [
+            "2016-01-11",
+            "2022-12-27"
+          ],
+          "spy_net_pct": 124.82645190602418,
+          "window_end": "2022-12-31"
+        },
+        "promoted": false,
+        "reasons": [
+          "ic_below_adjusted_min:0.025077131740922<0.0370",
+          "pooled_net_not_above_ew:187.71274214355483!>281.3631924957098",
+          "fold_wins_below_min:2<4"
+        ],
+        "trial_id": "2a9e8727-60d9-50f7-b44e-ccfd1cae27a9",
+        "trial_index": 7,
+        "verdict": "discard",
+        "wall_seconds": 305.63470960999985
+      },
+      {
+        "adjusted_ic_min": 0.038,
+        "calls_used": 4,
+        "campaign_id": "campaign4-2026-12-29",
+        "code_sha256": "0cfdd78ab230a10a702bc3871892219b9dc5ac124e851b70536b71b6b67e1adc",
+        "family": "generator_error",
+        "generation_detail": {
+          "bwrap": {
+            "cap_drop_all": true,
+            "clearenv": true,
+            "net_unshared": true,
+            "network_mode": "isolated",
+            "unshare_flags": [
+              "--unshare-all"
+            ]
+          },
+          "credential_source_name": "OPENROUTER_API_KEY",
+          "failure_message": "hermes_wall_time_budget_exceeded",
+          "failure_type": "RuntimeError",
+          "free_model_id": "nvidia/nemotron-3.5-super-vl:free",
+          "generation_ended_at": "2026-12-29T04:11:25.211206+00:00",
+          "generation_started_at": "2026-12-29T04:08:25.183301+00:00",
+          "hermes_elapsed_seconds": 173.596,
+          "hermes_exit_code": -9,
+          "hermes_stderr_tail": "",
+          "hermes_stdout_tail": "loopback_relay_starting:mode=sandbox uds=/tmp/rly-eaz_j67o/p.sock tcp_host=127.0.0.1 tcp_port=None tcp_listen=127.0.0.1:32993\nloopback_relay_listening:mode=sandbox uds=/tmp/rly-eaz_j67o/p.sock\n",
+          "hermes_timed_out": true,
+          "min_generation_spacing_seconds": 20.0,
+          "observed_upstream_calls": 2,
+          "pacing_sleep_seconds": 0.0,
+          "per_generation_cap": 4,
+          "prompt_sha256": "20c697252700c15542a5ead5677e8ca6029620912e8cd1125e6758ca0da75bc8",
+          "proxy_alias": "hermes-smoke-free",
+          "proxy_model_ids": [
+            "hermes-smoke-free"
+          ],
+          "relay_log_tail": "loopback_relay_starting:mode=host uds=/tmp/rly-eaz_j67o/p.sock tcp_host=127.0.0.1 tcp_port=32993 tcp_listen=127.0.0.1:None\nloopback_relay_listening:mode=host uds=/tmp/rly-eaz_j67o/p.sock\n",
+          "status": "failed",
+          "trial_index": 8,
+          "uds_relay": {
+            "socket_name": "p.sock",
+            "socket_path_bytes": 24,
+            "via_unix_socket": true
+          },
+          "upstream_cap_breached": false,
+          "upstream_model": "openrouter/nvidia/nemotron-3.5-super-vl:free",
+          "usage": {
+            "api_calls": null,
+            "completed": null,
+            "cost_status": null,
+            "estimated_cost_usd": null,
+            "failed": null,
+            "input_tokens": null,
+            "model": null,
+            "output_tokens": null,
+            "total_tokens": null
+          }
+        },
+        "hypothesis_summary": "generator_failed",
+        "incumbent_mean_ic": 0.017849379935796203,
+        "metrics": null,
+        "promoted": false,
+        "reasons": [
+          "generator_failed:RuntimeError:hermes_wall_time_budget_exceeded"
+        ],
+        "trial_id": "8c8c0446-64f2-5e9a-a138-880ff5e0566a",
+        "trial_index": 8,
+        "verdict": "crash",
+        "wall_seconds": 180.03082531499967
+      }
+    ],
+    "upstream_stops": [],
+    "wall_seconds_loop": 1786.502
+  },
+  "finished_at": "2026-12-29T04:15:48.291023+00:00",
+  "generation": {
+    "candidate_eval": "loop bwrap v2 no-network runner (fail-closed)",
+    "cost_statuses": [
+      "unknown",
+      "unknown",
+      "unknown",
+      "unknown",
+      "unknown",
+      "unknown",
+      "unknown",
+      "unknown",
+      null
+    ],
+    "estimated_cost_usd_numeric_sum": 0.0,
+    "free_model_id": "nvidia/nemotron-3.5-super-vl:free",
+    "hermes_max_output_tokens": 8192,
+    "min_generation_spacing_seconds": 20.0,
+    "models_reported": [
+      "hermes-smoke-free",
+      "hermes-smoke-free",
+      "hermes-smoke-free",
+      "hermes-smoke-free",
+      "hermes-smoke-free",
+      "hermes-smoke-free",
+      "hermes-smoke-free",
+      "hermes-smoke-free",
+      null
+    ],
+    "network_mode": "isolated",
+    "pacing_compliant": true,
+    "pacing_gaps_seconds": [
+      65.228,
+      31.43,
+      30.866,
+      31.49,
+      31.398,
+      29.807,
+      44.019,
+      31.432
+    ],
+    "per_generation_call_cap": 4,
+    "retries": 0,
+    "upstream_model": "openrouter/nvidia/nemotron-3.5-super-vl:free",
+    "valid_generations": 8
+  },
+  "head_at_run_start": "6b5799b703f6931f0489d205e96e750cba1a3198",
+  "incumbent_reevaluated": {
+    "ew_net_pct": 281.3631924957098,
+    "fold_wins_vs_ew": 5,
+    "folds": {
+      "2016": {
+        "beat_ew": false,
+        "comp_net_pct": 24.0325642872693,
+        "ew_universe_net_pct": 31.054479250447507,
+        "max_drawdown_pct": -17.814974851304257,
+        "mean_ic": -0.023361999040409802,
+        "spy_net_pct": 20.02837492057601
+      },
+      "2017": {
+        "beat_ew": true,
+        "comp_net_pct": 48.48753862607038,
+        "ew_universe_net_pct": 36.10810866740084,
+        "max_drawdown_pct": -9.28520636373349,
+        "mean_ic": 0.06574021233525713,
+        "spy_net_pct": 22.728865660970076
+      },
+      "2018": {
+        "beat_ew": true,
+        "comp_net_pct": 4.696928949749513,
+        "ew_universe_net_pct": 1.9993454409593214,
+        "max_drawdown_pct": -24.661167263139717,
+        "mean_ic": 0.024957573798501522,
+        "spy_net_pct": -5.835454754445369
+      },
+      "2019": {
+        "beat_ew": true,
+        "comp_net_pct": 40.34527149309795,
+        "ew_universe_net_pct": 37.84442220888886,
+        "max_drawdown_pct": -10.387302183379177,
+        "mean_ic": 0.006531486964447596,
+        "spy_net_pct": 29.168337943287238
+      },
+      "2020": {
+        "beat_ew": true,
+        "comp_net_pct": 64.53977847891146,
+        "ew_universe_net_pct": 46.60748965601012,
+        "max_drawdown_pct": -34.840407510765935,
+        "mean_ic": 0.022981056596174405,
+        "spy_net_pct": 20.03925605753196
+      },
+      "2021": {
+        "beat_ew": false,
+        "comp_net_pct": 2.9102933969581857,
+        "ew_universe_net_pct": 26.236323004224495,
+        "max_drawdown_pct": -19.579486541677294,
+        "mean_ic": -0.03320658023828669,
+        "spy_net_pct": 24.026268536214058
+      },
+      "2022": {
+        "beat_ew": true,
+        "comp_net_pct": 12.644823130172833,
+        "ew_universe_net_pct": -14.394275064392447,
+        "max_drawdown_pct": -17.588691666359267,
+        "mean_ic": 0.06293945676964545,
+        "spy_net_pct": -15.970245754848001
+      }
+    },
+    "max_date_used": "2022-12-30",
+    "max_interval_end": "2022-12-27",
+    "mean_eligible": 98.25619834710744,
+    "mean_ic": 0.017849379935796203,
+    "n_folds": 7,
+    "n_ic_signals": 363,
+    "n_intervals": 363,
+    "one_way_turnover": 42.10000000000003,
+    "pooled_gross_pct": 439.6674813213712,
+    "pooled_max_drawdown_pct": -34.8404075107659,
+    "pooled_net_pct": 417.4174104823662,
+    "span": [
+      "2016-01-11",
+      "2022-12-27"
+    ],
+    "spy_net_pct": 124.82645190602418,
+    "window_end": "2022-12-31"
+  },
+  "infra_stop_detail": null,
+  "persistence": {
+    "jsonl_lines": 9,
+    "jsonl_matches_trials": true,
+    "registry_counts_after": {
+      "experiment": 9,
+      "factor": 9,
+      "promotion": 0,
+      "validation": 0
+    },
+    "registry_counts_before": {
+      "experiment": 0,
+      "factor": 0,
+      "promotion": 0,
+      "validation": 0
+    }
+  },
+  "preregistration": "docs/plans/autoresearch-campaign4-preregistration-2026-12-29.md",
+  "preregistration_in_head_before_trials": true,
+  "provider": {
+    "bars_calendar_days": 3272,
+    "bars_max_date": "2022-12-30",
+    "bars_n_symbols": 105,
+    "bars_n_volume_symbols": 105,
+    "manifest": "/tmp/omp-campaign4/docs/evidence/qlib-universe-manifest-rebuilt-2026-12-13.json",
+    "manifest_sha256": "0523650c62ce8fdd7616341a301c026308f53a045739b425f16ebb10d08d90bd",
+    "manifest_verified_files": 632,
+    "root": "/home/maaro/omp-campaign3-data/qlib-universe",
+    "sealed_2023plus": true
+  },
+  "reevaluation_and_regimes": {
+    "0": {
+      "full_reevaluated_mean_ic": null,
+      "full_reevaluated_pooled_net_pct": 0.0,
+      "reeval_matches_recorded": false,
+      "regimes": {
+        "2020": {
+          "ew_net_pct": 44.696129061458414,
+          "fold_wins_vs_ew": 0,
+          "mean_ic": null,
+          "n_folds": 1,
+          "n_intervals": 52,
+          "one_way_turnover": 0.0,
+          "pooled_max_drawdown_pct": 0.0,
+          "pooled_net_pct": 0.0,
+          "years": [
+            2020
+          ]
+        },
+        "ge2021": {
+          "ew_net_pct": 8.11957922943618,
+          "fold_wins_vs_ew": 1,
+          "mean_ic": null,
+          "n_folds": 2,
+          "n_intervals": 102,
+          "one_way_turnover": 0.0,
+          "pooled_max_drawdown_pct": 0.0,
+          "pooled_net_pct": 0.0,
+          "years": [
+            2021,
+            2022
+          ]
+        },
+        "le2019": {
+          "ew_net_pct": 147.38549058832967,
+          "fold_wins_vs_ew": 0,
+          "mean_ic": null,
+          "n_folds": 4,
+          "n_intervals": 207,
+          "one_way_turnover": 0.0,
+          "pooled_max_drawdown_pct": 0.0,
+          "pooled_net_pct": 0.0,
+          "years": [
+            2016,
+            2017,
+            2018,
+            2019
+          ]
+        }
+      }
+    },
+    "1": {
+      "full_reevaluated_mean_ic": 0.020809656598152215,
+      "full_reevaluated_pooled_net_pct": 175.02487294898813,
+      "reeval_matches_recorded": true,
+      "regimes": {
+        "2020": {
+          "ew_net_pct": 44.696129061458414,
+          "fold_wins_vs_ew": 1,
+          "mean_ic": 0.04197985758706821,
+          "n_folds": 1,
+          "n_intervals": 52,
+          "one_way_turnover": 13.700000000000001,
+          "pooled_max_drawdown_pct": -26.632934401051813,
+          "pooled_net_pct": 53.15135618316844,
+          "years": [
+            2020
+          ]
+        },
+        "ge2021": {
+          "ew_net_pct": 8.11957922943618,
+          "fold_wins_vs_ew": 0,
+          "mean_ic": 0.014990987482336961,
+          "n_folds": 2,
+          "n_intervals": 102,
+          "one_way_turnover": 30.550000000000008,
+          "pooled_max_drawdown_pct": -34.38529660122237,
+          "pooled_net_pct": -7.767872039424173,
+          "years": [
+            2021,
+            2022
+          ]
+        },
+        "le2019": {
+          "ew_net_pct": 147.38549058832967,
+          "fold_wins_vs_ew": 0,
+          "mean_ic": 0.01870443744670294,
+          "n_folds": 4,
+          "n_intervals": 207,
+          "one_way_turnover": 58.199999999999974,
+          "pooled_max_drawdown_pct": -19.580867356174636,
+          "pooled_net_pct": 94.07903411755711,
+          "years": [
+            2016,
+            2017,
+            2018,
+            2019
+          ]
+        }
+      }
+    },
+    "2": {
+      "full_reevaluated_mean_ic": -0.006480143443826035,
+      "full_reevaluated_pooled_net_pct": 234.7180942461751,
+      "reeval_matches_recorded": true,
+      "regimes": {
+        "2020": {
+          "ew_net_pct": 44.696129061458414,
+          "fold_wins_vs_ew": 1,
+          "mean_ic": 0.027492416308463326,
+          "n_folds": 1,
+          "n_intervals": 52,
+          "one_way_turnover": 20.2,
+          "pooled_max_drawdown_pct": -22.83636759699965,
+          "pooled_net_pct": 73.08960863349515,
+          "years": [
+            2020
+          ]
+        },
+        "ge2021": {
+          "ew_net_pct": 8.11957922943618,
+          "fold_wins_vs_ew": 1,
+          "mean_ic": -0.008383770039643235,
+          "n_folds": 2,
+          "n_intervals": 102,
+          "one_way_turnover": 39.4,
+          "pooled_max_drawdown_pct": -25.573062364095023,
+          "pooled_net_pct": -4.357236010142563,
+          "years": [
+            2021,
+            2022
+          ]
+        },
+        "le2019": {
+          "ew_net_pct": 147.38549058832967,
+          "fold_wins_vs_ew": 1,
+          "mean_ic": -0.01363098433512212,
+          "n_folds": 4,
+          "n_intervals": 207,
+          "one_way_turnover": 80.39999999999998,
+          "pooled_max_drawdown_pct": -18.84612753643896,
+          "pooled_net_pct": 100.28062823504497,
+          "years": [
+            2016,
+            2017,
+            2018,
+            2019
+          ]
+        }
+      }
+    },
+    "3": {
+      "full_reevaluated_mean_ic": 0.005036499722586324,
+      "full_reevaluated_pooled_net_pct": 323.38505321636524,
+      "reeval_matches_recorded": true,
+      "regimes": {
+        "2020": {
+          "ew_net_pct": 44.696129061458414,
+          "fold_wins_vs_ew": 1,
+          "mean_ic": 0.03567473916877916,
+          "n_folds": 1,
+          "n_intervals": 52,
+          "one_way_turnover": 12.300000000000002,
+          "pooled_max_drawdown_pct": -27.406007514247086,
+          "pooled_net_pct": 67.70033461501693,
+          "years": [
+            2020
+          ]
+        },
+        "ge2021": {
+          "ew_net_pct": 8.11957922943618,
+          "fold_wins_vs_ew": 1,
+          "mean_ic": -0.0022369946752779234,
+          "n_folds": 2,
+          "n_intervals": 102,
+          "one_way_turnover": 24.749999999999996,
+          "pooled_max_drawdown_pct": -29.67036631307518,
+          "pooled_net_pct": 5.971619074700207,
+          "years": [
+            2021,
+            2022
+          ]
+        },
+        "le2019": {
+          "ew_net_pct": 147.38549058832967,
+          "fold_wins_vs_ew": 2,
+          "mean_ic": 0.0019950363739899613,
+          "n_folds": 4,
+          "n_intervals": 207,
+          "one_way_turnover": 52.65000000000003,
+          "pooled_max_drawdown_pct": -13.89073562155182,
+          "pooled_net_pct": 134.88200968056967,
+          "years": [
+            2016,
+            2017,
+            2018,
+            2019
+          ]
+        }
+      }
+    },
+    "4": {
+      "full_reevaluated_mean_ic": 0.004942360921503246,
+      "full_reevaluated_pooled_net_pct": 274.6970924194127,
+      "reeval_matches_recorded": true,
+      "regimes": {
+        "2020": {
+          "ew_net_pct": 44.696129061458414,
+          "fold_wins_vs_ew": 1,
+          "mean_ic": 0.04178803483028625,
+          "n_folds": 1,
+          "n_intervals": 52,
+          "one_way_turnover": 12.300000000000002,
+          "pooled_max_drawdown_pct": -26.938376074016336,
+          "pooled_net_pct": 61.42312749071528,
+          "years": [
+            2020
+          ]
+        },
+        "ge2021": {
+          "ew_net_pct": 8.11957922943618,
+          "fold_wins_vs_ew": 1,
+          "mean_ic": 0.00142579781923337,
+          "n_folds": 2,
+          "n_intervals": 102,
+          "one_way_turnover": 25.000000000000007,
+          "pooled_max_drawdown_pct": -27.480330176393252,
+          "pooled_net_pct": 6.715484831551399,
+          "years": [
+            2021,
+            2022
+          ]
+        },
+        "le2019": {
+          "ew_net_pct": 147.38549058832967,
+          "fold_wins_vs_ew": 1,
+          "mean_ic": -0.0010392911811852132,
+          "n_folds": 4,
+          "n_intervals": 207,
+          "one_way_turnover": 51.699999999999974,
+          "pooled_max_drawdown_pct": -12.355102996336642,
+          "pooled_net_pct": 114.76619627238311,
+          "years": [
+            2016,
+            2017,
+            2018,
+            2019
+          ]
+        }
+      }
+    },
+    "5": {
+      "full_reevaluated_mean_ic": 0.020882027588670526,
+      "full_reevaluated_pooled_net_pct": 172.03267054978215,
+      "reeval_matches_recorded": true,
+      "regimes": {
+        "2020": {
+          "ew_net_pct": 44.696129061458414,
+          "fold_wins_vs_ew": 1,
+          "mean_ic": 0.04177789320104311,
+          "n_folds": 1,
+          "n_intervals": 52,
+          "one_way_turnover": 13.300000000000002,
+          "pooled_max_drawdown_pct": -26.225269357762027,
+          "pooled_net_pct": 52.323790374591475,
+          "years": [
+            2020
+          ]
+        },
+        "ge2021": {
+          "ew_net_pct": 8.11957922943618,
+          "fold_wins_vs_ew": 0,
+          "mean_ic": 0.015914208820783215,
+          "n_folds": 2,
+          "n_intervals": 102,
+          "one_way_turnover": 31.20000000000001,
+          "pooled_max_drawdown_pct": -34.94105408005987,
+          "pooled_net_pct": -9.6781288144134,
+          "years": [
+            2021,
+            2022
+          ]
+        },
+        "le2019": {
+          "ew_net_pct": 147.38549058832967,
+          "fold_wins_vs_ew": 1,
+          "mean_ic": 0.01828839891602865,
+          "n_folds": 4,
+          "n_intervals": 207,
+          "one_way_turnover": 57.9,
+          "pooled_max_drawdown_pct": -18.82606019754558,
+          "pooled_net_pct": 96.96057644735913,
+          "years": [
+            2016,
+            2017,
+            2018,
+            2019
+          ]
+        }
+      }
+    },
+    "6": {
+      "full_reevaluated_mean_ic": 0.004942360921503246,
+      "full_reevaluated_pooled_net_pct": 274.6970924194127,
+      "reeval_matches_recorded": true,
+      "regimes": {
+        "2020": {
+          "ew_net_pct": 44.696129061458414,
+          "fold_wins_vs_ew": 1,
+          "mean_ic": 0.04178803483028625,
+          "n_folds": 1,
+          "n_intervals": 52,
+          "one_way_turnover": 12.300000000000002,
+          "pooled_max_drawdown_pct": -26.938376074016336,
+          "pooled_net_pct": 61.42312749071528,
+          "years": [
+            2020
+          ]
+        },
+        "ge2021": {
+          "ew_net_pct": 8.11957922943618,
+          "fold_wins_vs_ew": 1,
+          "mean_ic": 0.00142579781923337,
+          "n_folds": 2,
+          "n_intervals": 102,
+          "one_way_turnover": 25.000000000000007,
+          "pooled_max_drawdown_pct": -27.480330176393252,
+          "pooled_net_pct": 6.715484831551399,
+          "years": [
+            2021,
+            2022
+          ]
+        },
+        "le2019": {
+          "ew_net_pct": 147.38549058832967,
+          "fold_wins_vs_ew": 1,
+          "mean_ic": -0.0010392911811852132,
+          "n_folds": 4,
+          "n_intervals": 207,
+          "one_way_turnover": 51.699999999999974,
+          "pooled_max_drawdown_pct": -12.355102996336642,
+          "pooled_net_pct": 114.76619627238311,
+          "years": [
+            2016,
+            2017,
+            2018,
+            2019
+          ]
+        }
+      }
+    },
+    "7": {
+      "full_reevaluated_mean_ic": 0.025077131740922,
+      "full_reevaluated_pooled_net_pct": 187.71274214355483,
+      "reeval_matches_recorded": true,
+      "regimes": {
+        "2020": {
+          "ew_net_pct": 44.696129061458414,
+          "fold_wins_vs_ew": 1,
+          "mean_ic": 0.014696247480020776,
+          "n_folds": 1,
+          "n_intervals": 52,
+          "one_way_turnover": 10.426124937154356,
+          "pooled_max_drawdown_pct": -27.909426221465704,
+          "pooled_net_pct": 50.47297729110045,
+          "years": [
+            2020
+          ]
+        },
+        "ge2021": {
+          "ew_net_pct": 8.11957922943618,
+          "fold_wins_vs_ew": 0,
+          "mean_ic": 0.0029892097454417323,
+          "n_folds": 2,
+          "n_intervals": 102,
+          "one_way_turnover": 24.032552535184116,
+          "pooled_max_drawdown_pct": -33.91917829837355,
+          "pooled_net_pct": -6.757594909482922,
+          "years": [
+            2021,
+            2022
+          ]
+        },
+        "le2019": {
+          "ew_net_pct": 147.38549058832967,
+          "fold_wins_vs_ew": 1,
+          "mean_ic": 0.03722992577768811,
+          "n_folds": 4,
+          "n_intervals": 207,
+          "one_way_turnover": 37.654614821023536,
+          "pooled_max_drawdown_pct": -17.01587174020096,
+          "pooled_net_pct": 103.83760599827588,
+          "years": [
+            2016,
+            2017,
+            2018,
+            2019
+          ]
+        }
+      }
+    }
+  },
+  "schema": "advisorai.autoresearch-campaign4/v1",
+  "secret_values_absent_from_records": true,
+  "spec": {
+    "call_budget": 40,
+    "campaign_id": "campaign4-2026-12-29",
+    "dev_years": [
+      2016,
+      2017,
+      2018,
+      2019,
+      2020,
+      2021,
+      2022
+    ],
+    "feature_contract_version": 2,
+    "hypothesis_families": [
+      "low-volatility (rank by -realized_vol_20 / reward-to-vol)",
+      "liquidity-conditioned momentum (mom63-5 within dollar-volume terciles)",
+      "volume-momentum interaction",
+      "reversal-refinement (campaign-2 T0 lineage)"
+    ],
+    "ic_min": 0.03,
+    "ic_tightening_per_trial": 0.001,
+    "incumbent_name": "mom12_1",
+    "min_delta": 0.005,
+    "min_fold_wins": 4,
+    "trial_budget": 10,
+    "trial_timeout_seconds": 300.0,
+    "wall_budget_seconds": 1800.0,
+    "window_end": "2022-12-31"
+  },
+  "started_at": "2026-12-29T03:41:38.732690+00:00"
+}
