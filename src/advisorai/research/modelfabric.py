@@ -31,6 +31,7 @@ from __future__ import annotations
 import hashlib
 import importlib.util
 import json
+import math
 import platform
 import resource
 import struct
@@ -919,6 +920,20 @@ KRONOS_TOKENIZER_REVISION = "0e0117387f39004a9016484a186a908917e22426"
 # only); evidence runs load a local clone at this commit by explicit file path.
 KRONOS_CODE_REPOSITORY = "github.com/shiyu-coder/Kronos"
 KRONOS_CODE_COMMIT = "67b630e67f6a18c9e9be918d9b4337c960db1e9a"
+# candidate -> (repository_id, pinned revision, HF cache dir name)
+_KRONOS_CANDIDATES: dict[str, tuple[str, str, str]] = {
+    "kronos-small": (
+        KRONOS_SMALL_REPOSITORY_ID,
+        KRONOS_SMALL_REVISION,
+        "models--NeoQuasar--Kronos-small",
+    ),
+    "kronos-mini": (
+        KRONOS_MINI_REPOSITORY_ID,
+        KRONOS_MINI_REVISION,
+        "models--NeoQuasar--Kronos-mini",
+    ),
+}
+KRONOS_MINI_SEEDS: tuple[int, ...] = (20261114, 20261115, 20261116)
 FINBERT_REPOSITORY_ID = "9mark9/finbert-minilm-sentiment"
 FINBERT_REVISION = "fdbfec0cd09610bd5af26da8998507fe7838e838"
 # Registry metadata (2026-12-10, blobs=true): these clear-license checkpoints
@@ -1012,11 +1027,17 @@ def _load_kronos_modules(kronos_src: Path | None) -> tuple[Any, Any, Any] | None
         return None
 
 
-def kronos_available(hf_cache_root: Path | None = None, kronos_src: Path | None = None) -> bool:
-    """True only with cached Kronos-small+tokenizer weights, torch, code."""
+def kronos_available(
+    hf_cache_root: Path | None = None,
+    kronos_src: Path | None = None,
+    candidate: str = "kronos-small",
+) -> bool:
+    """True only with cached Kronos candidate+tokenizer weights, torch, code."""
+    spec = _KRONOS_CANDIDATES.get(candidate)
+    if spec is None:
+        return False
     if (
-        _cached_snapshot("models--NeoQuasar--Kronos-small", KRONOS_SMALL_REVISION, hf_cache_root)
-        is None
+        _cached_snapshot(spec[2], spec[1], hf_cache_root) is None
         or _cached_snapshot(
             "models--NeoQuasar--Kronos-Tokenizer-base", KRONOS_TOKENIZER_REVISION, hf_cache_root
         )
@@ -1025,6 +1046,13 @@ def kronos_available(hf_cache_root: Path | None = None, kronos_src: Path | None 
     ):
         return False
     return _load_kronos_modules(kronos_src) is not None
+
+
+def kronos_mini_available(
+    hf_cache_root: Path | None = None, kronos_src: Path | None = None
+) -> bool:
+    """True only with cached Kronos-mini+tokenizer weights, torch, upstream code."""
+    return kronos_available(hf_cache_root, kronos_src, candidate="kronos-mini")
 
 
 def run_kronos_evidence(
@@ -1037,21 +1065,32 @@ def run_kronos_evidence(
     horizon: int = 21,
     device: str = "cpu",
     seed: int = 20261114,
+    candidate: str = "kronos-small",
+    seeds: Sequence[int] | None = None,
 ) -> dict[str, Any]:
-    """One real Kronos-small autoregressive pass vs the naive baseline.
+    """Real Kronos autoregressive passes vs the naive baseline.
 
     Past-only, same window as Chronos/TTM evidence (cutoff = last bar with a
-    full realized horizon after it). Kronos generation is stochastic; the
-    torch seed and sampling parameters are recorded in the evidence.
+    full realized horizon after it). Kronos generation is stochastic; one
+    sampled pass runs per seed in ``seeds`` (default: the single ``seed``),
+    and the headline forecast is the elementwise sample mean across seeds.
+    The torch seeds and sampling parameters are recorded in the evidence.
     """
-    small_dir = _cached_snapshot(
-        "models--NeoQuasar--Kronos-small", KRONOS_SMALL_REVISION, hf_cache_root
-    )
+    spec = _KRONOS_CANDIDATES.get(candidate)
+    if spec is None:
+        raise ValueError(
+            f"unknown Kronos candidate {candidate!r}; expected {sorted(_KRONOS_CANDIDATES)}"
+        )
+    repository_id, revision, cache_dir_name = spec
+    seed_list = tuple(seeds) if seeds is not None else (seed,)
+    if not seed_list:
+        raise ValueError("at least one seed is required")
+    small_dir = _cached_snapshot(cache_dir_name, revision, hf_cache_root)
     tok_dir = _cached_snapshot(
         "models--NeoQuasar--Kronos-Tokenizer-base", KRONOS_TOKENIZER_REVISION, hf_cache_root
     )
     if small_dir is None or tok_dir is None:
-        raise ModelUnavailable("Kronos-small/tokenizer weights absent from HF cache")
+        raise ModelUnavailable(f"{candidate}/tokenizer weights absent from HF cache")
     if not _package_present("torch"):
         raise ModelUnavailable("torch dependency unavailable for Kronos inference")
     loaded = _load_kronos_modules(kronos_src)
@@ -1090,46 +1129,73 @@ def run_kronos_evidence(
 
     weights_path = small_dir / "model.safetensors"
     started = time.perf_counter()
-    torch.manual_seed(seed)
     tokenizer = KronosTokenizer.from_pretrained(str(tok_dir))
     model = Kronos.from_pretrained(str(small_dir))
     # Fail-closed tensor match for both checkpoints (zero overlap fails).
     checkpoint_verification = {
-        "model": verify_loaded_checkpoint(model, small_dir, context="kronos-small"),
+        "model": verify_loaded_checkpoint(model, small_dir, context=candidate),
         "tokenizer": verify_loaded_checkpoint(tokenizer, tok_dir, context="kronos-tokenizer"),
     }
     predictor = KronosPredictor(model, tokenizer, device=device, max_context=context_bars)
-    pred_frame = predictor.predict(
-        frame,
-        x_ts,
-        y_ts,
-        pred_len=horizon,
-        T=1.0,
-        top_k=0,
-        top_p=0.9,
-        sample_count=1,
-        verbose=False,
-    )
+    load_s = time.perf_counter() - started
+    forecasts_by_seed: list[list[float]] = []
+    predict_seconds: list[float] = []
+    for seed_i in seed_list:
+        torch.manual_seed(seed_i)
+        predict_started = time.perf_counter()
+        pred_frame = predictor.predict(
+            frame,
+            x_ts,
+            y_ts,
+            pred_len=horizon,
+            T=1.0,
+            top_k=0,
+            top_p=0.9,
+            sample_count=1,
+            verbose=False,
+        )
+        predict_seconds.append(round(time.perf_counter() - predict_started, 3))
+        forecasts_by_seed.append([float(v) for v in pred_frame["close"].tolist()[:horizon]])
     latency_s = round(time.perf_counter() - started, 3)
-    forecast = [float(v) for v in pred_frame["close"].tolist()]
+    load_seconds = round(load_s, 3)
     del predictor, model, tokenizer
+    forecast = [
+        sum(seed_forecast[i] for seed_forecast in forecasts_by_seed) / len(forecasts_by_seed)
+        for i in range(horizon)
+    ]
+    nonfinite_count = sum(
+        1 for seed_forecast in forecasts_by_seed for v in seed_forecast if not math.isfinite(v)
+    )
 
-    def mae_bps(pred: Sequence[float]) -> float:
+    def mae_bps(pred: Sequence[float], steps: int | None = None) -> float:
+        n = len(realized) if steps is None else steps
         return (
-            sum(abs(p - r) for p, r in zip(pred, realized, strict=True))
-            / len(realized)
+            sum(abs(p - r) for p, r in zip(pred[:n], realized[:n], strict=True))
+            / n
             / cutoff_close
             * 10_000
         )
+
+    def directional_accuracy(pred: Sequence[float], steps: int) -> float:
+        # Per-step direction vs the cutoff close, over the first `steps` steps.
+        def sign(value: float) -> int:
+            return (value > 0) - (value < 0)
+
+        hits = sum(
+            1
+            for i in range(steps)
+            if sign(pred[i] - cutoff_close) == sign(realized[i] - cutoff_close)
+        )
+        return hits / steps
 
     naive = [cutoff_close] * horizon
     data_class, data_label = derive_data_provenance(snapshot_root)
     evidence: dict[str, Any] = {
         "schema_version": "advisorai.research.i4-kronos.v1",
         "phase": "I4",
-        "candidate": "kronos-small",
-        "repository_id": KRONOS_SMALL_REPOSITORY_ID,
-        "revision": KRONOS_SMALL_REVISION,
+        "candidate": candidate,
+        "repository_id": repository_id,
+        "revision": revision,
         "license": "mit",
         "tokenizer_repository_id": KRONOS_TOKENIZER_REPOSITORY_ID,
         "tokenizer_revision": KRONOS_TOKENIZER_REVISION,
@@ -1139,8 +1205,20 @@ def run_kronos_evidence(
         "data_label": data_label,
         "snapshot_hash": snapshot_hash,
         "device": device,
-        "seed": seed,
-        "sampling": {"T": 1.0, "top_k": 0, "top_p": 0.9, "sample_count": 1},
+        "seed": seed_list[0],
+        "seeds": list(seed_list),
+        "sampling": {
+            "T": 1.0,
+            "top_k": 0,
+            "top_p": 0.9,
+            "sample_count": 1,
+            "n_seeds": len(seed_list),
+            "aggregation": "sample_mean_across_seeds",
+            "directional_accuracy_definition": (
+                "fraction of the first h steps where sign(pred-cutoff_close) "
+                "equals sign(realized-cutoff_close)"
+            ),
+        },
         "weights_path": str(weights_path),
         "weights_bytes": weights_path.stat().st_size,
         "weights_sha256": _sha256_file(weights_path),
@@ -1153,12 +1231,42 @@ def run_kronos_evidence(
         "horizon": horizon,
         "cutoff_close": cutoff_close,
         "kronos_forecast_close": [round(float(v), 6) for v in forecast],
+        "kronos_forecast_close_mean": [round(float(v), 6) for v in forecast],
+        "kronos_forecast_close_by_seed": [
+            [round(float(v), 6) for v in seed_forecast] for seed_forecast in forecasts_by_seed
+        ],
         "realized": realized,
         "mae_bps": mae_bps(forecast),
+        "mae_bps_h21": mae_bps(forecast, 21),
+        "mae_bps_h8": mae_bps(forecast, 8),
         "naive_mae_bps": mae_bps(naive),
+        "naive_mae_bps_h21": mae_bps(naive, 21),
+        "naive_mae_bps_h8": mae_bps(naive, 8),
+        "directional_accuracy_h21": directional_accuracy(forecast, horizon),
+        "directional_accuracy_h8": directional_accuracy(forecast, 8),
+        "naive_directional_accuracy_h21": directional_accuracy(naive, horizon),
+        "naive_directional_accuracy_h8": directional_accuracy(naive, 8),
+        "per_seed": [
+            {
+                "seed": seed_i,
+                "forecast_close": [round(float(v), 6) for v in seed_forecast],
+                "mae_bps_h21": mae_bps(seed_forecast, 21),
+                "mae_bps_h8": mae_bps(seed_forecast, 8),
+                "directional_accuracy_h21": directional_accuracy(seed_forecast, horizon),
+                "directional_accuracy_h8": directional_accuracy(seed_forecast, 8),
+                "latency_seconds": predict_s,
+                "nonfinite_count": sum(1 for v in seed_forecast if not math.isfinite(v)),
+            }
+            for seed_i, seed_forecast, predict_s in zip(
+                seed_list, forecasts_by_seed, predict_seconds, strict=True
+            )
+        ],
+        "nonfinite_count": nonfinite_count,
         "kronos_horizon_return_bps": (forecast[-1] / cutoff_close - 1.0) * 10_000,
         "realized_horizon_return_bps": (realized[-1] / cutoff_close - 1.0) * 10_000,
         "latency_seconds": latency_s,
+        "load_seconds": load_seconds,
+        "predict_seconds_per_seed": predict_seconds,
         "peak_rss_mib": resource.getrusage(resource.RUSAGE_SELF).ru_maxrss // 1024,
         "peak_vram_mib": 0 if device == "cpu" else None,
         "promotion": "NONE — shadow evidence only; no promotion or silent replacement",
@@ -1166,6 +1274,36 @@ def run_kronos_evidence(
     canonical = json.dumps(evidence, sort_keys=True, separators=(",", ":"), allow_nan=False)
     evidence["evidence_hash"] = hashlib.sha256(canonical.encode()).hexdigest()
     return evidence
+
+
+def run_kronos_mini_evidence(
+    *,
+    snapshot_root: Path,
+    symbol: str = "SPY",
+    hf_cache_root: Path | None = None,
+    kronos_src: Path | None = None,
+    context_bars: int = 512,
+    horizon: int = 21,
+    seeds: Sequence[int] = KRONOS_MINI_SEEDS,
+) -> dict[str, Any]:
+    """CPU-only Kronos-mini evidence: 3-seed sample-mean on the #240 window.
+
+    Same past-only protocol as :func:`run_kronos_evidence` for Kronos-small
+    (cutoff 2847 on the frozen synthetic SPY snapshot, 512-bar context,
+    21 realized steps) with ``device="cpu"`` enforced — no GPU path exists
+    in this entry point.
+    """
+    return run_kronos_evidence(
+        snapshot_root=snapshot_root,
+        symbol=symbol,
+        hf_cache_root=hf_cache_root,
+        kronos_src=kronos_src,
+        context_bars=context_bars,
+        horizon=horizon,
+        device="cpu",
+        candidate="kronos-mini",
+        seeds=seeds,
+    )
 
 
 def finbert_snapshot_dir(hf_cache_root: Path | None = None) -> Path | None:
@@ -1519,10 +1657,13 @@ __all__ = [
     "finbert_available",
     "finbert_snapshot_dir",
     "kronos_available",
+    "kronos_mini_available",
+    "KRONOS_MINI_SEEDS",
     "quarantined_when_dependency_missing",
     "run_chronos_evidence",
     "run_finbert_evidence",
     "run_kronos_evidence",
+    "run_kronos_mini_evidence",
     "run_timesfm3_evidence",
     "run_lightgbm_evidence",
     "run_ttm_evidence",
