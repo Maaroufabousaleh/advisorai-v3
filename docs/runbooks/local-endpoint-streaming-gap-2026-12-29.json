@@ -81,5 +81,35 @@
       "billed_cost_usd": 0.0,
       "note": "Single-chunk reply: proves live SSE identity/usage path; multi-chunk pacing pinned offline."
     }
+  },
+  "phase2": {
+    "branch": "omp/stream-phase2",
+    "stages_done": [
+      "4 policy/tier/free-first stream-aware wrappers via getattr-discovery (delegate_stream_chunks in gateway/core.py, complete-only buffered terminal fallback); pre-dispatch gates incl TierRouter zero-price/paid attestation fail-closed pre-chunk; fallback/rotation/retry only before first chunk; terminal response validated/enriched/recorded identical to complete(); streamed calls bypass exact-response cache (no lookup, no store)",
+      "5 endpoint incremental relay: peek first chunk (pre-chunk failures stay typed JSON 502), async generator over sync iterator in worker thread, mid-stream errors terminate without [DONE], disconnect closes iterator and records once; complete-only delegates keep buffered path verbatim (canary intact); TEXT/no-tools only",
+      "6 additive GatewayCallRecord/GatewayAttempt.first_token_latency_ms (None for buffered delegates)"
+    ],
+    "deferred_explicitly": [
+      "cache tee/replay for streamed calls (explicit bypass instead)",
+      "tool-delta assembly and structured-output streaming (TEXT only)",
+      "reasoning-delta relay"
+    ],
+    "offline_tests": "tests/contracts/test_streaming_phase2.py (15): gated chunk arrives over real loopback HTTP before completion, priced/unverified abort pre-chunk zero dispatches, fallback only pre-first-chunk (TierRouter/free-first/PolicyGateway), record-shape equality stream vs complete, cache bypass stream vs complete populate/replay, mid-stream error no [DONE] one failed record, pre-chunk failure typed JSON; suites serial CPU-only: 68 passed (local_endpoint + gateway_streaming), 179 passed (tier/free/policy/prompt_cache/phase2), 37 passed (followup2+followup+followup3+lifecycle)",
+    "live": {
+      "dispatches_upstream": 1,
+      "local_pre_dispatch_attempts_no_upstream": 2,
+      "maximum_attempts": 1,
+      "path": "endpoint over OpenAICompatibleGatewayAdapter direct (sanctioned fallback); PolicyGateway+endpoint proven offline through full chain",
+      "requested_model": "nvidia/nemotron-3.5-super-vl:free",
+      "actual_model": "nvidia/nemotron-3.5-super-vl-20261015:free",
+      "content_chunks": 14,
+      "client_ttft_ms": 2047,
+      "client_total_ms": 2583,
+      "record_first_token_latency_ms": 2011,
+      "record_latency_ms": 2547,
+      "finish_reason": "stop",
+      "billed_cost_usd": 0.0,
+      "note": "Multi-chunk reply: live TTFT strictly below total, vs phase-1 single-chunk baseline 967ms first of 968ms total."
+    }
   }
 }

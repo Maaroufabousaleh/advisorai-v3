@@ -193,6 +193,72 @@ single-chunk, so this proves the live SSE path end-to-end (identity and
 usage from the stream) rather than multi-chunk pacing, which the
 offline fake-transport tests pin.
 
+## Phase 2 update (2026-12-29, branch `omp/stream-phase2`)
+
+Stages 4–6 of the design above are implemented; `stream=true` is now
+incremental when the delegate actually streams. The phase-1 update above
+described stages 1–3 only.
+
+- **Policy wrappers (stage 4).** `TierRouter`, `PolicyGateway` (legacy and
+  profile paths) and `FreeFirstGatewayAdapter` now expose
+  `stream_complete` via getattr-discovery of the delegate
+  (`delegate_stream_chunks` in `gateway/core.py`; complete-only delegates
+  fall back to one buffered terminal chunk from `complete()`). All
+  pre-dispatch gates run before the first chunk: redaction/secret
+  fail-closed checks and profile admission (PolicyGateway), tier/privacy/
+  quota/circuit and the zero-price/paid attestation gate (TierRouter —
+  an unverified or unapproved priced delegate aborts fail-closed with
+  zero chunks and zero dispatches), catalogue verification, budget/rate/
+  circuit admission (free-first). Fallback/rotation/retry happen only
+  before the first chunk reaches the caller; a mid-stream failure
+  terminates the stream (no model switch) and records one failed attempt.
+  The terminal chunk's response is validated and enriched exactly like
+  `complete()` on every path and recorded through the same recorder
+  calls, so its `GatewayCallRecord` shape is identical.
+  **Streamed calls bypass the exact-response cache entirely** (no lookup,
+  no store) on the PolicyGateway profile path — documented in
+  `stream_complete`; `complete()` cache behavior is unchanged.
+- **Endpoint (stage 5).** When the delegate exposes `stream_complete`
+  and the request is TEXT mode with no tools, the endpoint peeks the
+  first chunk (pre-first-chunk failures stay typed JSON 502, exactly as
+  buffered, one failed record), then relays chunks incrementally via an
+  async generator pulling the sync iterator in a worker thread. Role,
+  content, finish, optional usage and `[DONE]` mirror the buffered
+  rendering; mid-stream errors and truncation terminate without
+  `[DONE]`; disconnect closes the delegate iterator and records once.
+  Complete-only delegates keep the buffered path byte-for-byte (the
+  #386 canary `test_stream_true_is_buffered_no_chunk_before_complete_returns`
+  passes verbatim).
+- **Metrics (stage 6).** Additive `first_token_latency_ms` on
+  `GatewayAttempt`/`GatewayCallRecord`: set from the first content chunk
+  on the incremental path, `None` for buffered delegates (never
+  synthesized).
+
+Offline evidence (`tests/contracts/test_streaming_phase2.py`, fake
+streaming delegates, serial CPU-only): chunk arrives at a real loopback
+client before the delegate completes (gated fake over HTTP;
+`TestClient` buffers and cannot prove this); priced/unverified tier
+stream aborts with zero dispatches; fallback before first chunk and
+never after (TierRouter, free-first, PolicyGateway); stream-vs-complete
+record-shape equality; cache not populated or replayed for streamed
+calls while `complete()` still populates/replays; mid-stream error
+terminates without `[DONE]` with exactly one failed record. Suites:
+15 passed (phase-2), 68 passed (`test_local_endpoint` +
+`test_gateway_streaming`, canary intact), 179 passed (tier/free/policy/
+prompt-cache/phase-2), 37 passed (followup/lifecycle).
+
+Live evidence (1 upstream dispatch, maximum_attempts=1, $0 ceilings,
+retries 0; two earlier local attempts failed pre-dispatch on policy
+routing-option validation and spent no upstream call): endpoint TEXT
+stream over `OpenAICompatibleGatewayAdapter` direct (the sanctioned
+fallback if policy live wiring sprawls; policy+endpoint is proven
+offline through the full chain) — 14 content chunks, client TTFT
+2047 ms < total 2583 ms, recorded `first_token_latency_ms` 2011 ms <
+`latency_ms` 2547 ms, finish `stop`, billed $0.0, actual identity
+`nvidia/nemotron-3.5-super-vl-20261015:free`. Versus the phase-1
+single-chunk baseline (967 ms first ≈ 968 ms total), TTFT is now
+strictly below total live.
+
 ## Files changed
 
 - `tests/api/test_local_endpoint.py` — buffered-semantics tests above.
@@ -200,3 +266,9 @@ offline fake-transport tests pin.
   this gap record (no behavior change).
 - `docs/runbooks/local-endpoint-streaming-gap-2026-12-29.md` (this file)
   and `local-endpoint-streaming-gap-2026-12-29.json`.
+- Phase 2 (`omp/stream-phase2`): `src/advisorai/gateway/core.py`
+  (`delegate_stream_chunks`, `first_token_latency_ms`),
+  `src/advisorai/gateway/policy.py`, `src/advisorai/gateway/tier_router.py`,
+  `src/advisorai/gateway/free_route.py` (stream pass-through),
+  `src/advisorai/api/local_endpoint.py` (incremental relay),
+  `tests/contracts/test_streaming_phase2.py`, this record and its JSON.

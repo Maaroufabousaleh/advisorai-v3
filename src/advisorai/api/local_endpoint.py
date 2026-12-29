@@ -15,13 +15,18 @@ request fields that try to elevate tier/privacy are rejected with ``403``
 when they exceed the token allowance or the alias profile cap (and are
 otherwise ignored), and paid aliases are absent unless the owner sets
 ``budget_approved=True``.  ``stream=true`` is served as buffered SSE when the
-alias profile admits it (``allows_streaming``): the request runs the identical
-non-streaming dispatch -- every auth, elevation, tool, budget and recording
-gate unchanged -- and the finished completion is then rendered as
-OpenAI-compatible chunks, so time-to-first-token equals full generation time
-(delegates expose ``complete()`` only; there is no token-streaming surface to
-pass through -- see ``docs/runbooks/local-endpoint-streaming-gap-2026-12-29.md``
-for the layer-by-layer gap record and the design required for true streaming).
+alias profile admits it (``allows_streaming``) and the delegate is
+complete-only: the request runs the identical non-streaming dispatch --
+every auth, elevation, tool, budget and recording gate unchanged -- and the
+finished completion is then rendered as OpenAI-compatible chunks, so
+time-to-first-token equals full generation time.  When the delegate exposes
+``stream_complete`` (getattr-discovered) and the request is TEXT mode with
+no tools, chunks are relayed incrementally as they arrive through the same
+policy/tier/free-first wrappers and recording path; failures before the
+first chunk stay typed JSON, failures after it terminate the stream without
+``[DONE]``, and ``first_token_latency_ms`` is recorded additively (buffered
+delegates record ``None``).  See
+``docs/runbooks/local-endpoint-streaming-gap-2026-12-29.md``.
 Every completed or failed call is recorded through
 the existing :class:`GatewayRecorder` path when one is configured, so actual
 model/cost provenance lands in the same ``GatewayCallRecord`` ledger.
@@ -29,6 +34,7 @@ model/cost provenance lands in the same ``GatewayCallRecord`` ledger.
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import hmac
 import ipaddress
@@ -39,7 +45,7 @@ import secrets
 import threading
 import time
 import uuid
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import AsyncIterator, Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
@@ -690,6 +696,7 @@ class _FacadeState:
         succeeded: bool,
         started_ns: int,
         error: str | None = None,
+        first_token_latency_ms: int | None = None,
     ) -> None:
         if self.recorder is None:
             return
@@ -699,6 +706,7 @@ class _FacadeState:
             succeeded=succeeded,
             latency_ms=max(0, (time.perf_counter_ns() - started_ns) // 1_000_000),
             error=error,
+            first_token_latency_ms=first_token_latency_ms,
         )
         self.recorder.record(attempt)
         self.recorder.record_call(request, attempt, response)
@@ -1039,6 +1047,175 @@ def create_local_endpoint_app(
             headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"},
         )
 
+    def _streaming_respond(
+        state: _FacadeState,
+        profile: AliasProfile,
+        gateway_request: GatewayRequest,
+        *,
+        adapter_name: str,
+        started_ns: int,
+        stream_complete: Callable[[GatewayRequest], Iterator[Any]],
+        include_usage: bool,
+    ) -> Any:
+        """Incrementally relay delegate chunks as SSE events.
+
+        The first chunk is pulled before any response is returned so a
+        pre-first-chunk failure stays a typed JSON error (buffered-path
+        behavior); later chunks are pulled from the sync iterator in a
+        worker thread as the async generator runs.  Exactly one record is
+        written: the terminal chunk's validated response on success
+        (with additive ``first_token_latency_ms``), or one failed attempt
+        on mid-stream error / truncation / disconnect — never ``[DONE]``
+        after a failure.
+        """
+        try:
+            iterator = iter(stream_complete(gateway_request))
+            first_chunk = next(iterator)
+        except StopIteration:
+            state.record(
+                gateway_request,
+                adapter=adapter_name,
+                response=None,
+                succeeded=False,
+                started_ns=started_ns,
+                error="GatewayFailure: provider failure",
+            )
+            raise LocalEndpointError(
+                502,
+                code="gateway_failure",
+                message="configured gateway delegate failed to complete the request",
+                error_type="server_error",
+            ) from None
+        except Exception as exc:
+            state.record(
+                gateway_request,
+                adapter=adapter_name,
+                response=None,
+                succeeded=False,
+                started_ns=started_ns,
+                error=f"{type(exc).__name__}: provider failure",
+            )
+            raise LocalEndpointError(
+                502,
+                code="gateway_failure",
+                message="configured gateway delegate failed to complete the request",
+                error_type="server_error",
+            ) from None
+
+        base: dict[str, object] = {
+            "id": f"chatcmpl-local-{gateway_request.request_id.hex}",
+            "object": "chat.completion.chunk",
+            "created": int(gateway_request.created_at.timestamp()),
+            "model": profile.alias,
+        }
+        stream_end = object()
+
+        def _event(event: Mapping[str, object]) -> str:
+            return f"data: {json.dumps(event, ensure_ascii=False)}\n\n"
+
+        def _delta_event(delta: Mapping[str, object], finish_reason: str | None = None) -> str:
+            return _event(
+                {
+                    **base,
+                    "choices": [
+                        {"index": 0, "delta": dict(delta), "finish_reason": finish_reason}
+                    ],
+                }
+            )
+
+        async def _events() -> AsyncIterator[str]:
+            recorded = False
+            first_token_ms: int | None = None
+            role_sent = False
+            pending: Any = first_chunk
+
+            def record_failed(error_name: str) -> None:
+                nonlocal recorded
+                if recorded:
+                    return
+                recorded = True
+                state.record(
+                    gateway_request,
+                    adapter=adapter_name,
+                    response=None,
+                    succeeded=False,
+                    started_ns=started_ns,
+                    error=f"{error_name}: provider failure",
+                    first_token_latency_ms=first_token_ms,
+                )
+
+            def pull_next() -> Any:
+                try:
+                    return next(iterator)
+                except StopIteration:
+                    return stream_end
+
+            try:
+                while True:
+                    chunk = pending
+                    pending = None
+                    content_delta = chunk.content_delta or ""
+                    if content_delta and first_token_ms is None:
+                        first_token_ms = max(
+                            0, (time.perf_counter_ns() - started_ns) // 1_000_000
+                        )
+                    if not role_sent:
+                        role_sent = True
+                        yield _delta_event({"role": "assistant", "content": ""})
+                    if content_delta:
+                        yield _delta_event({"content": content_delta})
+                    if chunk.response is not None:
+                        validated = GatewayResponse.model_validate(chunk.response)
+                        state.record(
+                            gateway_request,
+                            adapter=adapter_name,
+                            response=validated,
+                            succeeded=True,
+                            started_ns=started_ns,
+                            first_token_latency_ms=first_token_ms,
+                        )
+                        recorded = True
+                        yield _delta_event(
+                            {},
+                            finish_reason=chunk.finish_reason
+                            or validated.finish_reason
+                            or "stop",
+                        )
+                        if include_usage:
+                            yield _event(
+                                {
+                                    **base,
+                                    "choices": [],
+                                    "usage": {
+                                        "prompt_tokens": validated.input_tokens,
+                                        "completion_tokens": validated.output_tokens,
+                                        "total_tokens": validated.input_tokens
+                                        + validated.output_tokens,
+                                    },
+                                }
+                            )
+                        yield "data: [DONE]\n\n"
+                        return
+                    pending = await asyncio.to_thread(pull_next)
+                    if pending is stream_end:
+                        record_failed("GatewayFailure")
+                        return
+            except Exception as exc:
+                record_failed(type(exc).__name__)
+                return
+            finally:
+                close = getattr(iterator, "close", None)
+                if callable(close):
+                    close()
+                if not recorded:
+                    record_failed("GatewayFailure")
+
+        return StreamingResponse(
+            _events(),
+            media_type="text/event-stream",
+            headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"},
+        )
+
     authenticate.__annotations__["request"] = Request
 
     @app.get("/v1/models")
@@ -1152,6 +1329,26 @@ def create_local_endpoint_app(
         )
         started = time.perf_counter_ns()
         adapter_name = str(getattr(delegate, "name", type(delegate).__name__))
+        stream_complete = getattr(delegate, "stream_complete", None) if payload.stream else None
+        if (
+            payload.stream
+            and callable(stream_complete)
+            and not tools
+            and gateway_request.invocation_mode is GatewayInvocationMode.TEXT
+        ):
+            stream_options = (payload.model_extra or {}).get("stream_options")
+            include_usage = isinstance(stream_options, Mapping) and bool(
+                stream_options.get("include_usage")
+            )
+            return _streaming_respond(
+                state,
+                profile,
+                gateway_request,
+                adapter_name=adapter_name,
+                started_ns=started,
+                stream_complete=stream_complete,
+                include_usage=include_usage,
+            )
         try:
             response = delegate.complete(gateway_request)
         except Exception as exc:

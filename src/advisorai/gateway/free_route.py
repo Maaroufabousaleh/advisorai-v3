@@ -62,7 +62,7 @@ import random
 import re
 import threading
 import time
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from datetime import UTC, datetime
 from email.utils import parsedate_to_datetime
 from math import isfinite
@@ -75,6 +75,7 @@ except ImportError:  # pragma: no cover - non-POSIX platforms
     fcntl = None  # type: ignore[assignment]
 
 from advisorai.ports import (
+    GatewayChunk,
     GatewayInvocationMode,
     GatewayRequest,
     GatewayResponse,
@@ -83,7 +84,7 @@ from advisorai.ports import (
 )
 
 from .adapters import TypedGatewayAdapter
-from .core import GatewayAttempt, GatewayFailure, GatewayRecorder
+from .core import GatewayAttempt, GatewayFailure, GatewayRecorder, delegate_stream_chunks
 
 FREE_ROUTER_MODEL = "openrouter/free"
 #: Default explicit chain (all pricing-zero, structured-capable at diagnosis
@@ -1295,6 +1296,383 @@ class FreeFirstGatewayAdapter:
             return response.model_copy(
                 update={"attempt_metadata": tuple(attempts), "routing_metadata": routing}
             )
+
+        raise FreeRouteError(
+            "no verified free model candidate served the request",
+            reason=last_reason,
+            status_code=last_status,
+            failure_metadata=dict(attempts[-1]) if attempts else {},
+            attempt_metadata=tuple(attempts),
+            retryable=last_status == 429
+            or (last_status is not None and last_status >= 500)
+            or last_reason == "blank_content_length",
+        )
+
+    def stream_complete(self, request: GatewayRequest) -> Iterator[GatewayChunk]:
+        """Stream through the verified-free rotation with the same gates.
+
+        Catalogue verification, circuit/budget/rate admission and the
+        single-attempt delegate budget all run before dispatch, exactly as
+        in ``complete()``; zero-price is therefore fail-closed before the
+        first chunk.  Rotation to the next verified-free candidate happens
+        only when the failure occurs *before* the first chunk reaches the
+        caller (mirroring ``complete()`` retryability, including honoring
+        ``no_cross_provider_fallback`` from the delegate).  A mid-stream
+        failure or a paid terminal response after partial output terminates
+        the stream with ``FreeRouteError`` — never a model switch.  The
+        terminal chunk carries the response enriched with the same
+        ``attempt_metadata``/``routing_metadata`` shape as ``complete()``.
+        Complete-only delegates fall back to one buffered terminal chunk.
+        """
+        candidates = self.candidate_model_list()
+        catalogue = self.catalogue_cache.get()  # raises FreeRouteError, fail closed
+        supported = self.catalogue_cache.supported_parameters()
+        required = _required_capability(request.invocation_mode)
+
+        def verified(model: str) -> bool:
+            if not is_verified_free(catalogue, model):
+                return False
+            params = supported.get(model)
+            return params is None or required is None or required in params
+
+        verified_models = tuple(m for m in candidates if verified(m))
+        attempts: list[dict[str, object]] = []
+        if not verified_models:
+            metadata: dict[str, object] = {
+                "error_type": "no_verified_free_candidate",
+                "candidate_models": candidates,
+                "verified_free_models": (),
+            }
+            raise FreeRouteError(
+                "no verified free model candidate is available",
+                reason="no_verified_free_candidate",
+                failure_metadata=metadata,
+                attempt_metadata=(metadata,),
+            )
+        budget_seconds = (
+            self.overall_deadline_seconds
+            if self.overall_deadline_seconds is not None
+            else request.generation_budget.timeout_seconds
+        )
+        deadline = self._clock() + float(budget_seconds)
+        dispatches = 0
+        last_reason = "no_verified_free_candidate"
+        last_status: int | None = None
+
+        for model in verified_models:
+            if dispatches > self.max_retries:
+                break
+            if deadline - self._clock() <= 0:
+                last_reason = "deadline_exhausted"
+                break
+            model_key = f"{self.route.gateway}/{_normalized_model_id(model)}"
+            candidate_route = self.route.model_copy(update={"model": model})
+            single_budget = request.generation_budget.model_copy(update={"maximum_attempts": 1})
+            candidate_request = request.model_copy(
+                update={"route": candidate_route, "generation_budget": single_budget}
+            )
+            if not self.circuit_breaker.allows(model_key):
+                metadata = {
+                    "error_type": "circuit_open",
+                    "model": model,
+                    "provider": candidate_route.provider,
+                    "gateway": candidate_route.gateway,
+                    "attempt_index": dispatches,
+                    "fallback_reason": "circuit_open",
+                }
+                attempts.append(metadata)
+                last_reason = "circuit_open"
+                self._record_attempt(
+                    request=candidate_request,
+                    route=candidate_route,
+                    succeeded=False,
+                    latency_ms=0,
+                    error="FreeRouteError: circuit_open",
+                    attempt_number=len(attempts) - 1,
+                    fallback_reason="circuit_open",
+                    finish_reason=None,
+                    failure_metadata=metadata,
+                )
+                continue
+            if not self.daily_budget.try_acquire():
+                metadata = {
+                    "error_type": "daily_budget_exhausted",
+                    "model": model,
+                    "provider": candidate_route.provider,
+                    "gateway": candidate_route.gateway,
+                    "attempt_index": dispatches,
+                    "fallback_reason": "daily_budget_exhausted",
+                    "daily_limit": self.daily_budget.limit,
+                }
+                attempts.append(metadata)
+                self.circuit_breaker.release_probe(model_key)
+                raise FreeRouteError(
+                    "free daily request budget exhausted",
+                    reason="daily_budget_exhausted",
+                    failure_metadata=metadata,
+                    attempt_metadata=tuple(attempts),
+                )
+            wait = self.rate_limiter.wait_seconds()
+            remaining = deadline - self._clock()
+            if wait > 0 and wait >= remaining:
+                self.circuit_breaker.release_probe(model_key)
+                raise FreeRouteError(
+                    "free route global rate limit cannot be satisfied before deadline",
+                    reason="rate_limit_exhausted",
+                    attempt_metadata=tuple(attempts),
+                )
+            if wait > 0:
+                self._sleeper(wait)
+            if not self.rate_limiter.try_acquire():
+                self.circuit_breaker.release_probe(model_key)
+                raise FreeRouteError(
+                    "free route global rate limit exhausted",
+                    reason="rate_limit_exhausted",
+                    attempt_metadata=tuple(attempts),
+                )
+            if not self._inflight.acquire(
+                blocking=True, timeout=max(0.0, deadline - self._clock())
+            ):
+                self.circuit_breaker.release_probe(model_key)
+                raise FreeRouteError(
+                    "free route concurrency limit reached before deadline",
+                    reason="concurrency_limit",
+                    attempt_metadata=tuple(attempts),
+                )
+            remaining_dispatch = deadline - self._clock()
+            if remaining_dispatch <= 0:
+                self._inflight.release()
+                self.circuit_breaker.release_probe(model_key)
+                raise FreeRouteError(
+                    "free model deadline exhausted before dispatch",
+                    reason="deadline_exhausted",
+                    attempt_metadata=tuple(attempts),
+                )
+            dispatch_request = candidate_request.model_copy(
+                update={
+                    "generation_budget": candidate_request.generation_budget.model_copy(
+                        update={
+                            "timeout_seconds": min(
+                                candidate_request.generation_budget.timeout_seconds,
+                                remaining_dispatch,
+                            )
+                        }
+                    )
+                }
+            )
+            started = perf_counter_ns()
+            emitted = False
+            stream = delegate_stream_chunks(self._delegate(candidate_route), dispatch_request)
+            try:
+                terminal: GatewayChunk | None = None
+                failure_exc: Exception | None = None
+                try:
+                    for chunk in stream:
+                        if chunk.response is None:
+                            emitted = True
+                            yield chunk
+                            continue
+                        terminal = chunk
+                        break
+                except Exception as exc:  # noqa: BLE001 - classified below
+                    failure_exc = exc
+                if failure_exc is not None:
+                    latency = max(0, (perf_counter_ns() - started) // 1_000_000)
+                    dispatches += 1
+                    status = _status_of(failure_exc)
+                    blank_length = _is_blank_content_length(failure_exc)
+                    retryable = _is_retryable_status(status, failure_exc) or blank_length
+                    if getattr(failure_exc, "no_cross_provider_fallback", False):
+                        retryable = False
+                    retry_after = _retry_after_of(failure_exc, now=self._wall_clock())
+                    reason_token = (
+                        f"http_{status}"
+                        if status is not None
+                        else ("blank_content_length" if blank_length else "transport_error")
+                    )
+                    for item in getattr(failure_exc, "attempt_metadata", ()) or ():
+                        if isinstance(item, Mapping):
+                            attempts.append(dict(item))
+                    metadata = {
+                        "error_type": reason_token,
+                        "model": model,
+                        "provider": candidate_route.provider,
+                        "gateway": candidate_route.gateway,
+                        "http_status": status,
+                        "attempt_index": dispatches - 1,
+                        "fallback_reason": reason_token,
+                        "retry_after_seconds": retry_after,
+                        **_whitelisted_failure_fields(failure_exc),
+                    }
+                    metadata = {k: v for k, v in metadata.items() if v is not None}
+                    attempts.append(metadata)
+                    self.circuit_breaker.record_failure(model_key, retryable=retryable)
+                    self._record_attempt(
+                        request=candidate_request,
+                        route=candidate_route,
+                        succeeded=False,
+                        latency_ms=latency,
+                        error=f"{type(failure_exc).__name__}: provider failure",
+                        attempt_number=dispatches - 1,
+                        fallback_reason=reason_token,
+                        finish_reason=_failure_metadata_str(failure_exc, "finish_reason"),
+                        failure_metadata=metadata,
+                    )
+                    last_reason, last_status = reason_token, status
+                    if emitted or not retryable:
+                        raise FreeRouteError(
+                            "free model stream failed" + (" after partial output" if emitted else ""),
+                            reason=reason_token,
+                            status_code=status,
+                            failure_metadata=metadata,
+                            attempt_metadata=tuple(attempts),
+                        ) from failure_exc
+                    if dispatches > self.max_retries or model == verified_models[-1]:
+                        break
+                    delay = self._retry_delay(attempts_used=dispatches, retry_after=retry_after)
+                    if delay >= deadline - self._clock():
+                        last_reason = "deadline_exhausted"
+                        break
+                    if delay > 0:
+                        self._sleeper(delay)
+                    continue
+                if terminal is None:
+                    latency = max(0, (perf_counter_ns() - started) // 1_000_000)
+                    dispatches += 1
+                    metadata = {
+                        "error_type": "stream_truncated",
+                        "model": model,
+                        "provider": candidate_route.provider,
+                        "gateway": candidate_route.gateway,
+                        "attempt_index": dispatches - 1,
+                        "fallback_reason": "stream_truncated",
+                    }
+                    attempts.append(metadata)
+                    self.circuit_breaker.record_failure(model_key, retryable=False)
+                    self._record_attempt(
+                        request=candidate_request,
+                        route=candidate_route,
+                        succeeded=False,
+                        latency_ms=latency,
+                        error="FreeRouteError: stream_truncated",
+                        attempt_number=dispatches - 1,
+                        fallback_reason="stream_truncated",
+                        finish_reason=None,
+                        failure_metadata=metadata,
+                    )
+                    raise FreeRouteError(
+                        "free model stream ended without a terminal chunk",
+                        reason="stream_truncated",
+                        failure_metadata=metadata,
+                        attempt_metadata=tuple(attempts),
+                    )
+                response = GatewayResponse.model_validate(terminal.response)
+                latency = max(0, (perf_counter_ns() - started) // 1_000_000)
+                dispatches += 1
+                if response.request_id != request.request_id:
+                    metadata = {
+                        "error_type": "response_request_mismatch",
+                        "model": model,
+                        "provider": candidate_route.provider,
+                        "gateway": candidate_route.gateway,
+                        "attempt_index": dispatches - 1,
+                        "fallback_reason": "response_request_mismatch",
+                    }
+                    attempts.append(metadata)
+                    self._record_attempt(
+                        request=candidate_request,
+                        route=candidate_route,
+                        succeeded=False,
+                        latency_ms=latency,
+                        error="FreeRouteError: response_request_mismatch",
+                        attempt_number=dispatches - 1,
+                        fallback_reason="response_request_mismatch",
+                        finish_reason=None,
+                        failure_metadata=metadata,
+                    )
+                    raise FreeRouteError(
+                        "free model returned a response for another request",
+                        reason="response_request_mismatch",
+                        failure_metadata=metadata,
+                        attempt_metadata=tuple(attempts),
+                    )
+                cost_ok, cost_evidence = self._response_cost_verdict(
+                    response, candidate=model, catalogue=catalogue
+                )
+                if not cost_ok:
+                    metadata = {
+                        "error_type": "paid_response_rejected",
+                        "model": model,
+                        "resolved_model": response.actual_model or response.route.model,
+                        "cost_evidence": cost_evidence,
+                        "provider": candidate_route.provider,
+                        "gateway": candidate_route.gateway,
+                        "attempt_index": dispatches - 1,
+                        "fallback_reason": "paid_response_rejected",
+                    }
+                    attempts.append(metadata)
+                    last_reason = "paid_response_rejected"
+                    self._record_attempt(
+                        request=candidate_request,
+                        route=candidate_route,
+                        succeeded=False,
+                        latency_ms=latency,
+                        error="FreeRouteError: paid_response_rejected",
+                        attempt_number=dispatches - 1,
+                        fallback_reason="paid_response_rejected",
+                        finish_reason=response.finish_reason,
+                        failure_metadata=metadata,
+                    )
+                    if emitted:
+                        raise FreeRouteError(
+                            "free model stream failed after partial output",
+                            reason="paid_response_rejected",
+                            failure_metadata=metadata,
+                            attempt_metadata=tuple(attempts),
+                        )
+                    if dispatches > self.max_retries or model == verified_models[-1]:
+                        break
+                    continue
+                self.circuit_breaker.record_success(model_key)
+                resolved_model = response.actual_model or response.route.model
+                resolved_key = f"{self.route.gateway}/{_normalized_model_id(resolved_model)}"
+                if resolved_key != model_key:
+                    self.circuit_breaker.record_success(resolved_key)
+                fallback_reason = last_reason if dispatches > 1 else None
+                self._record_attempt(
+                    request=candidate_request,
+                    route=response.route,
+                    succeeded=True,
+                    latency_ms=latency,
+                    error=None,
+                    attempt_number=dispatches - 1,
+                    fallback_reason=fallback_reason,
+                    finish_reason=response.finish_reason,
+                    response=response,
+                )
+                routing = {
+                    **dict(response.routing_metadata),
+                    "free_first": True,
+                    "candidate_model": model,
+                    "resolved_model": resolved_model,
+                    "normalized_model": _normalized_model_id(resolved_model),
+                    "alias_model": self._is_alias_model(model),
+                    "cost_evidence": cost_evidence,
+                    "attempt_index": dispatches - 1,
+                }
+                if fallback_reason:
+                    routing["fallback_reason"] = fallback_reason
+                enriched = response.model_copy(
+                    update={"attempt_metadata": tuple(attempts), "routing_metadata": routing}
+                )
+                yield terminal.model_copy(update={"response": enriched})
+                return
+            finally:
+                close = getattr(stream, "close", None)
+                if callable(close):
+                    close()
+                self._inflight.release()
+                self.circuit_breaker.release_probe(model_key)
 
         raise FreeRouteError(
             "no verified free model candidate served the request",

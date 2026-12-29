@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from time import perf_counter_ns
@@ -13,6 +13,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 from advisorai.ledger import LedgerEvent, LedgerNamespace, SqliteLedgers
 from advisorai.ports import (
     DecisionImpact,
+    GatewayChunk,
     GatewayDataClass,
     GatewayInvocationMode,
     GatewayOutputKind,
@@ -28,6 +29,34 @@ from advisorai.ports import (
 
 class GatewayFailure(RuntimeError):
     pass
+
+
+def delegate_stream_chunks(
+    delegate: ModelGatewayPort, request: GatewayRequest
+) -> Iterator[GatewayChunk]:
+    """Yield ``delegate`` chunks via getattr-discovered ``stream_complete``.
+
+    Delegates without a streaming surface fall back to one buffered
+    terminal chunk built from a single ``complete()`` dispatch — the same
+    default ``TypedGatewayAdapter.stream_complete`` provides for its
+    subclasses.  Callers own fallback-before-first-chunk policy: this
+    helper never retries after a chunk has been yielded.
+    """
+    stream_complete = getattr(delegate, "stream_complete", None)
+    if callable(stream_complete):
+        yield from stream_complete(request)
+        return
+    response = delegate.complete(request)
+    yield GatewayChunk(
+        request_id=request.request_id,
+        content_delta=response.content,
+        finish_reason=response.finish_reason,
+        input_tokens=response.input_tokens,
+        output_tokens=response.output_tokens,
+        reasoning_tokens=response.reasoning_tokens,
+        provider_request_id=response.provider_request_id,
+        response=response,
+    )
 
 
 _LEDGER_FORBIDDEN_METADATA_TOKENS = (
@@ -99,6 +128,9 @@ class GatewayAttempt:
     failure_metadata: Mapping[str, object] = field(default_factory=dict)
     finish_reason: str | None = None
     fallback_reason: str | None = None
+    # Additive stream metric: ms from dispatch to the first content chunk.
+    # Buffered (complete-only) calls record None, never a synthesized TTFT.
+    first_token_latency_ms: int | None = None
 
 
 class GatewayCallRecord(BaseModel):
@@ -116,6 +148,7 @@ class GatewayCallRecord(BaseModel):
     tool_version: str | None = None
     succeeded: bool
     latency_ms: int = Field(ge=0)
+    first_token_latency_ms: int | None = Field(default=None, ge=0)
     input_tokens: int = Field(default=0, ge=0)
     output_tokens: int = Field(default=0, ge=0)
     estimated_cost_usd: float = Field(default=0, ge=0)
@@ -314,6 +347,7 @@ class GatewayRecorder:
             tool_version=request.tool_version,
             succeeded=attempt.succeeded,
             latency_ms=attempt.latency_ms,
+            first_token_latency_ms=attempt.first_token_latency_ms,
             input_tokens=response.input_tokens if response is not None else 0,
             output_tokens=response.output_tokens if response is not None else 0,
             estimated_cost_usd=response.estimated_cost_usd if response is not None else 0,
