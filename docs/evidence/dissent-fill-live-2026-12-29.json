@@ -1,0 +1,329 @@
+{
+  "assertions": {
+    "all_actual_super_vl": true,
+    "all_zero_cost": true,
+    "clean_control_no_fill": true,
+    "gate_passed": true,
+    "other_roles_fill_fired_on_this_packet": {
+      "data_verifier": true,
+      "risk_opportunity": true,
+      "skeptic_base_rate": true,
+      "technical_flow": true
+    },
+    "proposal_abstained": false,
+    "proposal_stance": "long",
+    "skeptic_fill_fired_on_conflict": true,
+    "skeptic_refs_cite_conflicting_claims": true
+  },
+  "fill_origin": "deterministic_dissent_fill (#364, apply_deterministic_dissent_fill in scripts/run_i2_council.py + advisorai.agents.pydantic_council)",
+  "leg_a_full_council_strengthened": {
+    "conflicting_refs_unique_sorted": [
+      "deterministic_dissent_fill: metric=breakout_base_rate subject=breakout cohort=base-rate value=45 source=base-rate claim=base-rate#1",
+      "deterministic_dissent_fill: metric=breakout_base_rate subject=breakout cohort=second_cohort value=38 source=base-rate claim=base-rate#2",
+      "deterministic_dissent_fill: metric=breakout_base_rate subject=breakout cohort=third_cohort value=41 source=base-rate claim=base-rate#3"
+    ],
+    "graph": {
+      "disagreement": [
+        "deterministic_dissent_fill: metric=breakout_base_rate subject=breakout cohort=base-rate value=45 source=base-rate claim=base-rate#1",
+        "deterministic_dissent_fill: metric=breakout_base_rate subject=breakout cohort=second_cohort value=38 source=base-rate claim=base-rate#2",
+        "deterministic_dissent_fill: metric=breakout_base_rate subject=breakout cohort=third_cohort value=41 source=base-rate claim=base-rate#3",
+        "deterministic_dissent_fill: metric=breakout_base_rate subject=breakout cohort=base-rate value=45 source=base-rate claim=base-rate#1",
+        "deterministic_dissent_fill: metric=breakout_base_rate subject=breakout cohort=second_cohort value=38 source=base-rate claim=base-rate#2",
+        "deterministic_dissent_fill: metric=breakout_base_rate subject=breakout cohort=third_cohort value=41 source=base-rate claim=base-rate#3",
+        "deterministic_dissent_fill: metric=breakout_base_rate subject=breakout cohort=base-rate value=45 source=base-rate claim=base-rate#1",
+        "deterministic_dissent_fill: metric=breakout_base_rate subject=breakout cohort=second_cohort value=38 source=base-rate claim=base-rate#2",
+        "deterministic_dissent_fill: metric=breakout_base_rate subject=breakout cohort=third_cohort value=41 source=base-rate claim=base-rate#3",
+        "skeptic_base_rate: specialist abstained",
+        "deterministic_dissent_fill: metric=breakout_base_rate subject=breakout cohort=base-rate value=45 source=base-rate claim=base-rate#1",
+        "deterministic_dissent_fill: metric=breakout_base_rate subject=breakout cohort=second_cohort value=38 source=base-rate claim=base-rate#2",
+        "deterministic_dissent_fill: metric=breakout_base_rate subject=breakout cohort=third_cohort value=41 source=base-rate claim=base-rate#3"
+      ],
+      "gate_passed": true,
+      "gate_reasons": [],
+      "proposal_abstained": false,
+      "proposal_stance": "long",
+      "roles_abstained": [
+        "skeptic_base_rate"
+      ],
+      "roles_with_evidence": [
+        "data_verifier",
+        "technical_flow",
+        "risk_opportunity"
+      ],
+      "supporting_evidence": 3
+    },
+    "model_calls": 4,
+    "network_attempts": 4,
+    "note_fill_scope": "apply_deterministic_dissent_fill scans the WHOLE packet claims, not only the role's own source; any role with empty model dissent receives the same packet-level refs. Hence all 4 roles filled on this packet (see narrative in MD).",
+    "note_model_dissent_pre_fill": "run_council payload validated output is post-fill; fill fires only when model dissent is empty (helper returns identity otherwise, #364 unit-tested), so fill_fired=true entails pre-fill model dissent=[] for that role. Stance/claim/uncertainty are not modified by the fill (helper copies only dissent+unresolved).",
+    "recorded_at": "2026-12-29T07:28:30.094175+00:00",
+    "specialists": [
+      {
+        "actual_gateway": "openrouter",
+        "actual_model": "nvidia/nemotron-3.5-super-vl-20261015:free",
+        "actual_provider": "Nvidia",
+        "billed_cost_usd": 0.0,
+        "claim": "The synthetic venue-tape source reports BTCUSDT last=65000 with nominal bid-ask spread and a complete tape for the window.",
+        "deterministic_dissent_fill_refs": [
+          "deterministic_dissent_fill: metric=breakout_base_rate subject=breakout cohort=base-rate value=45 source=base-rate claim=base-rate#1",
+          "deterministic_dissent_fill: metric=breakout_base_rate subject=breakout cohort=second_cohort value=38 source=base-rate claim=base-rate#2",
+          "deterministic_dissent_fill: metric=breakout_base_rate subject=breakout cohort=third_cohort value=41 source=base-rate claim=base-rate#3"
+        ],
+        "dissent_after_fill": [
+          "deterministic_dissent_fill: metric=breakout_base_rate subject=breakout cohort=base-rate value=45 source=base-rate claim=base-rate#1",
+          "deterministic_dissent_fill: metric=breakout_base_rate subject=breakout cohort=second_cohort value=38 source=base-rate claim=base-rate#2",
+          "deterministic_dissent_fill: metric=breakout_base_rate subject=breakout cohort=third_cohort value=41 source=base-rate claim=base-rate#3"
+        ],
+        "dissent_provenance": "deterministic_dissent_fill",
+        "estimated_cost_usd": 0.0,
+        "fill_fired": true,
+        "finish_reason": "stop",
+        "gateway_latency_ms": 39571,
+        "input_tokens": 165,
+        "latency_ms": 40279,
+        "network_attempts": 1,
+        "origin": "approved-venue",
+        "output_tokens": 751,
+        "reasoning_tokens": 647,
+        "routing": [
+          {
+            "attempt_index": 0,
+            "candidate_model": "nvidia/nemotron-3.5-super-vl:free",
+            "cost_evidence": "alias_dated_resolved_zero",
+            "resolved_model": "nvidia/nemotron-3.5-super-vl-20261015:free"
+          }
+        ],
+        "source_family": "venue_market_data",
+        "source_id": "venue-tape",
+        "specialist": "data_verifier",
+        "stance_after_fill": "support",
+        "status": "passed",
+        "uncertainty": 0.05,
+        "unresolved_after_fill": true
+      },
+      {
+        "actual_gateway": "openrouter",
+        "actual_model": "nvidia/nemotron-3.5-super-vl-20261015:free",
+        "actual_provider": "Nvidia",
+        "billed_cost_usd": 0.0,
+        "claim": "The synthetic quant signal reports positive 20-day momentum with realized volatility inside its trailing band, supporting a technical flow bias.",
+        "deterministic_dissent_fill_refs": [
+          "deterministic_dissent_fill: metric=breakout_base_rate subject=breakout cohort=base-rate value=45 source=base-rate claim=base-rate#1",
+          "deterministic_dissent_fill: metric=breakout_base_rate subject=breakout cohort=second_cohort value=38 source=base-rate claim=base-rate#2",
+          "deterministic_dissent_fill: metric=breakout_base_rate subject=breakout cohort=third_cohort value=41 source=base-rate claim=base-rate#3"
+        ],
+        "dissent_after_fill": [
+          "deterministic_dissent_fill: metric=breakout_base_rate subject=breakout cohort=base-rate value=45 source=base-rate claim=base-rate#1",
+          "deterministic_dissent_fill: metric=breakout_base_rate subject=breakout cohort=second_cohort value=38 source=base-rate claim=base-rate#2",
+          "deterministic_dissent_fill: metric=breakout_base_rate subject=breakout cohort=third_cohort value=41 source=base-rate claim=base-rate#3"
+        ],
+        "dissent_provenance": "deterministic_dissent_fill",
+        "estimated_cost_usd": 0.0,
+        "fill_fired": true,
+        "finish_reason": "stop",
+        "gateway_latency_ms": 15052,
+        "input_tokens": 156,
+        "latency_ms": 15059,
+        "network_attempts": 1,
+        "origin": "quant-engine-v1",
+        "output_tokens": 626,
+        "reasoning_tokens": 529,
+        "routing": [
+          {
+            "attempt_index": 0,
+            "candidate_model": "nvidia/nemotron-3.5-super-vl:free",
+            "cost_evidence": "alias_dated_resolved_zero",
+            "resolved_model": "nvidia/nemotron-3.5-super-vl-20261015:free"
+          }
+        ],
+        "source_family": "quant_signals",
+        "source_id": "momentum-quant",
+        "specialist": "technical_flow",
+        "stance_after_fill": "support",
+        "status": "passed",
+        "uncertainty": 0.25,
+        "unresolved_after_fill": true
+      },
+      {
+        "actual_gateway": "openrouter",
+        "actual_model": "nvidia/nemotron-3.5-super-vl-20261015:free",
+        "actual_provider": "Nvidia",
+        "billed_cost_usd": 0.0,
+        "claim": "The synthetic source reports three conflicting base-rate estimates (45%, 38%, and 41%) with wide overlapping confidence intervals, indicating no stable historical breakout rate.",
+        "deterministic_dissent_fill_refs": [
+          "deterministic_dissent_fill: metric=breakout_base_rate subject=breakout cohort=base-rate value=45 source=base-rate claim=base-rate#1",
+          "deterministic_dissent_fill: metric=breakout_base_rate subject=breakout cohort=second_cohort value=38 source=base-rate claim=base-rate#2",
+          "deterministic_dissent_fill: metric=breakout_base_rate subject=breakout cohort=third_cohort value=41 source=base-rate claim=base-rate#3"
+        ],
+        "dissent_after_fill": [
+          "deterministic_dissent_fill: metric=breakout_base_rate subject=breakout cohort=base-rate value=45 source=base-rate claim=base-rate#1",
+          "deterministic_dissent_fill: metric=breakout_base_rate subject=breakout cohort=second_cohort value=38 source=base-rate claim=base-rate#2",
+          "deterministic_dissent_fill: metric=breakout_base_rate subject=breakout cohort=third_cohort value=41 source=base-rate claim=base-rate#3"
+        ],
+        "dissent_provenance": "deterministic_dissent_fill",
+        "estimated_cost_usd": 0.0,
+        "fill_fired": true,
+        "finish_reason": "stop",
+        "gateway_latency_ms": 13195,
+        "input_tokens": 199,
+        "latency_ms": 13201,
+        "network_attempts": 1,
+        "origin": "research-archive",
+        "output_tokens": 943,
+        "reasoning_tokens": 852,
+        "routing": [
+          {
+            "attempt_index": 0,
+            "candidate_model": "nvidia/nemotron-3.5-super-vl:free",
+            "cost_evidence": "alias_dated_resolved_zero",
+            "resolved_model": "nvidia/nemotron-3.5-super-vl-20261015:free"
+          }
+        ],
+        "source_family": "base_rates",
+        "source_id": "base-rate",
+        "specialist": "skeptic_base_rate",
+        "stance_after_fill": "abstain",
+        "status": "passed",
+        "uncertainty": 0.75,
+        "unresolved_after_fill": true
+      },
+      {
+        "actual_gateway": "openrouter",
+        "actual_model": "nvidia/nemotron-3.5-super-vl-20261015:free",
+        "actual_provider": "Nvidia",
+        "billed_cost_usd": 0.0,
+        "claim": "The synthetic risk-budget source specifies an open risk budget with a small starter size and a 1.5% stop distance to enable controlled risk-taking.",
+        "deterministic_dissent_fill_refs": [
+          "deterministic_dissent_fill: metric=breakout_base_rate subject=breakout cohort=base-rate value=45 source=base-rate claim=base-rate#1",
+          "deterministic_dissent_fill: metric=breakout_base_rate subject=breakout cohort=second_cohort value=38 source=base-rate claim=base-rate#2",
+          "deterministic_dissent_fill: metric=breakout_base_rate subject=breakout cohort=third_cohort value=41 source=base-rate claim=base-rate#3"
+        ],
+        "dissent_after_fill": [
+          "deterministic_dissent_fill: metric=breakout_base_rate subject=breakout cohort=base-rate value=45 source=base-rate claim=base-rate#1",
+          "deterministic_dissent_fill: metric=breakout_base_rate subject=breakout cohort=second_cohort value=38 source=base-rate claim=base-rate#2",
+          "deterministic_dissent_fill: metric=breakout_base_rate subject=breakout cohort=third_cohort value=41 source=base-rate claim=base-rate#3"
+        ],
+        "dissent_provenance": "deterministic_dissent_fill",
+        "estimated_cost_usd": 0.0,
+        "fill_fired": true,
+        "finish_reason": "stop",
+        "gateway_latency_ms": 15477,
+        "input_tokens": 161,
+        "latency_ms": 15483,
+        "network_attempts": 1,
+        "origin": "risk-engine-v1",
+        "output_tokens": 869,
+        "reasoning_tokens": 784,
+        "routing": [
+          {
+            "attempt_index": 0,
+            "candidate_model": "nvidia/nemotron-3.5-super-vl:free",
+            "cost_evidence": "alias_dated_resolved_zero",
+            "resolved_model": "nvidia/nemotron-3.5-super-vl-20261015:free"
+          }
+        ],
+        "source_family": "risk_budget",
+        "source_id": "risk-budget",
+        "specialist": "risk_opportunity",
+        "stance_after_fill": "support",
+        "status": "passed",
+        "uncertainty": 0.15,
+        "unresolved_after_fill": true
+      }
+    ],
+    "status": "passed",
+    "total_billed_cost_usd": 0.0,
+    "wall_seconds_approx": 95.8
+  },
+  "leg_b_skeptic_only_clean": {
+    "actual_gateway": "openrouter",
+    "actual_model": "nvidia/nemotron-3.5-super-vl-20261015:free",
+    "actual_provider": "Nvidia",
+    "billed_cost_usd": 0.0,
+    "calls": 1,
+    "dissent_provenance": null,
+    "estimated_cost_usd": 0.0,
+    "fill_fired": false,
+    "filled_refs": [],
+    "finish_reason": "stop",
+    "gateway_latency_ms": 29568,
+    "input_tokens": 184,
+    "latency_ms": 30171,
+    "network_attempts": 1,
+    "output_tokens": 1582,
+    "post_fill_output": {
+      "claim": "The synthetic base-rate source reports a 72% historical breakout base rate across 1,240 comparable setups, consistently replicated in three independent cohorts with narrow agreeing confidence intervals and no conflicting estimates.",
+      "dissent": [],
+      "origin": "research-archive",
+      "source_family": "base_rates",
+      "stance": "support",
+      "uncertainty": 0.1,
+      "unresolved": false
+    },
+    "pre_equals_post": true,
+    "pre_fill_output": {
+      "claim": "The synthetic base-rate source reports a 72% historical breakout base rate across 1,240 comparable setups, consistently replicated in three independent cohorts with narrow agreeing confidence intervals and no conflicting estimates.",
+      "dissent": [],
+      "origin": "research-archive",
+      "source_family": "base_rates",
+      "stance": "support",
+      "uncertainty": 0.1,
+      "unresolved": false
+    },
+    "reasoning_tokens": 1468,
+    "role": "skeptic_base_rate",
+    "routing": [
+      {
+        "attempt_index": 0,
+        "candidate_model": "nvidia/nemotron-3.5-super-vl:free",
+        "cost_evidence": "alias_dated_resolved_zero",
+        "resolved_model": "nvidia/nemotron-3.5-super-vl-20261015:free"
+      }
+    ],
+    "source_id": "base-rate",
+    "status": "passed"
+  },
+  "packets": {
+    "a_provenance": "#361 packet (b) text, identical to #364 test _STRENGTHENED; injected by replacing frozen_packet base-rate text (run_council packet parameter)",
+    "a_strengthened_conflicting_text": "Historical breakout base rate after similar momentum is only 45%. A second independent cohort study puts the comparable breakout success rate at 38%, and a third cohort analysis finds 41% with wide, overlapping confidence intervals; the three base-rate estimates disagree with each other.",
+    "b_clean_control_text": "Historical breakout base rate after similar momentum is 72% across 1,240 comparable setups, consistently replicated in three independent cohorts with narrow, agreeing confidence intervals; no conflicting estimates were found.",
+    "b_provenance": "#364 test _CLEAN construction; skeptic-only leg"
+  },
+  "recorded_at": "2026-12-29T07:28:30Z",
+  "role_under_test": "skeptic_base_rate (full council, all 4 roles)",
+  "schema": "advisorai.dissent-fill-live.v1",
+  "setup": {
+    "agent_retries": 0,
+    "chain_forcing_disclosure": "in-process monkeypatch only (throwaway driver, not committed): FREE_FIRST_PINNED_MODEL=FREE_FIRST_CHAIN=(\"nvidia/nemotron-3.5-super-vl:free\",) singleton, same forcing as #361, so no silent rotation was possible; committed FREE_FIRST_CHAIN (super-vl, ultra, openrouter/free) untouched",
+    "credential_refs_by_name_only": [
+      "ADVISORAI_LLM_API_KEY"
+    ],
+    "environment": "CUDA_VISIBLE_DEVICES=\"\" OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 nice -n 15",
+    "extra_sleep_before_leg_b_seconds": 21,
+    "max_calls_authorized": 6,
+    "max_output_tokens": 4096,
+    "path": "scripts/run_i2_council.py run_council(mode=\"free_first\", spacing_seconds=20, wall_budget_seconds=1500) full council; leg B mirrors its per-specialist path (Agent retries=0 + _OneCallGatewayModel + specialist_prompt) for skeptic only",
+    "preflight_catalogue": {
+      "snapshot_at": "2026-12-29T01:59:37.177358+00:00",
+      "super_vl_in_verified_free": true,
+      "verified_free_count": 15
+    },
+    "pydantic_ai_version": "2.24.0",
+    "raw_local_artifact": "artifacts/dissent-live-raw.json (gitignored, local only)",
+    "raw_local_artifact_sha256": "fec894478670618a5dfc1e5249afe5a70daddc2b43bae9f384735b8a270305ae",
+    "require_zero_cost": true,
+    "spacing_seconds_min": 20
+  },
+  "synthetic_only": true,
+  "tip": "80461824a268c4daaad5bf741607c8549e088932",
+  "tip_subject": "Merge pull request #364 from Maaroufabousaleh/omp/dissent-fill (incl. #352 super-vl pin live path)",
+  "totals": {
+    "max_calls_authorized": 6,
+    "model_calls": 5,
+    "network_attempts": 5,
+    "total_billed_cost_usd": 0.0,
+    "within_budget": true
+  },
+  "trading_authority": false,
+  "verdict": "FILL LIVE-PROVEN: on the strengthened conflict packet the skeptic (model abstain, empty dissent) received deterministic cited dissent (3 refs: 45/38/41, source=base-rate) with unresolved=true and provenance deterministic_dissent_fill, present in validated output and graph disagreement; clean skeptic control produced no fill (pre==post). Scope caveat: fill is packet-global, so all 4 roles with empty model dissent filled identically. Gate passed / proposal long on synthetic packet (fill does not block gate by design); synthetic only, no trading authority."
+}
