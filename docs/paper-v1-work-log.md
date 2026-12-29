@@ -914,3 +914,43 @@ BLOCKED evidence (`blocked_gpu_safety_hold`, rerun prerequisites
 staged). Open after clear: #337 lint fix + Kev bench rerun
 (CPU-serial), Kronos GPU rerun, lifecycle re-pin of a verified-free
 replacement for the retired muse slug.
+
+## ATT13 continuation under laptop safety protocol (#342-#349) — 2026-12-29
+
+Merges verified via gh: #342 `7f178ef`, #343 `32bc524`, #344 `dbf58da`,
+#345 `6f534fc`, #346 `a17d88a`, #347 `5c378de`, #348 `73654af`,
+#349 `1cbbc51`. All work below ran CPU-only, serial, threads=1,
+`nice -n 15`, GPU untouched (hold file present throughout).
+
+- Free-route re-pin (#342): upstream retired `meta/muse-ember-1.1:free`
+  (404). Live catalogue 437->462 entries, verified-free 14->15.
+  Primary re-pinned to `nvidia/nemotron-3.5-super-vl:free` (verified $0,
+  structured+tools); chain `(super-vl:free, liquid/lfm-3-1.7b:free)`;
+  retired slug fails closed typed, never paid fallback. Live smoke
+  1 call PASS $0.
+- Relay defect (#343): loopback relay left 30s connect timeout on pump
+  sockets, severing buffered-SSE responses idle >30s (the recurring
+  "~70s super-vl hang"). Fixed: connect bounded, pump unbounded.
+- Hermes 2-turn saga: budget raise to 8192 (reasoning exhaustion at
+  1024, #344); adapter defect fixed — unadmitted TOOL_OPTIONAL demanded
+  typed JSON for plain-text final answers (#345, schema-violating JSON
+  still fails closed). Result (#346/#347): transport clean 2-turn BOTH
+  legs (pairing live, exit 0); validator PASS on attempt r4 leg 2
+  after stochastic single-field omissions (model-side). Clean multi-turn
+  through canonical endpoint achieved.
+- Council re-qualification (#348): super-vl 4/4 typed-validated
+  first-try on frozen_packet, $0, no rotation failures (historical muse
+  attempt needed 429 rotation). Recommendation: data_verifier/
+  technical_flow/risk_opportunity council-qualified; skeptic more-data
+  (dissent dropped, n=1). Runner pin flip NOT performed — pending
+  owner-approved config decision.
+- I5 expansion (#349): MSFT `us-gaap/Assets` PIT snapshot, 16 facts,
+  16/16 acceptance-joined, 0 fallbacks, hash-pinned manifest. I5
+  remains OPEN.
+- Kev round 2 (#337, merged earlier): promote-none; Kev-0.8B strongest
+  correctness (0.781) but latency bar missed under threads=1 safety
+  caps; Laya tolerance repairs schema but short recall 0.
+
+Still blocked: Kronos real-market GPU bench (hold file; #340 BLOCKED
+evidence stands). Owner actions unchanged: P06 arming, IBKR paper,
+BEA rotation, council pin-flip decision, cooling/power-delivery check.
