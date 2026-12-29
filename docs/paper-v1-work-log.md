@@ -1172,3 +1172,17 @@ first chunk 967ms. Canary semantics for buffered delegates preserved.
 Next: streaming phase-2 (policy pass-through + endpoint incremental
 emission + first-token metric). Still blocked: Kronos GPU bench
 (hold file). Owner-only: P06, IBKR, BEA, cooling/power check.
+
+## ATT28 continuation (#389-#390) — 2026-12-29, safety protocol holds
+
+#389 merge: ATT27 log. #390 `fc91db8` streaming phase-2: policy
+pass-through (gates pre-dispatch, fallback only pre-first-chunk,
+streamed cache bypass documented) + endpoint incremental emission
+(peek-then-relay, mid-stream error no [DONE], disconnect records
+once); buffered canary intact; live 14 chunks TTFT 2047ms < total
+2583ms, $0. True streaming now live end-to-end at adapter+endpoint
+layers.
+
+Next: Hermes consumer E2E over streamed endpoint (≤2 calls).
+Still blocked: Kronos GPU bench (hold file). Owner-only: P06, IBKR,
+BEA, cooling/power check.
