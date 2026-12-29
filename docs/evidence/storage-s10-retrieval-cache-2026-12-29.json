@@ -1,0 +1,63 @@
+{
+  "after_bcd_cache": [
+    "c826813e6ed89dad355349db75c5f4ab8fbf69f447607472ba095ceb212a1233",
+    "5860db68b0901c0949c9845f9ef2bd651d48fd2ea457ecfa5f01bef4f8b76c53",
+    "919a78514281f7c730ba94f3c3c5ae0558ac39bbb7abc536ce947ac213f76500"
+  ],
+  "corrupt_refetch": {
+    "bytes_ok": true,
+    "refetched": true
+  },
+  "date": "2026-12-29",
+  "entries": 5,
+  "hit_a": {
+    "cache_hit": true
+  },
+  "last_accessed_a": "2026-12-29T22:04:12.452116+00:00",
+  "miss_a": {
+    "cache_hit": false,
+    "size": 200
+  },
+  "pin_probe": {
+    "b_bytes_ok": true,
+    "b_still_cached": true,
+    "evicted": [
+      "5860db68b0901c0949c9845f9ef2bd651d48fd2ea457ecfa5f01bef4f8b76c53"
+    ]
+  },
+  "stats": {
+    "cached_bytes": 600,
+    "entries": [
+      {
+        "key": "entries/91/919a78514281f7c730ba94f3c3c5ae0558ac39bbb7abc536ce947ac213f76500",
+        "pin_count": 0,
+        "provider": "local_a",
+        "sha256": "919a78514281f7c730ba94f3c3c5ae0558ac39bbb7abc536ce947ac213f76500",
+        "size_bytes": 200,
+        "version": "v1"
+      },
+      {
+        "key": "entries/c8/c826813e6ed89dad355349db75c5f4ab8fbf69f447607472ba095ceb212a1233",
+        "pin_count": 0,
+        "provider": "local_a",
+        "sha256": "c826813e6ed89dad355349db75c5f4ab8fbf69f447607472ba095ceb212a1233",
+        "size_bytes": 200,
+        "version": "v1"
+      },
+      {
+        "key": "entries/6d/6d64f0f92a0c45d50a0782fba8eb4a9f916575f33c2911238eee040a89f9bee7",
+        "pin_count": 0,
+        "provider": "local_a",
+        "sha256": "6d64f0f92a0c45d50a0782fba8eb4a9f916575f33c2911238eee040a89f9bee7",
+        "size_bytes": 200,
+        "version": "v1"
+      }
+    ],
+    "entry_count": 3,
+    "max_bytes": 650,
+    "overage_bytes": 0,
+    "pinned": {},
+    "schema": "advisorai.storage-retrieval-cache.v1"
+  },
+  "unqualified": "UnqualifiedProviderError"
+}
