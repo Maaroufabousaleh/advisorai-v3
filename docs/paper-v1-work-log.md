@@ -1285,3 +1285,14 @@ stream); relayed-then-rejected semantics rejected across options;
 
 Next: I5 fifth-issuer SEC snapshot (META). Still blocked: Kronos
 GPU bench (hold file). Owner-only: P06 arming, IBKR, BEA, cooling.
+
+## ATT37 continuation (#408-#409) — 2026-12-29, safety protocol holds
+
+#408 `c4b3933` ATT36 log. #409 `1515e10` I5 META snapshot: Assets
+facts 16 + submissions 10 (recent-window forms, limit not reached),
+cross-paired, 0 fallbacks. SEC PIT coverage now 5 issuers; I5
+remains OPEN (FRED/ALFRED key-blocked).
+
+Next: roadmap I1-I9 remaining-gaps inventory (CPU-actionable items
+only; GPU/owner-blocked listed separately). Still blocked: Kronos
+GPU bench (hold file). Owner-only: P06 arming, IBKR, BEA, cooling.
