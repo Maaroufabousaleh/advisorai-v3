@@ -1,0 +1,36 @@
+{
+  "date": "2026-12-29",
+  "done_entries": 10,
+  "entries": 5,
+  "job_statuses": [
+    "done",
+    "done"
+  ],
+  "jobs_enqueued": 2,
+  "local_objects": [
+    "archive-local_a/entries/06/06b9e8fe83d2222dbbcfb5eb2f32c641c46670b5c902bdb4d475b804481fc856",
+    "archive-local_a/entries/14/14234ebcddedef75ad99b03ec8902a80f0b5ef7629c93579770a62e9ec613fe3",
+    "archive-local_a/entries/40/40411f3b6044d1fdbf31db588fcbf80d7fe1329af0af7d69b87b65603b14c7b5",
+    "archive-local_a/entries/b0/b00981d83652a47362d17bee01317344c7b3e2180146ae2fafb69bf1ea90172c",
+    "archive-local_a/entries/f1/f1aa421502061766ec8544d1054b3a6e74af9fc2a71e227be06126e97cc05cfc",
+    "archive-local_b/entries/06/06b9e8fe83d2222dbbcfb5eb2f32c641c46670b5c902bdb4d475b804481fc856",
+    "archive-local_b/entries/14/14234ebcddedef75ad99b03ec8902a80f0b5ef7629c93579770a62e9ec613fe3",
+    "archive-local_b/entries/40/40411f3b6044d1fdbf31db588fcbf80d7fe1329af0af7d69b87b65603b14c7b5",
+    "archive-local_b/entries/b0/b00981d83652a47362d17bee01317344c7b3e2180146ae2fafb69bf1ea90172c",
+    "archive-local_b/entries/f1/f1aa421502061766ec8544d1054b3a6e74af9fc2a71e227be06126e97cc05cfc"
+  ],
+  "override_log_has_override_warning": true,
+  "override_run_status": "done",
+  "plan_manifest_sha256": "187c3e536df3cb868ec703e106b5ddf3c9cdaa55c67f042c5bd353fbf20de74c",
+  "real_transfers": false,
+  "replan_action_counts": {
+    "blocked_count": 0,
+    "queued_entry_count": 0,
+    "up_to_date_count": 5
+  },
+  "schema": "advisorai.storage-s9-transfer-queue-evidence.v1",
+  "synthetic_only": true,
+  "unqualified_refusal_log_has_refused": true,
+  "unqualified_refusal_status": "blocked_unqualified",
+  "verified_archive_events": 10
+}

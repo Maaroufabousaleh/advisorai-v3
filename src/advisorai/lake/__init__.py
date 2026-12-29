@@ -13,6 +13,12 @@ from .placement import PlacementConfig, PlacementPlan, plan_placement
 from .point_in_time import PointInTimeViolation, SnapshotBuilder
 from .query import LakeQuery
 from .storage import DataLake, DatasetManifest
+from .transfer_queue import (
+    TransferQueue,
+    TransferQueueConfig,
+    TransferQueueError,
+    build_rclone_backends,
+)
 
 __all__ = [
     "AdjustedBar",
@@ -29,10 +35,14 @@ __all__ = [
     "SnapshotBuilder",
     "StorageCatalogue",
     "TransferJob",
+    "TransferQueue",
+    "TransferQueueConfig",
+    "TransferQueueError",
     "default_catalogue_path",
     "pit_adjusted_series",
     "plan_archival_for_catalogue",
     "plan_archival_transfers",
+    "build_rclone_backends",
     "plan_placement",
     "simple_returns",
 ]
