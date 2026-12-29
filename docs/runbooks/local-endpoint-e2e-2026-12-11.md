@@ -380,3 +380,130 @@ ADVISORAI_RUN_LOCAL_ENDPOINT_E2E=1 python scripts/run_local_endpoint_e2e.py \
   --primary-model nvidia/nemotron-3.5-super-vl:free \
   --evidence-out docs/runbooks/local-endpoint-e2e-hermes-2turn-2026-12-28.json
 ```
+
+## Addendum — raised-budget retry after #343 (2026-12-28)
+
+Base: `origin/main` at `32bc524` (includes #343 relay fix and #342
+super-vl primary), branch `omp/hermes-2turn-r2`. Evidence:
+`local-endpoint-e2e-hermes-2turn-r2-2026-12-28.json` (leg 1) and
+`local-endpoint-e2e-hermes-2turn-r2-run2-2026-12-28.json` (leg 2).
+Fresh budget: ≤4 dispatches counted at dispatch, ≥20 s spacing,
+retries 0 (`api_max_retries: 0`), $0-verified after each leg,
+180 s Hermes wall cap per leg, sequential legs with the endpoint
+stopped and port 4000 verified free between and after runs.
+**Verdict: budget fix proven for turn 1; clean 2-turn completion
+still NOT achieved** — turn 2 now fails deterministically for a
+newly isolated reason (below). Validator PASS both legs.
+
+### Budget knob (exact)
+
+The 1024 cap was harness-level, not shipped:
+`scripts/run_local_endpoint_e2e.py` constructed
+`GenerationBudget(max_output_tokens=1024, ...)` and passed it to
+`create_local_endpoint_app(generation_budget=...)`. The shipped
+default is 2048 (`src/advisorai/ports.py` `GenerationBudget`,
+used by `local_endpoint.py` when no budget is passed) and was not
+changed. This branch adds a harness-only CLI flag
+`--max-output-tokens` (default still 1024) feeding that same
+`GenerationBudget(max_output_tokens=args.max_output_tokens, ...)`
+construction (`timeout_seconds=120` unchanged — it is already at
+the `GenerationBudget` ceiling of 120). Both legs ran with
+`--max-output-tokens 8192`; the value and knob are recorded in
+each evidence file under `bounds.max_output_tokens` /
+`bounds.generation_budget_knob`. The endpoint clamps a caller's
+own `max_tokens` to this ceiling (`min(...)` in
+`local_endpoint.py`), so 8192 is the effective per-generation cap
+when Hermes asks for more.
+
+### Leg 1 and leg 2 — turn 1 now passes at 8192
+
+Both legs (primary `nvidia/nemotron-3.5-super-vl:free`,
+`--direct-streaming`, hermes-only, same #327/#322 task):
+
+| Leg | Turn 1 (dispatch 1) | Turn 2 (dispatch 2) |
+|---|---|---|
+| 1 | `finish_reason=tool_calls`, `write_file` issued; actual `Nvidia` / `nvidia/nemotron-3.5-super-vl-20261015:free`; 27.4 s, first attempt | pairing intact at delegate (below); provider reply rejected by adapter; typed 502 to Hermes |
+| 2 | `finish_reason=tool_calls`, `write_file` issued; same actual provider/model; 15.0 s, first attempt | identical turn-2 failure |
+
+Versus #343 run 2 (both super-vl and LFM `blank_content`/`length`
+at `reasoning_tokens=1024`, no tool call ever issued): the raised
+ceiling removes the turn-1 exhaustion — 2/2 first-attempt tool
+calls. (Success-path delegate entries do not record
+`reasoning_tokens`, so exact reasoning spend above 1024 is not
+observable in evidence; the outcome contrast is.)
+
+### Wire pairing at turn 2 — live evidence (passes)
+
+Both leg turn-2 delegate entries record the full sanitized
+pairing shape: assistant message with
+`tool_calls=[{id: call-…, name: write_file}]` followed by tool
+message with the same `tool_call_id`. The #333 translation fix
+therefore holds live end-to-end through relay + endpoint +
+delegate. Hermes executed the turn-1 `write_file` tool in the
+sandbox; the artifact validates (`hermes.validator=passed`,
+prompt verbatim, exit 0, `api_calls=2`).
+
+### Turn-2 failure attribution (deterministic, both legs)
+
+Turn 2 did not complete: Hermes surfaced
+`HTTP 502: configured gateway delegate failed to complete the
+request` (`failed=true, completed=false`), so the model never
+returned a consumable final answer and the clean-two-call #303
+shape still has not reproduced through this endpoint composition.
+Per-leg attribution is identical in both legs:
+
+- Provider (super-vl via OpenRouter) answered in ~0.9–1.1 s with
+  `finish_reason=stop`, `reasoning_tokens=18`, non-blank plain
+  content and no tool call (raw content is not in evidence by
+  design). [INFERENCE] It was an ordinary chat confirmation of
+  the completed tool result.
+- The shipped `OpenAICompatibleGatewayAdapter`
+  (`src/advisorai/integrations/llm.py`) in `TOOL_OPTIONAL` mode
+  requires typed JSON when a response carries no tool call
+  (valid tool calls bypass the typed parse — which is why turn 1
+  passes). Plain chat text fails `json.loads` →
+  `malformed_typed_json` → `GatewayTransportError`.
+- `FreeFirstGatewayAdapter` did not rotate on this
+  `transport_error` (single attempt record per turn 2), the
+  endpoint returned the typed 502, and Hermes (retries 0)
+  terminated. Attribution: **adapter contract / composition** —
+  the tool-optional typed-output requirement mismatches a Hermes
+  chat turn whose correct reply is plain text. Not the
+  generation budget (reasoning 18 ≪ 8192), not pairing stripping
+  (#333 shape present above), not the relay (#343 fix held;
+  turn 1 traversed it), and not Hermes.
+
+This was not fixed here: the assignment scope was the
+harness-level budget raise only (no shipped gateway changes),
+and the fresh ≤4 dispatch budget is exhausted (below). The
+adapter's turn-2 typed-JSON requirement for no-tool-call
+`TOOL_OPTIONAL` responses is the next bounded fix candidate,
+after which a fresh clean-2-turn attempt is needed.
+
+### Budget accounting (fresh ≤4, ≥20 s spacing, $0)
+
+| Leg | Dispatches (counted at dispatch) | Spacing | Cost |
+|---|---|---|---|
+| 1 | 2 (turn 1 tool call + turn 2 attempt, both super-vl first-try) | turn gap 47 s (in-harness pacing) | billed/estimated sums 0.0 |
+| 2 | 2 (same shape; `--prior-upstream-attempts 2`) | ≥20 s after leg 1 (sleep + startup; in-harness turn gap 35 s) | billed/estimated sums 0.0 |
+| **Total** | **4 / 4** | | `secret_values_absent_from_evidence=true` both legs; auth `all_paid_false=true`, paid probe 404; endpoint stopped, port 4000 free after each leg |
+
+Remaining budget: 0. No further dispatches were made; re-running
+unchanged would repeat the deterministic turn-2
+`malformed_typed_json` rejection.
+
+### Reproduce (bounded, gated)
+
+```bash
+ADVISORAI_RUN_LOCAL_ENDPOINT_E2E=1 uv run --extra dashboard \
+  python scripts/run_local_endpoint_e2e.py --phases hermes-only \
+  --direct-streaming --max-upstream-attempts 4 \
+  --hermes-wall-seconds 180 --max-output-tokens 8192 \
+  --primary-model nvidia/nemotron-3.5-super-vl:free \
+  --hermes-venv /home/maaro/omp-campaign3-data/hermes-smoke-venv \
+  --evidence-out docs/runbooks/local-endpoint-e2e-hermes-2turn-r2-2026-12-28.json
+```
+
+Leg 2 additionally passes `--prior-upstream-attempts 2` and writes
+the `...-r2-run2-2026-12-28.json` evidence file. Gate refusal
+(exit 2 without the env flag) was verified before any dispatch.
