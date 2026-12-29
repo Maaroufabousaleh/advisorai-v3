@@ -1159,3 +1159,16 @@ adapter SSE parse, TEXT-first) queued next; endpoint wiring after.
 Still blocked: Kronos GPU bench (hold file). Closed: skeptic
 model-side dissent (fill mechanism). Owner-only: P06, IBKR, BEA,
 cooling/power check.
+
+## ATT27 continuation (#387-#388) — 2026-12-29, safety protocol holds
+
+#387 `ce7966b` ATT26 log. #388 `842e728` streaming phase-1:
+GatewayChunk port + TypedGatewayAdapter buffered default (real
+subclass inheritance; Protocol default found unreachable by review
+and fixed) + SafeHttpClient.stream_lines + adapter TEXT SSE parse,
+fail-closed edges, complete() untouched; live 1 dispatch $0,
+first chunk 967ms. Canary semantics for buffered delegates preserved.
+
+Next: streaming phase-2 (policy pass-through + endpoint incremental
+emission + first-token metric). Still blocked: Kronos GPU bench
+(hold file). Owner-only: P06, IBKR, BEA, cooling/power check.
