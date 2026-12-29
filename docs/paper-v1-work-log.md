@@ -1106,3 +1106,16 @@ saving; no sweep/tuning license taken from this result.
 Next: weekly lifecycle catalogue refresh. Still blocked: Kronos GPU
 bench (hold file). Owner-only: P06 arming, IBKR, BEA rotation,
 cooling/power check.
+
+## ATT23 continuation (#378-#380) — 2026-12-29, safety protocol holds
+
+#378 `5994899` ATT22 log. #379 `7ce1d37` lifecycle weekly refresh2:
+462/15 unchanged, 0 flips, council chain intact, single GET zero
+inference. #380 `6793609` quiet-canary de-flake: root cause measured
+(~0.09s wall-clock margin; outcome due only at second hourly cycle),
+deterministic virtual-clock seam (default real clock unchanged, zero
+assertions altered) — flake class closed.
+
+Next: I5 third-issuer SEC snapshot (AMZN Assets + submissions).
+Still blocked: Kronos GPU bench (hold file). Owner-only: P06 arming,
+IBKR, BEA rotation, cooling/power check.
