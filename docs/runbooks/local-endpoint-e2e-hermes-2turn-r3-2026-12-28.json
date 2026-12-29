@@ -1,0 +1,257 @@
+{
+  "auth": {
+    "all_paid_false": true,
+    "budget_approved": false,
+    "correct_token_status": 200,
+    "paid_alias_probe": {
+      "code": "model_not_found",
+      "status": 404
+    },
+    "visible_aliases": [
+      "advisor-fast"
+    ],
+    "wrong_token_code": "unauthorized",
+    "wrong_token_status": 401
+  },
+  "baseline_303": {
+    "estimated_cost_usd": 0.0,
+    "hermes_elapsed_seconds": 10.671,
+    "model_calls": 2,
+    "source": "docs/runbooks/external-hermes-real-smoke-2026-12-11.json (recorded, not re-run)",
+    "status": "completed",
+    "usage_model": "hermes-smoke-free"
+  },
+  "bounds": {
+    "alias": "advisor-fast",
+    "direct_streaming": true,
+    "endpoint": "127.0.0.1:4000",
+    "generation_budget_knob": "scripts/run_local_endpoint_e2e.py --max-output-tokens -> GenerationBudget(max_output_tokens=...) passed to create_local_endpoint_app(generation_budget=...) (harness-only; shipped default 2048 in ports.py unchanged)",
+    "hermes_wall_seconds": 180,
+    "max_output_tokens": 8192,
+    "max_upstream_attempts_total": 4,
+    "primary_model": "nvidia/nemotron-3.5-super-vl:free",
+    "prior_upstream_attempts": 0,
+    "spacing_seconds": 20.0
+  },
+  "cost_usd": {
+    "billed_sum": 0,
+    "estimated_sum": 0
+  },
+  "credential_source_name": "OPENROUTER_API_KEY",
+  "curl_phases": "skipped: proved in the prior run (see bounds.prior_upstream_attempts)",
+  "delegate_log": [
+    {
+      "actual_gateway": "openrouter",
+      "actual_model": "nvidia/nemotron-3.5-super-vl-20261015:free",
+      "actual_provider": "Nvidia",
+      "at": "2026-12-29T02:47:16.264377+00:00",
+      "billed_cost_usd": 0.0,
+      "cache_hit": false,
+      "dispatch_started_at": "2026-12-29T02:47:16.264973+00:00",
+      "elapsed_seconds": 42.418,
+      "estimated_cost_usd": 0.0,
+      "finish_reason": "tool_calls",
+      "input_tokens": 2900,
+      "invocation_mode": "tool_optional",
+      "messages": [
+        {
+          "chars": 5165,
+          "content_sha256": "cc0dea4c9b3b11e9049e58ddae3387409b0c43dab03bcfc2aa8c5dd3a2632682",
+          "name": null,
+          "role": "system",
+          "tool_call_id": null,
+          "tool_calls": []
+        },
+        {
+          "chars": 869,
+          "content_sha256": "354a9cc414412eff2d6fc6d1f2551357d640a322e90bea4b58eeb6f69c8fa88e",
+          "name": null,
+          "role": "user",
+          "tool_call_id": null,
+          "tool_calls": []
+        }
+      ],
+      "messages_sha256": "1eb374bd28343a3c16f63139a6e8871f96d2f5e8120ad41501de0bce2db1cccd",
+      "output_tokens": 1906,
+      "phase": "hermes",
+      "requested_route_model": "meta/muse-ember-1.1:free",
+      "routing_metadata": {
+        "cache_hit": null,
+        "fallback_reason": null
+      },
+      "tool_calls": [
+        "write_file"
+      ],
+      "tools": [
+        "patch",
+        "read_file",
+        "search_files",
+        "write_file"
+      ],
+      "upstream_attempts": 1
+    },
+    {
+      "actual_gateway": "openrouter",
+      "actual_model": "nvidia/nemotron-3.5-super-vl-20261015:free",
+      "actual_provider": "Nvidia",
+      "at": "2026-12-29T02:47:58.830037+00:00",
+      "billed_cost_usd": 0.0,
+      "cache_hit": false,
+      "dispatch_started_at": "2026-12-29T02:48:18.683352+00:00",
+      "elapsed_seconds": 1.05,
+      "estimated_cost_usd": 0.0,
+      "finish_reason": "stop",
+      "input_tokens": 3152,
+      "invocation_mode": "tool_optional",
+      "messages": [
+        {
+          "chars": 5165,
+          "content_sha256": "cc0dea4c9b3b11e9049e58ddae3387409b0c43dab03bcfc2aa8c5dd3a2632682",
+          "name": null,
+          "role": "system",
+          "tool_call_id": null,
+          "tool_calls": []
+        },
+        {
+          "chars": 869,
+          "content_sha256": "354a9cc414412eff2d6fc6d1f2551357d640a322e90bea4b58eeb6f69c8fa88e",
+          "name": null,
+          "role": "user",
+          "tool_call_id": null,
+          "tool_calls": []
+        },
+        {
+          "chars": 0,
+          "content_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "name": null,
+          "role": "assistant",
+          "tool_call_id": null,
+          "tool_calls": [
+            {
+              "id": "call-8d5ac5bd-f295-43be-b0a5-79643fc89816",
+              "name": "write_file"
+            }
+          ]
+        },
+        {
+          "chars": 195,
+          "content_sha256": "fec763c2e809a1266c9dc9f5f6ebd77bfc9e71f28fbc353a5dfc1357e159221e",
+          "name": "write_file",
+          "role": "tool",
+          "tool_call_id": "call-8d5ac5bd-f295-43be-b0a5-79643fc89816",
+          "tool_calls": []
+        }
+      ],
+      "messages_sha256": "bd0d091b51ac8f38af2397d46e934c79ffae5c5d2f6d0444300c514f5c5d07d6",
+      "output_tokens": 21,
+      "phase": "hermes",
+      "requested_route_model": "meta/muse-ember-1.1:free",
+      "routing_metadata": {
+        "cache_hit": null,
+        "fallback_reason": null
+      },
+      "tool_calls": [],
+      "tools": [
+        "patch",
+        "read_file",
+        "search_files",
+        "write_file"
+      ],
+      "upstream_attempts": 1
+    }
+  ],
+  "dispatch_counted_delegate_calls": 2,
+  "dispatch_counted_upstream_attempts_hint": 2,
+  "endpoint_started": true,
+  "endpoint_stopped": true,
+  "finished_at": "2026-12-29T02:48:20.037027+00:00",
+  "hermes": {
+    "artifact_sha256": "d1e1740740c5838ca2a8e52fd9ef3b123837df80702ee1e3f6cc04c08188b283",
+    "bwrap_net_unshared": true,
+    "child_env_names": [
+      "HERMES_HOME",
+      "HERMES_MAX_ITERATIONS",
+      "HOME",
+      "LC_CTYPE",
+      "OPENAI_API_KEY",
+      "OPENAI_BASE_URL",
+      "PATH",
+      "PWD",
+      "TMPDIR"
+    ],
+    "delegate_calls": 2,
+    "elapsed_seconds": 67.451,
+    "exit_code": 0,
+    "fs_write_probe": {
+      "/sandbox-escape-marker": "wrote",
+      "/tmp/hermes-smoke-venv/escape-marker": "FileNotFoundError"
+    },
+    "hermes_config_model": "advisor-fast",
+    "hermes_env_timeouts": {
+      "HERMES_API_TIMEOUT": "900",
+      "HERMES_STREAM_READ_TIMEOUT": "900",
+      "HERMES_STREAM_STALE_TIMEOUT": "900"
+    },
+    "isolation_probe": {
+      "dns_openrouter_ai": "gaierror",
+      "https_openrouter": "URLError",
+      "tcp_external": "OSError",
+      "tcp_inner_relay": "connected"
+    },
+    "prompt_sha256": "d2a9dde77e310b704475047d13b6f3243551840df1852663071457c8f0e15cf2",
+    "prompt_verbatim_in_user_message": true,
+    "status": "failed",
+    "stderr_tail": "",
+    "stdout_tail": "loopback_relay_starting:mode=sandbox uds=/tmp/rly-dkpiwkel/p.sock tcp_host=127.0.0.1 tcp_port=None tcp_listen=127.0.0.1:42787\nloopback_relay_listening:mode=sandbox uds=/tmp/rly-dkpiwkel/p.sock\ndone\n",
+    "streaming": {
+      "hermes_wall_seconds_cap": 180,
+      "mode": "direct_endpoint_buffered_sse",
+      "note": "stream=true accepted by shipped endpoint (#326); buffered: first byte after delegate completes",
+      "relay_target": "127.0.0.1:4000",
+      "shim_used": false
+    },
+    "usage": {
+      "api_calls": 2,
+      "completed": true,
+      "cost_status": "unknown",
+      "estimated_cost_usd": 0.0,
+      "failed": false,
+      "input_tokens": 6052,
+      "model": "advisor-fast",
+      "output_tokens": 1927,
+      "total_tokens": 7979
+    },
+    "validator": "failed:hypothesis_field_invalid:economic_rationale"
+  },
+  "schema": "advisorai.local-endpoint-e2e/v1",
+  "secret_values_absent_from_evidence": true,
+  "started_at": "2026-12-29T02:47:09.759417+00:00",
+  "status": "failed",
+  "tokens": {
+    "file": ".advisorai-coord/local-endpoint-e2e.tokens.json (gitignored, hashes only)",
+    "scopes": [
+      {
+        "aliases": [
+          "advisor-fast"
+        ],
+        "daily_budget": 10,
+        "name": "e2e-hermes"
+      },
+      {
+        "aliases": [
+          "advisor-fast"
+        ],
+        "daily_budget": null,
+        "name": "e2e-curl"
+      },
+      {
+        "aliases": [
+          "advisor-fast"
+        ],
+        "daily_budget": 3,
+        "name": "e2e-quota"
+      }
+    ]
+  },
+  "upstream_attempts_total": 2
+}

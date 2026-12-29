@@ -507,3 +507,102 @@ ADVISORAI_RUN_LOCAL_ENDPOINT_E2E=1 uv run --extra dashboard \
 Leg 2 additionally passes `--prior-upstream-attempts 2` and writes
 the `...-r2-run2-2026-12-28.json` evidence file. Gate refusal
 (exit 2 without the env flag) was verified before any dispatch.
+
+## Addendum — clean 2-turn attempt after #345 (2026-12-28, r3)
+
+Base: `origin/main` at `6f534fc` (includes #344 raised-budget legs
+and #345 plain-text `TOOL_OPTIONAL` acceptance), branch
+`omp/hermes-2turn-r3`. Evidence:
+`local-endpoint-e2e-hermes-2turn-r3-2026-12-28.json` (leg 1) and
+`local-endpoint-e2e-hermes-2turn-r3-run2-2026-12-28.json` (leg 2).
+Same harness/task as #344: `--direct-streaming`, hermes-only,
+primary `nvidia/nemotron-3.5-super-vl:free`, `--max-output-tokens
+8192`, 180 s Hermes wall cap per leg, sequential legs with the
+endpoint stopped and port 4000 verified free between and after
+runs. Fresh budget: ≤4 dispatches counted at dispatch, ≥20 s
+spacing, retries 0, $0-verified. Gate refusal (exit 2 without
+`ADVISORAI_RUN_LOCAL_ENDPOINT_E2E=1`, no evidence file) verified
+before any dispatch. CPU-only serial execution
+(`CUDA_VISIBLE_DEVICES=""`, thread caps, `nice -n 15`).
+
+**Verdict: transport clean 2-turn achieved both legs; validator
+PASS in neither leg** — so clean 2-turn completion (acceptance
+requires turn-1 tool call + turn-2 plain-text final accepted +
+Hermes exit clean + validator PASS + wire pairing) is **not**
+achieved. Budget exhausted (4/4); no further dispatches made.
+
+### Both legs — turn 1 tool call, turn 2 plain text accepted, pairing live
+
+| Leg | Turn 1 (dispatch 1) | Turn 2 (dispatch 2) |
+|---|---|---|
+| 1 | `finish_reason=tool_calls`, `write_file`; Nvidia / `nvidia/nemotron-3.5-super-vl-20261015:free`; 42.4 s, first attempt | `finish_reason=stop`, no tool call, 1.05 s; plain-text reply accepted — Hermes `completed=true, failed=false, api_calls=2`, exit 0, stdout `done` |
+| 2 | `finish_reason=tool_calls`, `write_file`; same actual provider/model; 26.9 s, first attempt | `finish_reason=stop`, no tool call, 0.94 s; plain-text reply accepted — Hermes `completed=true, failed=false, api_calls=2`, exit 0, stdout `done` |
+
+This is the fixed #344 turn-2 failure: in #344 the identical
+plain-text reply was rejected as `malformed_typed_json` (typed
+502, Hermes `failed=true`); after #345 both legs complete the
+second turn with no adapter error, no rotation, and no 502.
+
+Wire pairing at turn 2 is live in both legs: the assistant
+message carries `tool_calls=[{id: call-…, name: write_file}]`
+and the following tool message carries the identical
+`tool_call_id` (`call-8d5ac5bd-…` leg 1, `call-a5fd5f5f-…`
+leg 2). Prompt verbatim at the delegate in both legs.
+
+### Validator failures — per-leg attribution (model-side artifact content)
+
+The artifact was written in both legs (tool executed), but the
+shipped hypothesis validator (`validate_hypothesis` in
+`scripts/run_hermes_real_model_smoke.py`: every required string
+field must be a non-blank string) rejected it, on a *different*
+field each leg:
+
+| Leg | Validator result | Hermes elapsed |
+|---|---|---|
+| 1 | `failed:hypothesis_field_invalid:economic_rationale` | 67.451 s |
+| 2 | `failed:hypothesis_field_invalid:preregistered_plan` | 51.742 s |
+
+Attribution: **provider/model-side** — super-vl's `write_file`
+arguments omitted/blanked a required string field in each leg
+(evidence records the typed validator reason and artifact
+SHA-256 only, not raw artifact content, so empty-vs-missing is
+not observable here). The differing field across legs indicates
+stochastic field omission in artifact generation, not a
+deterministic transport defect. Not the adapter (#345 path
+completed turn 2 in both legs), not pairing (live evidence
+above), not the relay, not the generation budget (turn 1 issued
+tool calls first-try at 8192 in both legs), and not Hermes
+(exit 0, `done`, completed=true in both legs). Top-level
+evidence `status=failed` in both legs follows the shipped
+status rule (status requires the Hermes validator to pass).
+
+### Budget accounting (fresh ≤4, ≥20 s spacing, $0)
+
+| Leg | Dispatches (counted at dispatch) | Spacing | Cost |
+|---|---|---|---|
+| 1 | 2 (turn 1 tool call 42.4 s + turn 2 at +62 s from dispatch 1; in-harness pacing) | turn gap ≥20 s enforced in-wrapper | billed/estimated sums 0.0 |
+| 2 | 2 (`--prior-upstream-attempts 2`; first dispatch 02:48:53Z, 35 s after leg-1 turn-2 dispatch) | ≥20 s after leg 1 (sleep + startup; in-harness turn gap likewise) | billed/estimated sums 0.0 |
+| **Total** | **4 / 4** | | `secret_values_absent_from_evidence=true` both legs; endpoint stopped, port 4000 free after each leg and at final check |
+
+Remaining budget: 0. No further dispatches were made. Standalone,
+a further attempt would need a fresh ≤4 budget; the transport
+contract (#343 relay + #344 budget + #345 plain-text acceptance)
+now holds end-to-end, and the remaining failure mode is
+super-vl artifact field omission, a model-side content-quality
+flake outside the endpoint path.
+
+### Reproduce (bounded, gated)
+
+```bash
+ADVISORAI_RUN_LOCAL_ENDPOINT_E2E=1 uv run --extra dashboard \
+  python scripts/run_local_endpoint_e2e.py --phases hermes-only \
+  --direct-streaming --max-upstream-attempts 4 \
+  --hermes-wall-seconds 180 --max-output-tokens 8192 \
+  --primary-model nvidia/nemotron-3.5-super-vl:free \
+  --hermes-venv /home/maaro/omp-campaign3-data/hermes-smoke-venv \
+  --evidence-out docs/runbooks/local-endpoint-e2e-hermes-2turn-r3-2026-12-28.json
+```
+
+Leg 2 additionally passes `--prior-upstream-attempts 2` and writes
+the `...-r3-run2-2026-12-28.json` evidence file. Gate refusal
+(exit 2 without the env flag) was verified before any dispatch.
