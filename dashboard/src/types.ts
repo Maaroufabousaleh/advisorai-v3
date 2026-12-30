@@ -73,6 +73,62 @@ export interface SourceHealthView {
   fail_closed: boolean
 }
 
+export interface SecFactView {
+  ticker: string
+  concept: string
+  taxonomy: string
+  unit: string
+  value: string
+  period_end: string
+  effective_at: string
+  published_at: string
+  first_available_at: string
+  accession_number: string
+  form: string
+  fiscal_year: number | null
+  fiscal_period: string | null
+  frame: string | null
+  vintage: string
+  acceptance_filing_date_fallback: boolean
+  restated_period: boolean
+  previous_accession_number: string | null
+  value_changed_from_previous: boolean | null
+  source_url: string
+  filing_index_url: string | null
+}
+
+export interface SecFactsView {
+  ticker: string
+  cik: string
+  taxonomy: string
+  concept: string
+  unit: string
+  source: string
+  source_url: string
+  acceptance_source_url: string
+  retrieved_at: string
+  normalized_sha256: string
+  raw_sha256: string | null
+  submissions_raw_sha256: string | null
+  fact_count: number
+  rendered_fact_count: number
+  duplicate_rows_skipped: number
+  view_duplicate_rows_skipped: number
+  unusable_rows_skipped: number
+  acceptance_fallback_count: number
+  forms: Record<string, number>
+  earliest_published_at: string | null
+  latest_published_at: string | null
+  period_end_range: [string, string] | null
+  restated_period_count: number
+  restated_periods: string[]
+  max_gap_days: number | null
+  max_gap_between: [string, string] | null
+  coverage_note: string
+  display_rights: string
+  facts: SecFactView[]
+}
+
 export interface IncidentView {
   incident_id: string
   severity: string

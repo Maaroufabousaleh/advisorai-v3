@@ -11,6 +11,7 @@ import type {
   StrategyComparisonView,
   TraceLinkView,
   SourceHealthView,
+  SecFactsView,
   SessionTraceView,
 } from './types'
 
@@ -41,6 +42,7 @@ export const dashboardApi = {
   status: () => request<AuthStatus>('/api/v1/auth/status'),
   overview: () => request<DashboardOverview>('/api/v1/dashboard/overview'),
   sourceHealth: () => request<SourceHealthView[]>('/api/v1/dashboard/source-health'),
+  secFacts: () => request<SecFactsView>('/api/v1/dashboard/sec-facts'),
   sessionTraces: (sessionId?: string) =>
     request<SessionTraceView[]>(sessionId ? `/api/v1/dashboard/session-traces?session_id=${encodeURIComponent(sessionId)}` : '/api/v1/dashboard/session-traces'),
   sessionTrace: (traceId: string) =>

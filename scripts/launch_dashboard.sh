@@ -21,6 +21,7 @@ Options:
 
 Environment:
   ADVISORAI_DASHBOARD_LEDGER_PATH  Optional SQLite WAL path for command receipts.
+  ADVISORAI_SEC_FACTS_SNAPSHOT_DIR  Optional hash-verified SEC company-facts snapshot directory.
 EOF
 }
 
