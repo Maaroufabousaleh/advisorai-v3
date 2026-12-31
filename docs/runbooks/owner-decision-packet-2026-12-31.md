@@ -16,7 +16,7 @@ Never paste a key into chat, a PR, a shell command line, or a commit.
 
 | # | Decision | Cost | Unlocks |
 |---|---|---|---|
-| 1 | Arm P06 live forward-shadow recording (`SHADOW_LIVE_ARMED=true`) | $0 (public data) | Daily BTCUSDT forward-shadow evidence chain; P06 moves from NOT READY toward acceptance after 30 days of forward records |
+| 1 | Arm P06 live forward-shadow recording (`SHADOW_LIVE_ARMED=true`) | $0 (public data) | Daily BTCUSDT forward-shadow evidence chain; P06 needs the preregistered 181 scored decisions (2026-12-04..2027-06-02; earliest verdict 2027-06-05) |
 | 2 | IBKR paper account + `IBKR_PAPER` connection names | $0 (paper account) | I8 equity/options paper qualification; P08 paper session end-to-end |
 | 3 | GPU hold release after cooling/power check (remove `~/.config/advisorai/gpu-bench.disabled`) | $0 | Kronos GPU real-market bench (blocked evidence #340), I4 GPU lease/lazy cycle, closed todo item |
 | 4 | Rotate `BEA_API_KEY` (old key compromised) | $0 | BEA direct macro data in I5 |
@@ -45,9 +45,13 @@ Procedure:
    → Run workflow → `mode=live`, `fresh_start=true`.
 3. Subsequent days accrue automatically on the 01:30 UTC schedule.
 
-Unlocks: P06 (currently NOT READY) forward evidence from the arm date
-onward. No backdating; acceptance still requires elapsed forward days.
-Note: un-arming restores the loud red schedule.
+Unlocks: P06 (currently OPEN, NOT READY) forward evidence from the arm
+date onward. No backdating: missed dates remain recorded-missing
+placeholders. Acceptance requires the preregistered 181 scored decisions
+(2026-12-04..2027-06-02 inclusive) with earliest verdict 2027-06-05 —
+see `AdvisorAI_Paper_Readiness_Tracker.md` (P06) and
+`docs/plans/p06-owner-arming-packet.md` for the exact sequence and
+verification commands. Note: un-arming restores the loud red schedule.
 
 ## 2. IBKR paper account (owner-only)
 
@@ -61,11 +65,14 @@ Unlocks: I8 equity/options paper qualification and the P08 paper session
 
 ## 3. GPU safety hold release (owner-only)
 
-Record: `docs/plans/native-first-integration-roadmap.md` §laptop safety
-hold (repeated unexpected power-offs during GPU benchmarks, Kernel-Power
-41 events). While `~/.config/advisorai/gpu-bench.disabled` exists, agents
-run CPU-only serial workloads and `scripts/gpu_bench_guard.py` refuses
-GPU benchmarks before CUDA.
+Record: `docs/evidence/kronos-real-bench-2026-12-13.md` (status
+`blocked_gpu_safety_hold`: GPU bench aborted before completion after
+repeated unexpected power-offs coinciding with GPU benchmarks; no numbers
+fabricated) and the work-log hold entries (`docs/paper-v1-work-log.md`,
+`~/.config/advisorai/gpu-bench.disabled`). While the hold file exists,
+agents run CPU-only serial workloads; the inventory row I4-GPULEASE
+(`docs/evidence/roadmap-gaps-inventory-2026-12-29.md`) records the
+owner-only release path.
 
 Procedure: owner completes the physical cooling/power-delivery check, then
 deletes `~/.config/advisorai/gpu-bench.disabled` on the workstation.
@@ -112,8 +119,11 @@ values `RCLONE_CONFIG`, `RCLONE_CONFIG_PASS`, `RCLONE_REMOTE_A/_B`,
 `RCLONE_CRYPT_REMOTE_A/_B`):
 1. Land the bounded shallow-listing variant (S13 slice) if not already on
    main; it keeps the same opaque-object/no-plaintext assertions.
-2. Run the explicit qualification: `scripts/qualify_rclone_archive.py
-   --real` from an environment that resolves the `ARCHIVE_RCLONE` scope.
+2. Run the explicit qualification with the shallow raw-listing fallback:
+   `scripts/qualify_rclone_archive.py --real --raw-listing-mode shallow`
+   from an environment that resolves the `ARCHIVE_RCLONE` scope
+   (recursive `rclone lsf --recursive` remains the default and is what
+   failed on Provider B raw; shallow is the explicit bounded fallback).
 3. Fresh immutable root evidence is required; no gate credit from the
    earlier partial run.
 
@@ -125,8 +135,13 @@ production data; two-provider irreplaceable-data archival.
 `scripts/compact_spool.py` (S6) is dry-run by default. Real apply on the
 live spool removes sealed source files **after** archive write + fsync +
 re-verification (archive is the rollback). Measured dry-run on the real
-spool (2026-12-29, #435): 3,101 sealed files, 15.65 GB, projected
-reclaimable ≈94% (gzip; zstandard not in lock).
+spool (bounded S6 dry-run, 2026-12-29, #435, `--max-files 120`): 120
+eligible sealed files (599,944,169 B ≈ 599.9 MB) in 28 groups, measured
+gzip ratio 0.057032 on the 5 largest sampled files, projected reclaimable
+565,728,357 B (94.3% of the sampled bytes; zstandard is not in the lock, so
+gzip is used). Extrapolation, labelled as such: at the same ratio the full
+15.65 GB spool measured by S5 projects to ≈14.8 GB reclaimable — a fresh
+full dry-run must precede apply.
 
 Procedure: inspect the dry-run report (`scripts/compact_spool.py`, no
 flags), then confirm to agents that apply on the live spool is authorized
