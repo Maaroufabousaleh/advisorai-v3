@@ -65,6 +65,7 @@ The diagram shows the currently implemented authority path, not a promise of a p
 | --- | --- | --- | --- |
 | Collectors | Acquire source payloads, identify origins, record retrieval and health metadata | Approving a trade or mutating the risk ledger | [`collectors/`](../../src/advisorai/collectors/) |
 | Data lake | Materialize immutable Bronze/Silver/Gold Parquet artifacts and manifests | Serving as the account or order authority | [`lake/storage.py`](../../src/advisorai/lake/storage.py) |
+| Storage lifecycle | Enforce storage budgets/pressure, maintain the rebuildable catalogue, plan placement/archival, queue transfers, cache retrieval, run integrity drills, and plan retention | Making the catalogue or a remote copy authoritative, executing deletion, or waiving the two-provider rule | [`resources/storage_budget.py`](../../src/advisorai/resources/storage_budget.py), [`lake/catalogue.py`](../../src/advisorai/lake/catalogue.py), [`lake/placement.py`](../../src/advisorai/lake/placement.py) |
 | Point-in-time layer | Reject observations or artifacts unavailable at a cutoff and build snapshots | Repairing a source or deciding whether a target is attractive | [`lake/point_in_time.py`](../../src/advisorai/lake/point_in_time.py) |
 | Mission service | Route a mission, run evidence roles, apply evidence-family thresholds, and build a target portfolio | Creating or routing orders | [`api/service.py`](../../src/advisorai/api/service.py) |
 | Evidence council | Run typed role callables and collect evidence, dissent, and agent-run records | Risk approval, venue access, or direct side effects | [`agents/council.py`](../../src/advisorai/agents/council.py) |
@@ -81,11 +82,81 @@ The repository keeps durable concerns separate even when a local deployment stor
 
 - **Parquet and manifests** own immutable source and normalized observations.
 - **Snapshots** own a point-in-time view used by a mission.
-- **SQLite WAL namespaces** own append-only operational events. The namespaces are `account`, `order`, `mission`, `model`, `capability`, and `incident`.
+- **SQLite WAL namespaces** own append-only operational events. The namespaces are `account`, `order`, `mission`, `model`, `capability`, `incident`, and `storage` (daily usage samples for the storage lifecycle).
 - **The risk kernel** owns the decision to approve, reduce, or reject a target/order under the supplied policy and current state.
 - **The dashboard projection** owns a read model for the operator surface. It can be ledger-backed when configured or explicitly synthetic for local UI development.
 
 `LakeQuery` is deliberately read-only and restricts file access to the configured local lake root. It does not write the lake or ledger.
+
+### Storage lifecycle (HOT / WARM / COLD)
+
+Storage lifecycle support is a first-class operational requirement. Tiering is a
+*placement* axis separate from the Bronze/Silver/Gold *processing* axis:
+**HOT** is actively written state (live spool, ledgers, current state), **WARM**
+is closed lake partitions, computed artifacts, and the bounded retrieval cache,
+and **COLD** is archived bundles and retained offline copies. Placement is
+catalogue metadata (`tier`, `last_accessed_at`, append-only placement decision
+log), not a rename of the lake tiers.
+
+| Slice | Implemented surface | PR |
+| --- | --- | --- |
+| S0/S1 | State-root resolution and read-only inventory (`resources/state_root.py`, `scripts/inventory_storage.py`); configurable budgets, reserve, and pressure evaluation (`resources/storage_budget.py`, `configs/storage.yaml`; 100 GiB default, 10 GiB reserve) | #433 |
+| S2 | Disk probe and governor admission (`resources/governor.py`): storage-writing workloads refuse on reserve breach or unknown disk; critical workloads never shed (ADR 0002); warns by default | #441 |
+| S3 | Rebuildable SQLite catalogue projection over manifests (`lake/catalogue.py`, `scripts/storage_catalogue.py`) | #436 |
+| S4 | Immutable catalogue snapshots and rebuild-verify drill (`scripts/storage_catalogue_snapshot_drill.py`) | #442 |
+| S5 | Spool content-addressed dedup write path and verified hardlink tool (`collectors/dedup.py`, `collectors/sources.py`, `scripts/dedup_spool.py`) | #434 |
+| S6 | Sealed spool compaction to verified gzip tar archives (`collectors/compaction.py`, `scripts/compact_spool.py`; dry-run default) | #435 |
+| S7 | HOT/WARM/COLD placement policy and dry-run plan (`lake/placement.py`, `scripts/storage_placement.py`) | #437 |
+| S8 | Incremental archival planner emitting per-provider jobs (`lake/archival.py`, `scripts/storage_archival.py`) | #438 |
+| S9 | Durable transfer queue with bounded retries and resume (`lake/transfer_queue.py`) plus controlled local backend (`archive/local.py`) | #439 |
+| S10 | Bounded retrieval cache with hash verification and pin-safe LRU eviction (`lake/retrieval_cache.py`) | #440 |
+| S11 | Verify-only integrity drills over archived objects and lake manifests (`lake/integrity_drills.py`, `scripts/storage_integrity_drill.py`) | #443 |
+| S12 | Daily usage events in the `storage` ledger namespace, forecast, and threshold alerts (`resources/storage_usage.py`, `scripts/storage_usage_metrics.py`) | #444 |
+| S13 | Bounded `--raw-listing-mode shallow` fallback in `scripts/qualify_rclone_archive.py` (offline part only; same opaque-object/no-plaintext assertions) | #452 |
+| S14 | Dry-run retention deletion planner (`lake/retention.py`, `scripts/storage_retention.py`) | #445 |
+
+Governing invariants:
+
+- **Local truth.** Lake manifests and SQLite WAL ledgers remain authoritative;
+  remote archive copies never become compute truth. The catalogue
+  (`$ADVISORAI_STATE_DIR/catalogue.sqlite3`, else `<repo>/var/advisorai/`) is a
+  rebuildable projection and manifests remain truth. DuckLake stays rejected
+  (measured Phase-0 comparison, [gate matrix](../plans/gate-matrix.md)).
+- **Two-provider rule.** Catalogue entries are irreplaceable by default
+  (`irreplaceable=true`); archival and retention require at least two distinct
+  providers with verified events for the current SHA-256 under the
+  content-derived key. The floor is not tunable down.
+- **Fail-closed defaults.** Unknown budget categories are refused regardless of
+  enforcement; unknown disk measurements refuse storage-writing workloads while
+  critical workloads are never shed; unqualified providers are refused unless an
+  explicit operator override is recorded loudly (not qualification); retention
+  excludes unknown placement, unsealed, pinned, or insufficiently archived
+  entries.
+- **Warn-only enforcement by default.** `configs/storage.yaml` ships
+  `enforcement.enabled: false`: pressure levels are always reported, but write
+  refusal requires enabling enforcement. S1 caps: lake 25, spool 30, artifacts
+  15, ledgers 2, backups 10, evidence 18 GiB.
+- **No retention executor.** `scripts/storage_retention.py` is a planner only
+  (`executor_authorized: false`, no unlink path); destructive eviction requires
+  explicit owner authorization and a separate implementation slice.
+- **COLD is NOT QUALIFIED.** Provider B raw-layer recursive listing failed in
+  the measured run; S13's shallow fallback is offline-only and carries no gate
+  credit. COLD stays `NOT QUALIFIED` until a fresh explicit
+  `scripts/qualify_rclone_archive.py --real` run passes
+  ([rclone qualification runbook](../runbooks/rclone-archive-qualification.md)).
+  Real transfer-queue/retrieval use against production data stays gated.
+- **Placement caveat.** The default 100 GiB budget does not fit on `C:` (~14 GiB
+  free at the 2026-12-29 inventory; S0 measured ~16 GiB) versus `/tmp` (~726
+  GiB free); state-root placement is an owner decision
+  ([owner decision packet](../runbooks/owner-decision-packet-2026-12-31.md) §9).
+
+Design basis and slice evidence:
+[storage lifecycle inventory](../evidence/storage-lifecycle-inventory-2026-12-29.md)
+(slices S0–S14), with per-slice records `storage-s01-…md` through
+`storage-s14-…md` and `storage-s13-shallow-listing-2026-12-31.md` under
+`docs/evidence/`. The Telegram-backed cold-backend evaluation kept stock
+two-provider `rclone crypt` as the only cold path
+([backend evaluation](../evidence/storage-backend-eval-2026-12-29.md)).
 
 ## Optional providers and runtimes
 

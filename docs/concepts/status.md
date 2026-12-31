@@ -15,9 +15,18 @@ AdvisorAI V3 contains a substantial set of contracts, local data/ledger primitiv
 | NautilusTrader, PydanticAI/Graph, Prefect, Hamilton and model routes | Core delivery pending | Existing adapters, extras and isolated runs are starting evidence. The [native delivery board](../plans/native-first-integration-roadmap.md#one-screen-delivery-board) tracks the required end-to-end demonstrations. |
 | Multi-process service topology | Target architecture | `ServiceRegistry` is an ownership/dependency manifest, not a supervisor |
 | Session lifecycle / crash recovery | Implemented (local) | `src/advisorai/session/` records start/checkpoint/end/recovery/data-gap/leases and supervises one owner session; operational admission remains separate |
+| Storage lifecycle (HOT / WARM / COLD) | Implemented (local; COLD archive NOT QUALIFIED) | Slices S0–S14 provide budgets/pressure admission (100 GiB default, warn-only enforcement), rebuildable catalogue, placement, archival planning, transfer queue, retrieval cache, integrity drills, usage metrics, and a dry-run retention planner. Tested with synthetic or controlled local backends only; no real archival/retrieval/retention execution. COLD stays NOT QUALIFIED until a fresh explicit rclone-crypt `--real` qualification root passes; the live `C:` volume has ~14 GiB free, less than the 100 GiB budget. |
 | Live capital operation | Not enabled by the quickstart | Requires external timed evidence, readiness, authorization, and phase admission |
 | Production deployment, certificates, monitoring, and incident response | Not supplied as a turnkey package | Operators must provide and review those controls outside this checkout |
 | Technology decision register | Planning-only inventory | External tools and sources are not installed, admitted, or authorized by appearing in the register |
+
+The storage lifecycle capability (slices S0–S14, PRs #433–#445 and #452) is
+documented in [Architecture](architecture.md#storage-lifecycle-hot--warm--cold),
+with the design basis in the [storage lifecycle inventory](../evidence/storage-lifecycle-inventory-2026-12-29.md)
+and the remaining owner actions in the [owner decision packet](../runbooks/owner-decision-packet-2026-12-31.md).
+Budget/pressure refusal is warn-only by default (`configs/storage.yaml`:
+`enforcement.enabled: false`); the retention planner has no executor; real
+archive use stays gated on the fresh rclone-crypt qualification run.
 
 The [PAPER-V1 tracker](../../AdvisorAI_Paper_Readiness_Tracker.md) records
 the current count. P06 strategy approval and P08–P10 integrated qualification

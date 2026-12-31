@@ -1684,6 +1684,26 @@ rclone adapter restores. It records zero network calls, credentials, or paper
 orders. Real rclone/provider restore remains quarantined; the report does not
 record or imply a Phase-0 pass.
 
+## Storage lifecycle capability — S0–S14 (2026-12-29..2026-12-31)
+
+The tiered storage lifecycle is implemented as local/tested infrastructure;
+no real archival, retrieval, or retention execution is claimed. Design basis:
+[storage lifecycle inventory](../evidence/storage-lifecycle-inventory-2026-12-29.md)
+(#430) and [backend evaluation](../evidence/storage-backend-eval-2026-12-29.md)
+(#431, rclone crypt retained as the only cold path). Slices: S0/S1 #433, S5
+#434, S6 #435, S3 #436, S7 #437, S8 #438, S9 #439, S10 #440, S2 #441, S4 #442,
+S11 #443, S12 #444, S14 #445, S13 offline shallow-listing fallback #452.
+Per-slice evidence: `docs/evidence/storage-s01-…md` through
+`storage-s14-…md` and `storage-s13-shallow-listing-2026-12-31.md`. COLD archive
+remains `EXTERNALLY MEASURED / PARTIAL / NOT QUALIFIED` (Provider B raw-layer
+recursive listing); S13's shallow fallback is offline-only and needs a fresh
+explicit `--real` qualification root from the owner. Budget/pressure
+enforcement ships warn-only (`configs/storage.yaml`, 100 GiB default, 10 GiB
+reserve); the retention planner is dry-run only (no executor). `C:` had ~14 GiB
+free at the 2026-12-29 measurements (S0 ~16 GiB), so 100 GiB HOT/WARM placement
+is an owner decision. Owner actions:
+[owner decision packet](../runbooks/owner-decision-packet-2026-12-31.md).
+
 ## Two-provider rclone-crypt evidence
 
 The typed archive boundary now supports independent provider A/B raw and crypt
