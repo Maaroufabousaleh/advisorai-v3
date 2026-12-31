@@ -85,8 +85,10 @@ This slice persisted to the same existing `ResearchRegistry`
 persistence: 1 hypothesis / 7 factors / 7 experiments / 7 validations.
 
 A fresh Python process (pid 101601) reopened the registry and retrieved
-by id: #447 SPY/TLT meanrev+momentum experiments all
-`rejected`, plus this run's factor/experiment `rejected` and validation
+by id: #447 SPY/TLT meanrev+momentum experiments all `rejected`; #447's
+two replay exposure experiments are present as `proposed` (run_replay
+records replay research measurements as proposed, not accepted/rejected);
+plus this run's factor/experiment `rejected` and validation
 `approved=false`. The in-run fresh-process retrieval attempt failed on a
 `Path`/`str` bug in the helper *after* persistence succeeded; the helper
 was fixed and the recorded fresh-process retrieval re-executed post-run

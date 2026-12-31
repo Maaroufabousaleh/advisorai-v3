@@ -327,13 +327,18 @@
     "prompt_template": "verbatim build_hermes_prompt from scripts/run_paper_code_demonstrator.py",
     "written_before_first_dispatch": true
   },
-  "qualreplay_rejects_present": {
-    "qualreplay-replay:SPY": "9efe2336-398f-5821-92b0-17a15dfb1e01",
-    "qualreplay-replay:TLT": "05cf7cdb-160b-5ec2-ab07-7c4faf8d04b6",
-    "qualreplay:SPY:meanrev": "19b606fe-0758-562f-98a5-416a0814f394",
-    "qualreplay:SPY:momentum": "ce6278a7-7893-56a7-bba5-c419decfcb06",
-    "qualreplay:TLT:meanrev": "42ec898b-b8e4-5ded-bc6b-9030fe86ac36",
-    "qualreplay:TLT:momentum": "8fe33c86-e3cb-5a4a-b3f4-9fa980d7b680"
+  "qualreplay_state": {
+    "bounded_cycle_experiments_rejected": {
+      "qualreplay:SPY:meanrev": "19b606fe-0758-562f-98a5-416a0814f394",
+      "qualreplay:SPY:momentum": "ce6278a7-7893-56a7-bba5-c419decfcb06",
+      "qualreplay:TLT:meanrev": "42ec898b-b8e4-5ded-bc6b-9030fe86ac36",
+      "qualreplay:TLT:momentum": "8fe33c86-e3cb-5a4a-b3f4-9fa980d7b680"
+    },
+    "note": "#447 bounded-cycle pair experiments are rejected; #447 replay exposure experiments are present as proposed (run_replay records replay research measurements as proposed, not accepted/rejected)",
+    "replay_exposures_present_proposed": {
+      "qualreplay-replay:SPY": "9efe2336-398f-5821-92b0-17a15dfb1e01",
+      "qualreplay-replay:TLT": "05cf7cdb-160b-5ec2-ab07-7c4faf8d04b6"
+    }
   },
   "restart_retrieval": {
     "counts": {

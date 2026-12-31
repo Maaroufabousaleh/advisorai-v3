@@ -814,12 +814,13 @@ def _restart_retrieval(registry_path: Path, ids: dict[str, str]) -> dict:
     code = (
         "import json, sys\n"
         "from pathlib import Path\n"
-        "sys.path.insert(0, %r)\n"
+        "cfg = json.loads(sys.argv[1])\n"
+        "sys.path.insert(0, cfg['src'])\n"
         "from uuid import UUID\n"
         "from advisorai.research.registry import ResearchRegistry\n"
-        "reg = ResearchRegistry(Path(%r))\n"
+        "reg = ResearchRegistry(Path(cfg['registry']))\n"
         "out = {}\n"
-        "for k, i in %r.items():\n"
+        "for k, i in cfg['ids'].items():\n"
         "    rec = reg.get(UUID(i))\n"
         "    out[k] = None if rec is None else {\n"
         "        'artifact_id': str(rec.artifact_id),\n"
@@ -829,9 +830,10 @@ def _restart_retrieval(registry_path: Path, ids: dict[str, str]) -> dict:
         "print(json.dumps({'pid': __import__('os').getpid(), 'retrieved': out,\n"
         "    'counts': {t: reg.count(t) for t in ('hypothesis','factor','experiment','validation')}},\n"
         "    sort_keys=True))\n"
-    ) % (str(ROOT / "src"), str(registry_path), ids)
+    )
+    cfg = json.dumps({"src": str(ROOT / "src"), "registry": str(registry_path), "ids": ids})
     done = subprocess.run(
-        [sys.executable, "-c", code], capture_output=True, text=True, timeout=120
+        [sys.executable, "-c", code, cfg], capture_output=True, text=True, timeout=120
     )
     if done.returncode != 0:
         raise RuntimeError(
@@ -897,6 +899,7 @@ def run_hermescand(
         (ROOT / "docs/evidence/i6-qualreplay-result-2026-12-30.json").read_text()
     )
     qr_ids: dict[str, str] = {}
+    qr_replay_ids: dict[str, str] = {}
     reg0 = ResearchRegistry(registry_path)
     for item in qr_result["bounded_cycle_pair"]:
         rec = reg0.get(UUID(item["experiment_id"]))
@@ -908,11 +911,12 @@ def run_hermescand(
         qr_ids[f"qualreplay:{item['symbol']}:{item['candidate']}"] = item["experiment_id"]
     for e in qr_result["replay"]["exposures"]:
         rec = reg0.get(UUID(e["experiment_id"]))
-        if rec is None:
+        if rec is None or getattr(rec.status, "value", None) != "proposed":
             raise RuntimeError(
-                f"qualreplay_replay_missing: {e['symbol']} {e['experiment_id']}"
+                f"qualreplay_replay_unexpected: {e['symbol']} {e['experiment_id']} "
+                f"status={getattr(getattr(rec, 'status', None), 'value', None)}"
             )
-        qr_ids[f"qualreplay-replay:{e['symbol']}"] = e["experiment_id"]
+        qr_replay_ids[f"qualreplay-replay:{e['symbol']}"] = e["experiment_id"]
 
     packet = build_packet_for(pcd, full_sha, sealed_sha)
     prompt = pcd.build_hermes_prompt(packet)
@@ -979,7 +983,15 @@ def run_hermescand(
             "MKL_NUM_THREADS": os.environ.get("MKL_NUM_THREADS"),
             "OPENBLAS_NUM_THREADS": os.environ.get("OPENBLAS_NUM_THREADS"),
         },
-        "qualreplay_rejects_present": qr_ids,
+        "qualreplay_state": {
+            "bounded_cycle_experiments_rejected": qr_ids,
+            "replay_exposures_present_proposed": qr_replay_ids,
+            "note": (
+                "#447 bounded-cycle pair experiments are rejected; #447 replay "
+                "exposure experiments are present as proposed (run_replay records "
+                "replay research measurements as proposed, not accepted/rejected)"
+            ),
+        },
     }
     evidence_out.parent.mkdir(parents=True, exist_ok=True)
     evidence_out.write_text(
@@ -1186,6 +1198,7 @@ def run_hermescand(
             )
             evidence["persistence"] = persistence
             ids = dict(qr_ids)
+            ids.update(qr_replay_ids)
             ids.update({f"hermescand:{k}": v for k, v in persistence["ids"].items()})
             evidence["restart_retrieval"] = _restart_retrieval(registry_path, ids)
         except Exception as exc:
