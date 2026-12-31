@@ -30,7 +30,7 @@ The bootstrap script prints an Argon2id password hash and a TOTP secret. Put the
 | Missions | Evidence-council results, source/factor gate context, confidence, expiry, dissent, and links to the audit view |
 | Portfolio | Position register at the authoritative mark and the explicit target-to-order RiskKernel boundary |
 | Risk & limits | Deterministic hard-limit utilization, stale-data behavior, independent kill switch, and an emergency paper halt action |
-| Data & models | Point-in-time data spine, source health, freshness, observations, source families, and model/evidence lanes |
+| Data & models | Point-in-time data spine, source health, freshness, observations, source families, model/evidence lanes, and the SEC company-facts panel (verified snapshot fields, PIT timestamps, deduplication/correction metadata, link-only filings) |
 | System health | Service registry projection, resource headroom, ledger state, and load-shedding order |
 | Incidents | Incident ledger projection and containment/reconciliation/correction status; the current runbook button is informational |
 | Audit trail | Append-only event projection with actor, timestamp, event type, summary, and hash fragment |

@@ -56,6 +56,7 @@ import type {
   ResearchRecordView,
   TraceLinkView,
   SourceHealthView,
+  SecFactsView,
   SessionTraceView,
   Tone,
 } from './types'
@@ -596,7 +597,7 @@ function RiskWorkspace({ data, onCommand }: { data: DashboardOverview; onCommand
 function PolicyRow({ label, value }: { label: string; value: string }) { return <div className="policy-row"><span>{label}</span><strong><Check size={14} /> {value}</strong></div> }
 
 function DataWorkspace({ data }: { data: DashboardOverview }) {
-  return <div className="workspace-stack"><div className="data-health-strip"><div><Database size={20} /><strong>Point-in-time data spine</strong><span>Snapshots carry first-available timestamps, revision lineage, parser versions, and source grades.</span></div><div className="health-number"><strong>{data.status.data_freshness_seconds}s</strong><span>freshest market tick</span></div></div><section className="panel wide-table"><div className="panel-heading"><div><div className="section-kicker"><Database size={14} /> SOURCE HEALTH</div><h2>Quality monitor</h2></div><span className="panel-heading-meta">AS OF {formatTime(data.as_of)} UTC</span></div><div className="data-table quality-table"><div className="data-table-row table-head"><span>DATASET</span><span>STATE</span><span>FRESHNESS</span><span>OBSERVATIONS</span><span>SOURCE FAMILIES</span><span>FINDING</span></div>{data.data_quality.map((row) => <div className="data-table-row" key={row.dataset}><span><strong>{row.dataset}</strong><small>immutable projection</small></span><span><StatusPill tone={row.tone} label={row.state} /></span><span className="mono">{row.freshness}</span><span className="mono">{row.observations}</span><span>{row.source_families}</span><span className="muted">{row.finding}</span></div>)}</div></section><SourceHealthPanel sources={data.source_health ?? []} /><div className="model-lanes"><ModelLane title="Forecast candidates" icon={<LineChart size={16} />} detail="Naive · LightGBM · Chronos-2" state="baseline included" /><ModelLane title="Evidence routes" icon={<BookOpenCheck size={16} />} detail="2 source families minimum" state="gate enforced" /><ModelLane title="Artifact lineage" icon={<Boxes size={16} />} detail="Bronze → Silver → Gold" state="hash bound" /></div></div>
+  return <div className="workspace-stack"><div className="data-health-strip"><div><Database size={20} /><strong>Point-in-time data spine</strong><span>Snapshots carry first-available timestamps, revision lineage, parser versions, and source grades.</span></div><div className="health-number"><strong>{data.status.data_freshness_seconds}s</strong><span>freshest market tick</span></div></div><section className="panel wide-table"><div className="panel-heading"><div><div className="section-kicker"><Database size={14} /> SOURCE HEALTH</div><h2>Quality monitor</h2></div><span className="panel-heading-meta">AS OF {formatTime(data.as_of)} UTC</span></div><div className="data-table quality-table"><div className="data-table-row table-head"><span>DATASET</span><span>STATE</span><span>FRESHNESS</span><span>OBSERVATIONS</span><span>SOURCE FAMILIES</span><span>FINDING</span></div>{data.data_quality.map((row) => <div className="data-table-row" key={row.dataset}><span><strong>{row.dataset}</strong><small>immutable projection</small></span><span><StatusPill tone={row.tone} label={row.state} /></span><span className="mono">{row.freshness}</span><span className="mono">{row.observations}</span><span>{row.source_families}</span><span className="muted">{row.finding}</span></div>)}</div></section><SourceHealthPanel sources={data.source_health ?? []} /><SecFactsPanel /><div className="model-lanes"><ModelLane title="Forecast candidates" icon={<LineChart size={16} />} detail="Naive · LightGBM · Chronos-2" state="baseline included" /><ModelLane title="Evidence routes" icon={<BookOpenCheck size={16} />} detail="2 source families minimum" state="gate enforced" /><ModelLane title="Artifact lineage" icon={<Boxes size={16} />} detail="Bronze → Silver → Gold" state="hash bound" /></div></div>
 }
 
 function sourceHealthTone(source: SourceHealthView): Tone {
@@ -612,6 +613,57 @@ function sourceAge(source: SourceHealthView): string {
 
 function SourceHealthPanel({ sources }: { sources: SourceHealthView[] }) {
   return <section className="panel wide-table source-health-panel"><div className="panel-heading"><div><div className="section-kicker"><Wifi size={14} /> PUBLIC SOURCE HEALTH</div><h2>Actual provider state</h2></div><div className="source-health-heading-meta"><span className="locked-label">READ ONLY</span><span className="panel-heading-meta">{sources.length} LINES</span></div></div><div className="source-health-note"><Activity size={14} /><span>Sanitized operational projection. Provider identity is explicit; failover never implies historical continuity.</span></div>{sources.length === 0 ? <div className="source-health-empty" role="status"><span className="signal-dot tone-warning" /><span>No live source-health snapshot is available. Synthetic dashboard state is not an admission record.</span></div> : <div className="data-table source-health-table" role="table" aria-label="Public market data source health"><div className="source-health-row source-health-head" role="row"><span>SOURCE / PROVIDER</span><span>ASSET</span><span>STATE</span><span>AGE</span><span>RECONNECTS</span><span>GAPS</span><span>DISAGREEMENT</span><span>SNAPSHOT</span><span>DECISION</span></div>{sources.map((source) => <div className="source-health-row" role="row" key={`${source.source_id}:${source.symbol}`}><span><strong>{source.source_id}</strong><small>{source.actual_provider_identity}</small></span><span className="mono">{source.symbol}</span><span><StatusPill tone={sourceHealthTone(source)} label={source.state} /></span><span className="mono">{sourceAge(source)}</span><span className="mono">{source.reconnect_count}</span><span className="mono">{source.sequence_gap_count}</span><span className="mono">{source.disagreement_state}</span><span className="mono">{source.snapshot_recovery_state}</span><span className={`source-decision ${source.fail_closed ? 'tone-warning' : 'tone-positive'}`}>{source.fail_closed ? 'FAIL-CLOSED' : 'ELIGIBLE'}</span></div>)}</div>}</section>
+}
+
+function SecFactsPanel() {
+  const [snapshot, setSnapshot] = useState<SecFactsView | null>(null)
+  const [unconfigured, setUnconfigured] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  useEffect(() => {
+    let cancelled = false
+    dashboardApi.secFacts()
+      .then((row) => { if (!cancelled) setSnapshot(row) })
+      .catch((fetchError: Error & { status?: number }) => {
+        if (cancelled) return
+        if (fetchError.status === 404) setUnconfigured(true)
+        else setError(fetchError.message)
+      })
+    return () => { cancelled = true }
+  }, [])
+  return (
+    <section className="panel wide-table">
+      <div className="panel-heading">
+        <div><div className="section-kicker"><Database size={14} /> SEC COMPANY FACTS</div><h2>Point-in-time filing facts</h2></div>
+        <span className="panel-heading-meta">{snapshot ? `${snapshot.ticker} · ${snapshot.rendered_fact_count} FACTS` : '—'}</span>
+      </div>
+      <div className="source-health-note"><Activity size={14} /><span>Hash-verified snapshot projection. Numeric facts and source links only; filing body text stays link-only. Read-only.</span></div>
+      {error ? (
+        <div className="source-health-empty" role="status"><span className="signal-dot tone-critical" /><span>SEC facts unavailable: {error}</span></div>
+      ) : unconfigured ? (
+        <div className="source-health-empty" role="status"><span className="signal-dot tone-info" /><span>No SEC facts snapshot is configured (ADVISORAI_SEC_FACTS_SNAPSHOT_DIR).</span></div>
+      ) : !snapshot ? (
+        <div className="source-health-empty" role="status"><span className="signal-dot tone-info" /><span>Loading SEC facts snapshot…</span></div>
+      ) : (
+        <>
+          <div className="source-health-note"><span>SHA-256 <code>{snapshot.normalized_sha256.slice(0, 16)}…</code> · dedup skipped {snapshot.duplicate_rows_skipped + snapshot.view_duplicate_rows_skipped} · fallbacks {snapshot.acceptance_fallback_count} · restated periods {snapshot.restated_periods.length ? snapshot.restated_periods.join(', ') : 'none'}</span></div>
+          <div className="data-table">
+            <div className="data-table-row table-head"><span>FACT</span><span>PERIOD</span><span>VALUE</span><span>FIRST AVAILABLE (PIT)</span><span>PUBLISHED</span><span>FORM / ACCESSION</span><span>SOURCE</span></div>
+            {snapshot.facts.map((fact) => (
+              <div className="data-table-row" key={`${fact.accession_number}:${fact.period_end}`}>
+                <span><strong>{fact.ticker} · {fact.concept}</strong><small>{fact.unit} · {fact.taxonomy}</small></span>
+                <span className="mono">{fact.period_end}</span>
+                <span className="mono">{fact.value}</span>
+                <span><strong>{formatDate(fact.first_available_at)}</strong><small>{fact.acceptance_filing_date_fallback ? 'filed-date fallback' : 'SEC acceptance'}</small></span>
+                <span className="mono">{formatDate(fact.published_at)}</span>
+                <span><strong>{fact.form}</strong><small>{fact.accession_number}</small></span>
+                <span><a href={fact.filing_index_url ?? fact.source_url} target="_blank" rel="noreferrer">SEC filing</a>{fact.restated_period && <small>{fact.value_changed_from_previous === true ? 'changed value vs prior vintage' : fact.previous_accession_number ? 'comparative restatement' : 'restated period'}</small>}</span>
+              </div>
+            ))}
+          </div>
+        </>
+      )}
+    </section>
+  )
 }
 
 function ModelLane({ title, detail, state, icon }: { title: string; detail: string; state: string; icon: React.ReactNode }) { return <div className="model-lane"><span className="lane-icon">{icon}</span><span><strong>{title}</strong><small>{detail}</small></span><em>{state}</em></div> }

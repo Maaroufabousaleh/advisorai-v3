@@ -68,5 +68,6 @@ The dashboard launcher and FastAPI application read a small set of process envir
 | `ADVISORAI_DASHBOARD_LEDGER_PATH` | unset | Reviewed SQLite WAL path for durable dashboard receipts/projections |
 | `ADVISORAI_CONFIG_BUNDLE_PATH` | unset | Root for content-addressed config bundles used by dashboard proposals/rollback |
 | `ADVISORAI_PHASE3_HEALTH_SNAPSHOT` | unset | Sanitized Phase 3 source-health projection file |
+| `ADVISORAI_SEC_FACTS_SNAPSHOT_DIR` | unset | Out-of-tree hash-verified SEC company-facts snapshot directory (`normalized_facts.json`, `manifest.json`, raw files) for read-only operator display |
 
 Protected deployments must configure password/TOTP material, use TLS when exposed beyond localhost, and set a deliberate origin allowlist. The repository does not provide a deployment supervisor or certificate manager.

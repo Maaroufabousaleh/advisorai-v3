@@ -10,9 +10,11 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import os
 import secrets
 import uuid
+from collections import Counter
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal, InvalidOperation
 from enum import StrEnum
@@ -224,6 +226,75 @@ class SourceHealthView(BaseModel):
     failure_layers: tuple[str, ...] = ()
     actual_provider_identity: str = Field(min_length=1)
     fail_closed: bool
+
+
+class SecFactView(BaseModel):
+    """One SEC company-fact row projected for operator inspection.
+
+    ``first_available_at`` is the point-in-time availability timestamp (SEC
+    acceptance time, or the flagged end-of-filed-date fallback). Filing body
+    text stays link-only; only numeric facts and source links are displayed.
+    """
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    ticker: str = Field(min_length=1)
+    concept: str = Field(min_length=1)
+    taxonomy: str = Field(min_length=1)
+    unit: str = Field(min_length=1)
+    value: str = Field(min_length=1)
+    period_end: str = Field(min_length=1)
+    effective_at: datetime
+    published_at: datetime
+    first_available_at: datetime
+    accession_number: str = Field(min_length=1)
+    form: str = Field(min_length=1)
+    fiscal_year: int | None = None
+    fiscal_period: str | None = None
+    frame: str | None = None
+    vintage: str = Field(min_length=1)
+    acceptance_filing_date_fallback: bool
+    restated_period: bool = False
+    previous_accession_number: str | None = None
+    value_changed_from_previous: bool | None = None
+    source_url: str = Field(min_length=1)
+    filing_index_url: str | None = None
+
+
+class SecFactsView(BaseModel):
+    """Hash-verified SEC company-facts snapshot projected for operators."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    ticker: str = Field(min_length=1)
+    cik: str = Field(min_length=1)
+    taxonomy: str = Field(min_length=1)
+    concept: str = Field(min_length=1)
+    unit: str = Field(min_length=1)
+    source: str = Field(min_length=1)
+    source_url: str = Field(min_length=1)
+    acceptance_source_url: str = Field(min_length=1)
+    retrieved_at: datetime
+    normalized_sha256: str = Field(min_length=64, max_length=64)
+    raw_sha256: str | None = None
+    submissions_raw_sha256: str | None = None
+    fact_count: int = Field(ge=0)
+    rendered_fact_count: int = Field(ge=0)
+    duplicate_rows_skipped: int = Field(ge=0)
+    view_duplicate_rows_skipped: int = Field(ge=0)
+    unusable_rows_skipped: int = Field(ge=0)
+    acceptance_fallback_count: int = Field(ge=0)
+    forms: dict[str, int] = Field(default_factory=dict)
+    earliest_published_at: datetime | None = None
+    latest_published_at: datetime | None = None
+    period_end_range: tuple[str, str] | None = None
+    restated_period_count: int = Field(ge=0)
+    restated_periods: tuple[str, ...] = ()
+    max_gap_days: float | None = None
+    max_gap_between: tuple[str, str] | None = None
+    coverage_note: str = Field(min_length=1)
+    display_rights: str = Field(min_length=1)
+    facts: tuple[SecFactView, ...]
 
 
 class IncidentView(BaseModel):
@@ -1277,6 +1348,176 @@ def _session_trace_view(trace: Any) -> SessionTraceView:
     )
 
 
+SEC_FACTS_DISPLAY_RIGHTS = (
+    "SEC EDGAR XBRL company-facts public data: numeric values, timestamps and source links "
+    "are displayed; filing body text stays link-only and is never reproduced."
+)
+
+
+def _aware_timestamp(value: Any) -> datetime:
+    parsed = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+    if parsed.tzinfo is None or parsed.utcoffset() is None:
+        raise ValueError("SEC snapshot timestamp must include a timezone")
+    return parsed.astimezone(UTC)
+
+
+def _sec_value_text(value: Any) -> str:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise ValueError(f"SEC fact value must be numeric, got {type(value).__name__}")
+    if isinstance(value, float) and not math.isfinite(value):
+        raise ValueError("SEC fact value must be finite")
+    return json.dumps(value)
+
+
+def _sec_filing_index_url(cik: str, accession: str) -> str | None:
+    cik_digits = str(cik).strip().lstrip("0")
+    accession = str(accession).strip()
+    parts = accession.split("-")
+    if (
+        not cik_digits.isdigit()
+        or [len(part) for part in parts] != [10, 2, 6]
+        or not all(part.isdigit() for part in parts)
+    ):
+        return None
+    return (
+        f"https://www.sec.gov/Archives/edgar/data/{cik_digits}/{''.join(parts)}/"
+        f"{accession}-index.htm"
+    )
+
+
+def _project_sec_facts(payload: dict[str, Any], manifest: dict[str, Any]) -> SecFactsView:
+    """Build the operator view from a hash-verified SEC facts snapshot.
+
+    Rows are deduplicated on the collector's ``(accession_number, period_end)``
+    key; later vintages of the same period are chained as correction history,
+    not dropped. Any malformed row or manifest field raises and fails closed.
+    """
+    from advisorai.features.sec_pit import parse_facts
+
+    rows = payload["facts"]
+    parsed = parse_facts(payload)
+    ticker = str(manifest["ticker"])
+    concept = str(manifest["concept"])
+    taxonomy = str(manifest["taxonomy"])
+    unit = str(manifest["unit"])
+    cik = str(manifest["cik"])
+    source_url = str(manifest["source_url"])
+
+    seen: set[tuple[str, str]] = set()
+    kept: list[tuple[dict[str, Any], Any]] = []
+    view_duplicates = 0
+    for row, fact in zip(rows, parsed, strict=True):
+        key = (fact.accession_number, fact.period_end)
+        if key in seen:
+            view_duplicates += 1
+            continue
+        seen.add(key)
+        kept.append((row, fact))
+
+    by_period: dict[str, list[Any]] = {}
+    for _, fact in kept:
+        by_period.setdefault(fact.period_end, []).append(fact)
+    previous_by_key: dict[tuple[str, str], Any] = {}
+    for period_facts in by_period.values():
+        ordered = sorted(
+            period_facts, key=lambda item: (item.first_available_at, item.accession_number)
+        )
+        for earlier, later in zip(ordered, ordered[1:], strict=False):
+            previous_by_key[(later.accession_number, later.period_end)] = earlier
+
+    views: list[SecFactView] = []
+    for row, fact in kept:
+        previous = previous_by_key.get((fact.accession_number, fact.period_end))
+        fiscal_year = row.get("fy")
+        fiscal_period = row.get("fp")
+        frame = row.get("frame")
+        views.append(
+            SecFactView(
+                ticker=ticker,
+                concept=concept,
+                taxonomy=taxonomy,
+                unit=unit,
+                value=_sec_value_text(row["val"]),
+                period_end=fact.period_end,
+                effective_at=fact.effective_at,
+                published_at=_aware_timestamp(row["published_at"]),
+                first_available_at=fact.first_available_at,
+                accession_number=fact.accession_number,
+                form=fact.form,
+                fiscal_year=int(fiscal_year) if fiscal_year is not None else None,
+                fiscal_period=str(fiscal_period) if fiscal_period is not None else None,
+                frame=str(frame) if frame is not None else None,
+                vintage=fact.vintage,
+                acceptance_filing_date_fallback=bool(row["acceptance_filing_date_fallback"]),
+                restated_period=len(by_period[fact.period_end]) > 1,
+                previous_accession_number=(
+                    previous.accession_number if previous is not None else None
+                ),
+                value_changed_from_previous=(
+                    fact.val != previous.val if previous is not None else None
+                ),
+                source_url=source_url,
+                filing_index_url=_sec_filing_index_url(cik, fact.accession_number),
+            )
+        )
+
+    ordered_views = sorted(views, key=lambda view: (view.published_at, view.period_end))
+    published = [view.published_at for view in ordered_views]
+    gaps = [
+        (later - earlier).total_seconds() / 86_400
+        for earlier, later in zip(published, published[1:], strict=False)
+    ]
+    max_gap_index = max(range(len(gaps)), key=gaps.__getitem__) if gaps else -1
+    periods = [view.period_end for view in views]
+    restated_periods = tuple(
+        sorted(period for period, count in Counter(periods).items() if count > 1)
+    )
+    return SecFactsView(
+        ticker=ticker,
+        cik=cik,
+        taxonomy=taxonomy,
+        concept=concept,
+        unit=unit,
+        source=str(manifest["source"]),
+        source_url=source_url,
+        acceptance_source_url=str(manifest["acceptance_source_url"]),
+        retrieved_at=_aware_timestamp(manifest["retrieved_at"]),
+        normalized_sha256=str(manifest["normalized_sha256"]),
+        raw_sha256=str(manifest["raw_sha256"]) if manifest.get("raw_sha256") is not None else None,
+        submissions_raw_sha256=(
+            str(manifest["submissions_raw_sha256"])
+            if manifest.get("submissions_raw_sha256") is not None
+            else None
+        ),
+        fact_count=int(manifest["fact_count"]),
+        rendered_fact_count=len(views),
+        duplicate_rows_skipped=int(manifest["duplicate_rows_skipped"]),
+        view_duplicate_rows_skipped=view_duplicates,
+        unusable_rows_skipped=int(manifest["unusable_rows_skipped"]),
+        acceptance_fallback_count=sum(
+            1 for view in views if view.acceptance_filing_date_fallback
+        ),
+        forms=dict(sorted(Counter(view.form for view in views).items())),
+        earliest_published_at=min(published) if published else None,
+        latest_published_at=max(published) if published else None,
+        period_end_range=(min(periods), max(periods)) if periods else None,
+        restated_period_count=len(restated_periods),
+        restated_periods=restated_periods,
+        max_gap_days=max(gaps) if gaps else None,
+        max_gap_between=(
+            (
+                ordered_views[max_gap_index].accession_number,
+                ordered_views[max_gap_index + 1].accession_number,
+            )
+            if max_gap_index >= 0
+            else None
+        ),
+        coverage_note=str(manifest["coverage_note"]),
+        display_rights=SEC_FACTS_DISPLAY_RIGHTS,
+        facts=tuple(views),
+    )
+
+
 class DashboardProjection:
     """Mutable projection and command receipt store for one API process."""
     _allowed_modes = {"trade_fast", "standard", "deep", "builder", "recovery"}
@@ -1292,6 +1533,7 @@ class DashboardProjection:
         research_registry_path: Path | None = None,
         trace_store: Any | None = None,
         trace_path: Path | None = None,
+        sec_facts_snapshot_dir: Path | None = None,
     ) -> None:
         self._ledgers = ledgers
         self._runtime = runtime
@@ -1309,6 +1551,11 @@ class DashboardProjection:
         self._configured_trace_store = trace_store
         self._trace_path = trace_path or (
             Path(os.environ["ADVISORAI_TRACE_PATH"]) if os.getenv("ADVISORAI_TRACE_PATH") else None
+        )
+        self._sec_facts_snapshot_dir = sec_facts_snapshot_dir or (
+            Path(os.environ["ADVISORAI_SEC_FACTS_SNAPSHOT_DIR"])
+            if os.getenv("ADVISORAI_SEC_FACTS_SNAPSHOT_DIR")
+            else None
         )
         self._overview = (
             build_ledger_overview(ledgers)
@@ -1405,6 +1652,29 @@ class DashboardProjection:
             return tuple(sorted(views, key=lambda item: (item.source_id, item.symbol)))
         except (OSError, KeyError, TypeError, ValueError, json.JSONDecodeError):
             return ()
+
+    def sec_facts(self) -> SecFactsView | None:
+        """Project a hash-verified SEC company-facts snapshot for operators.
+
+        Read-only projection over ``normalized_facts.json`` + ``manifest.json``
+        through the existing fail-closed snapshot verifier. Returns None when
+        no snapshot directory is configured or present; an integrity failure
+        raises SnapshotIntegrityError instead of projecting unverified rows.
+        """
+        snapshot_dir = self._sec_facts_snapshot_dir
+        if snapshot_dir is None or not snapshot_dir.exists():
+            return None
+        from advisorai.features.sec_pit import SnapshotIntegrityError, verify_snapshot
+
+        try:
+            payload, manifest = verify_snapshot(snapshot_dir)
+            return _project_sec_facts(payload, manifest)
+        except SnapshotIntegrityError:
+            raise
+        except (KeyError, TypeError, ValueError) as exc:
+            raise SnapshotIntegrityError(
+                f"SEC facts snapshot cannot be projected: {exc}"
+            ) from exc
 
     def receipt_for(self, idempotency_key: str) -> CommandReceipt | None:
         return self._receipts.get(idempotency_key)
@@ -2041,6 +2311,11 @@ def create_dashboard_app(
         ),
         research_registry_path=Path(research_registry_path) if research_registry_path else None,
         trace_path=Path(trace_path) if trace_path else None,
+        sec_facts_snapshot_dir=(
+            Path(os.environ["ADVISORAI_SEC_FACTS_SNAPSHOT_DIR"])
+            if os.getenv("ADVISORAI_SEC_FACTS_SNAPSHOT_DIR")
+            else None
+        ),
     )
     login_limiter = LoginRateLimiter()
     password_hash = configured_password_hash()
@@ -2260,6 +2535,24 @@ def create_dashboard_app(
     async def source_health(_: Principal = Depends(principal_for)) -> tuple[SourceHealthView, ...]:  # noqa: B008
         return store.source_health()
 
+    @app.get("/api/v1/dashboard/sec-facts", response_model=SecFactsView)
+    async def sec_facts(_: Principal = Depends(principal_for)) -> SecFactsView:  # noqa: B008
+        from advisorai.features.sec_pit import SnapshotIntegrityError
+
+        try:
+            view = store.sec_facts()
+        except SnapshotIntegrityError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="SEC facts snapshot failed integrity verification",
+            ) from exc
+        if view is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="SEC facts snapshot is not configured",
+            )
+        return view
+
     @app.get("/api/v1/dashboard/session-traces", response_model=tuple[SessionTraceView, ...])
     async def session_traces(
         _: Principal = Depends(principal_for),  # noqa: B008
@@ -2329,6 +2622,8 @@ __all__ = [
     "DashboardProjection",
     "DashboardStatus",
     "LiveReadinessView",
+    "SecFactView",
+    "SecFactsView",
     "SourceHealthView",
     "SessionTraceView",
     "build_demo_overview",
