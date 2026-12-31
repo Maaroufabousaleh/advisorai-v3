@@ -1,0 +1,1590 @@
+{
+  "artifacts": {
+    "i9_e2e_accepted_ledger": {
+      "bytes": 114688,
+      "path": "/tmp/i9-dashseq-final/e2e/accepted-scenario/ledgers.sqlite3",
+      "present": true,
+      "sha256": "ffc63f4f72c1f25e0c64b97bd37c637ff5b27758988bb9e44b8d4db463caf846"
+    },
+    "i9_e2e_ledger": {
+      "bytes": 102400,
+      "path": "/tmp/i9-dashseq-final/e2e/ledgers.sqlite3",
+      "present": true,
+      "sha256": "27c9d92b384746264a13fd67bf3bc4af8f195bcf63019404328a71d07effc3d8"
+    },
+    "i9_e2e_manifest": {
+      "bytes": 8254,
+      "path": "/tmp/i9-dashseq-final/e2e/manifest.json",
+      "present": true,
+      "sha256": "8f96020a745ec50bd693beea0e24605e19ebad0c7b4e997beaf3732001af636a"
+    },
+    "research_registry": {
+      "bytes": 53248,
+      "path": "/tmp/i9-dashseq-final/e2e/research.sqlite3",
+      "present": true,
+      "sha256": "6db60f9051476e0b1003a8e958458e4caa9641a885960db83159e9cb0d8ae53a"
+    },
+    "sec_snapshot_dir": {
+      "manifest_sha256": "0ab639e630a5fbe77b776555f4317c1ed55c1fae1f94f825948882c148cac963",
+      "path": "/tmp/i9-dashseq-final/e2e/sec_fixture",
+      "source": "synthetic-fixture-labeled-not-sec"
+    },
+    "stage5_trace_ledger": {
+      "bytes": 167936,
+      "path": "/tmp/i9-dashseq-final/stage5/test_i9_stage5_virtual_session1/stage5-traces.sqlite3",
+      "present": true,
+      "sha256": "7ed3dd03805fcf12a6be6a6ba1f1e535ce2a8b9283129b9881ffa0600b433fc0"
+    },
+    "stage5_trace_store": {
+      "bytes": 12288,
+      "path": "/tmp/i9-dashseq-final/stage5/test_i9_stage5_virtual_session1/traces.sqlite3",
+      "present": true,
+      "sha256": "5f78c916673dc0603774a95206d5bd20ea4344fe293d531d7e6e759de5bb73b7"
+    },
+    "ui_dist": {
+      "assets": [
+        "index-BT4BO2f0.js",
+        "index-BT4BO2f0.js.map",
+        "index-Caf86Fa-.css"
+      ],
+      "index_sha256": "0ee300237bfb45195b51b42c4da7080b26e31a3ee2582dd92d57dbfd444b7f1e",
+      "path": "/tmp/i9-dashseq-final/dist"
+    }
+  },
+  "checklist_matrix": {
+    "item_1_portfolio_and_execution": {
+      "met": [
+        "positions/marks/notional from ledger",
+        "fill IDs match ledger + reconciliation (stage5)",
+        "accepted-scenario fill matches manifest"
+      ],
+      "unmet": [
+        "P&L/cash/fees not projected",
+        "stale mark/partial fill/mismatch tests not demonstrated",
+        "fees/slippage/venue ack not in API",
+        "transfer-adjusted returns and reporting-currency conversion on known examples"
+      ],
+      "verdict": "FAIL"
+    },
+    "item_2_markets_openbb_and_news": {
+      "met": [],
+      "unmet": [
+        "no markets/OpenBB endpoint or UI",
+        "no news endpoint/UI",
+        "no qualified OpenBB result, duplicate/correction group, options chain"
+      ],
+      "verdict": "FAIL"
+    },
+    "item_3_research_and_model_drilldown": {
+      "met": [
+        "research registry records + lineage drill-down from real registry",
+        "council proposal id/DSL hash/SEC snapshot hash embedded in experiment metrics"
+      ],
+      "unmet": [
+        "no Chronos/TimesFM checkpoint/uncertainty run linked",
+        "no primary paper document",
+        "no abstention record followed to fill"
+      ],
+      "verdict": "FAIL"
+    },
+    "item_4_operator_acceptance": {
+      "met": [
+        "security headers",
+        "auth mode visible",
+        "production build + static assets served",
+        "no secret env names in bundle"
+      ],
+      "unmet": [
+        "dev mode skips password/TOTP",
+        "no browser keyboard-only/hotkey measurement",
+        "no latency budget on realistic dataset",
+        "stale/reconnect states not demonstrated (source health empty)",
+        "persistent responsive halt control",
+        "trace links"
+      ],
+      "verdict": "FAIL"
+    }
+  },
+  "commands": {
+    "dashboard_build": "cd dashboard && npm run build (node_modules reused from local checkout; vite 6.4.6; 1579 modules; dist/assets/index-BT4BO2f0.js 236.88 kB, index-Caf86Fa-.css 39.65 kB)",
+    "guard_negative_test": "PYTHONPATH=src /mnt/c/projects/advisorai-v3/.venv/bin/python scripts/run_i9_dashboard_acceptance.py --label guard-test --ledger /mnt/c/projects/advisorai-v3/artifacts/should-not-open.sqlite3 --out /tmp/i9-dashseq-final/guard-test.json  # exit 2, no output file, dashboard never started",
+    "i9_e2e": "CUDA_VISIBLE_DEVICES=\"\" OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 PYTHONPATH=src nice -n 15 /mnt/c/projects/advisorai-v3/.venv/bin/python scripts/run_i9_e2e.py --work-dir /tmp/i9-dashseq-final/e2e",
+    "leg1": "PYTHONPATH=src nice -n 15 /mnt/c/projects/advisorai-v3/.venv/bin/python scripts/run_i9_dashboard_acceptance.py --label i9-stage5-traces --ledger /tmp/i9-dashseq-final/stage5/test_i9_stage5_virtual_session1/stage5-traces.sqlite3 --research-registry /tmp/i9-dashseq-final/e2e/research.sqlite3 --trace-store /tmp/i9-dashseq-final/stage5/test_i9_stage5_virtual_session1/traces.sqlite3 --sec-snapshot /tmp/i9-dashseq-final/e2e/sec_fixture --manifest /tmp/i9-dashseq-final/e2e/manifest.json --ui-dist /tmp/i9-dashseq-final/dist --out /tmp/i9-dashseq-final/evidence-leg1.json",
+    "leg2": "PYTHONPATH=src nice -n 15 /mnt/c/projects/advisorai-v3/.venv/bin/python scripts/run_i9_dashboard_acceptance.py --label i9-e2e-realdata-notrade-ledger --ledger /tmp/i9-dashseq-final/e2e/ledgers.sqlite3 --research-registry /tmp/i9-dashseq-final/e2e/research.sqlite3 --sec-snapshot /tmp/i9-dashseq-final/e2e/sec_fixture --manifest /tmp/i9-dashseq-final/e2e/manifest.json --out /tmp/i9-dashseq-final/evidence-leg2.json",
+    "leg3": "PYTHONPATH=src nice -n 15 /mnt/c/projects/advisorai-v3/.venv/bin/python scripts/run_i9_dashboard_acceptance.py --label i9-e2e-accepted-scenario-ledger --ledger /tmp/i9-dashseq-final/e2e/accepted-scenario/ledgers.sqlite3 --research-registry /tmp/i9-dashseq-final/e2e/research.sqlite3 --sec-snapshot /tmp/i9-dashseq-final/e2e/sec_fixture --manifest /tmp/i9-dashseq-final/e2e/manifest.json --out /tmp/i9-dashseq-final/evidence-leg3.json",
+    "stage5_traces": "CUDA_VISIBLE_DEVICES=\"\" OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 PYTHONPATH=src nice -n 15 /mnt/c/projects/advisorai-v3/.venv/bin/python -m pytest tests/native_delivery/test_i9_stage5_virtual_session.py -q --basetemp=/tmp/i9-dashseq-final/stage5",
+    "static_serve": "python3 -m http.server 8799 --bind 127.0.0.1 --directory dashboard/dist; loopback fetches: /index.html 200 1224 B, /assets/index-BT4BO2f0.js 200 236876 B, /assets/index-Caf86Fa-.css 200 39650 B"
+  },
+  "date": "2026-12-31",
+  "honest_scope": [
+    "All artifacts are from existing I9 smoke runs on this machine: run_i9_e2e.py (synthetic SEC fixture, synthetic accepted candidate scenario, fixture BTC bars) and test_i9_stage5_virtual_session.py (synthetic virtual clock, fixture data lane). No real market/venue, no credentials, no network.",
+    "run_i9_e2e stage labels: sec=SYNTHETIC_FIXTURE_THROUGH_SAME_LOADER, btc_bars=FIXTURE, council_model=function_model_local_deterministic, hermes_gate=PHASE8_LOCAL_TEST_FIXTURE, accepted scenario label=SYNTHETIC_ACCEPTED_CANDIDATE_SCENARIO_NOT_MARKET_DATA.",
+    "No real SEC company-facts snapshot exists out of tree on this machine; the #449 operator view could not be demonstrated against real AAPL data.",
+    "No board/tracker status changes; I9 tests 1-8 remain unproven/IN PROGRESS."
+  ],
+  "i9_manifest_summary": {
+    "accepted_scenario": {
+      "execution": {
+        "contract_fill_ids": [
+          "afaa83f6-3c02-4f46-bf00-9534545eddd9"
+        ],
+        "duplicate_fill_cash_unchanged": true,
+        "expected_cash_usdt": "9181.8241516000",
+        "fills": [
+          {
+            "client_order_id": "225b5e12-c97e-580e-b2d5-5224a741195c",
+            "fee": "90.7274484",
+            "price": "111.00",
+            "quantity": "817.36440000",
+            "side": "buy",
+            "venue_fill_id": "nautilus:T-6f7ada7fd8d80c59-045"
+          }
+        ],
+        "final_cash_usdt": "9181.82415160",
+        "gate": {
+          "225b5e12-c97e-580e-b2d5-5224a741195c": true,
+          "2b570c86-d77e-56fb-9262-852b74b3d6fd": false
+        },
+        "planned_order_ids": [
+          "225b5e12-c97e-580e-b2d5-5224a741195c",
+          "2b570c86-d77e-56fb-9262-852b74b3d6fd"
+        ],
+        "risk_rejected_order_ids": [
+          "2b570c86-d77e-56fb-9262-852b74b3d6fd"
+        ],
+        "submitted_client_order_ids": [
+          "225b5e12-c97e-580e-b2d5-5224a741195c"
+        ]
+      },
+      "label": "SYNTHETIC_ACCEPTED_CANDIDATE_SCENARIO_NOT_MARKET_DATA",
+      "reconciliation": {
+        "discrepancies": [],
+        "id": "d57b8f0a-1eca-5829-aa70-675deba98418",
+        "reconciled": true
+      }
+    },
+    "execution": {
+      "expected_cash_usdt": "100000",
+      "fills": [],
+      "final_cash_usdt": "100000.00000000",
+      "gate": {
+        "85f2aa8b-9bc9-5b19-b737-5de6fba67df7": false
+      },
+      "gate_reasons": {
+        "85f2aa8b-9bc9-5b19-b737-5de6fba67df7": "max_order_notional:300000.000000>100000USD"
+      },
+      "reconciliation_id": null
+    },
+    "reconciliation": {
+      "account_state_hash": "5b0932e171dcd443360626f69b14a88eceed6932fff4aef2bf336819a1cb15c7",
+      "discrepancies": [],
+      "fill_ids": [],
+      "id": "b20eaa36-0792-5462-b8af-ac97feb2ee7a",
+      "order_ids": [
+        "85f2aa8b-9bc9-5b19-b737-5de6fba67df7"
+      ],
+      "reconciled": true
+    },
+    "registry": {
+      "experiment_id": "aa01aa42-25b6-53ab-a422-3d4a7c05bac9",
+      "factor_id": "66c7ef44-beb3-531e-916d-d3a88de58987",
+      "hypothesis_id": "6bd345d3-e0f2-5992-b7e3-a47d43d18021",
+      "run_id": "2e1909f848bd",
+      "validation_approved": false,
+      "validation_id": "eabf7bb7-8d55-51b9-93fb-f226aae52c88"
+    },
+    "stage_labels": {
+      "btc_bars": "FIXTURE",
+      "council_model": "function_model_local_deterministic",
+      "dsl_series": "SEC_ASOF_SERIES",
+      "hermes": "native-skill-foundry-harness-not-upstream-hermes-agent",
+      "hermes_gate": "PHASE8_LOCAL_TEST_FIXTURE",
+      "sec": "SYNTHETIC_FIXTURE_THROUGH_SAME_LOADER"
+    }
+  },
+  "label": "I9 dashboard acceptance sequence against real I9 smoke artifacts (fixture/simulator-labeled; no live venue, no network, no credentials)",
+  "legs": [
+    {
+      "artifact_manifest_summary": {
+        "accepted_scenario_label": "SYNTHETIC_ACCEPTED_CANDIDATE_SCENARIO_NOT_MARKET_DATA",
+        "execution_fills": [],
+        "stage_labels": {
+          "btc_bars": "FIXTURE",
+          "council_model": "function_model_local_deterministic",
+          "dsl_series": "SEC_ASOF_SERIES",
+          "hermes": "native-skill-foundry-harness-not-upstream-hermes-agent",
+          "hermes_gate": "PHASE8_LOCAL_TEST_FIXTURE",
+          "sec": "SYNTHETIC_FIXTURE_THROUGH_SAME_LOADER"
+        }
+      },
+      "artifacts": {
+        "i9_manifest": {
+          "bytes": 8254,
+          "path": "/tmp/i9-dashseq-final/e2e/manifest.json",
+          "present": true,
+          "sha256": "8f96020a745ec50bd693beea0e24605e19ebad0c7b4e997beaf3732001af636a"
+        },
+        "ledger": {
+          "bytes": 167936,
+          "path": "/tmp/i9-dashseq-final/stage5/test_i9_stage5_virtual_session1/stage5-traces.sqlite3",
+          "present": true,
+          "sha256": "7ed3dd03805fcf12a6be6a6ba1f1e535ce2a8b9283129b9881ffa0600b433fc0"
+        },
+        "research_registry": {
+          "bytes": 53248,
+          "path": "/tmp/i9-dashseq-final/e2e/research.sqlite3",
+          "present": true,
+          "sha256": "6db60f9051476e0b1003a8e958458e4caa9641a885960db83159e9cb0d8ae53a"
+        },
+        "sec_snapshot_manifest": {
+          "bytes": 427,
+          "path": "/tmp/i9-dashseq-final/e2e/sec_fixture/manifest.json",
+          "present": true,
+          "sha256": "0ab639e630a5fbe77b776555f4317c1ed55c1fae1f94f825948882c148cac963"
+        },
+        "trace_store": {
+          "bytes": 12288,
+          "path": "/tmp/i9-dashseq-final/stage5/test_i9_stage5_virtual_session1/traces.sqlite3",
+          "present": true,
+          "sha256": "5f78c916673dc0603774a95206d5bd20ea4344fe293d531d7e6e759de5bb73b7"
+        }
+      },
+      "base_url": "http://127.0.0.1:8787",
+      "endpoints": {
+        "/api/v1/audit/chain": {
+          "bytes": 1055,
+          "detail": null,
+          "rows": null,
+          "status": 200,
+          "top_keys": [
+            "chain_hash",
+            "chains",
+            "tone",
+            "total_events"
+          ]
+        },
+        "/api/v1/auth/status": {
+          "bytes": 93,
+          "detail": null,
+          "rows": null,
+          "status": 200,
+          "top_keys": [
+            "auth_required",
+            "authenticated",
+            "configured",
+            "subject"
+          ]
+        },
+        "/api/v1/dashboard/audit": {
+          "bytes": 3139,
+          "detail": null,
+          "rows": 12,
+          "status": 200,
+          "top_keys": null
+        },
+        "/api/v1/dashboard/markets": {
+          "bytes": 22,
+          "detail": "Not Found",
+          "status": 404
+        },
+        "/api/v1/dashboard/news": {
+          "bytes": 22,
+          "detail": "Not Found",
+          "status": 404
+        },
+        "/api/v1/dashboard/openbb": {
+          "bytes": 22,
+          "detail": "Not Found",
+          "status": 404
+        },
+        "/api/v1/dashboard/overview": {
+          "bytes": 9631,
+          "detail": null,
+          "rows": null,
+          "status": 200,
+          "top_keys": [
+            "as_of",
+            "audit",
+            "data_quality",
+            "environment",
+            "equity_curve",
+            "exposures",
+            "incidents",
+            "live_readiness",
+            "metrics",
+            "missions",
+            "research",
+            "risk_limits",
+            "schema_version",
+            "services",
+            "sessions",
+            "source_health",
+            "status",
+            "synthetic"
+          ]
+        },
+        "/api/v1/dashboard/paper-cycles": {
+          "bytes": 5328,
+          "detail": null,
+          "rows": 16,
+          "status": 200,
+          "top_keys": null
+        },
+        "/api/v1/dashboard/sec-facts": {
+          "bytes": 61,
+          "detail": "SEC facts snapshot failed integrity verification",
+          "rows": null,
+          "status": 503,
+          "top_keys": [
+            "detail"
+          ]
+        },
+        "/api/v1/dashboard/services": {
+          "bytes": 2297,
+          "detail": null,
+          "rows": 16,
+          "status": 200,
+          "top_keys": null
+        },
+        "/api/v1/dashboard/session-traces": {
+          "bytes": 3822,
+          "detail": null,
+          "rows": 9,
+          "status": 200,
+          "top_keys": null
+        },
+        "/api/v1/dashboard/source-health": {
+          "bytes": 2,
+          "detail": null,
+          "rows": 0,
+          "status": 200,
+          "top_keys": null
+        },
+        "/api/v1/health": {
+          "bytes": 45,
+          "detail": null,
+          "rows": null,
+          "status": 200,
+          "top_keys": [
+            "environment",
+            "status"
+          ]
+        },
+        "/api/v1/markets": {
+          "bytes": 22,
+          "detail": "Not Found",
+          "status": 404
+        },
+        "/api/v1/markets/search": {
+          "bytes": 22,
+          "detail": "Not Found",
+          "status": 404
+        },
+        "/api/v1/news": {
+          "bytes": 22,
+          "detail": "Not Found",
+          "status": 404
+        },
+        "/api/v1/news/headlines": {
+          "bytes": 22,
+          "detail": "Not Found",
+          "status": 404
+        },
+        "/api/v1/openbb": {
+          "bytes": 22,
+          "detail": "Not Found",
+          "status": 404
+        },
+        "/api/v1/openbb/quote": {
+          "bytes": 22,
+          "detail": "Not Found",
+          "status": 404
+        },
+        "/api/v1/paper/fills": {
+          "bytes": 147,
+          "detail": null,
+          "rows": 1,
+          "status": 200,
+          "top_keys": null
+        },
+        "/api/v1/paper/orders": {
+          "bytes": 198,
+          "detail": null,
+          "rows": 1,
+          "status": 200,
+          "top_keys": null
+        },
+        "/api/v1/performance": {
+          "bytes": 196,
+          "detail": null,
+          "rows": 1,
+          "status": 200,
+          "top_keys": null
+        },
+        "/api/v1/research/records": {
+          "bytes": 12002,
+          "detail": null,
+          "rows": 8,
+          "status": 200,
+          "top_keys": null
+        },
+        "/api/v1/strategies/comparison": {
+          "bytes": 2,
+          "detail": null,
+          "rows": 0,
+          "status": 200,
+          "top_keys": null
+        },
+        "/api/v1/traceability": {
+          "bytes": 358,
+          "detail": null,
+          "rows": 1,
+          "status": 200,
+          "top_keys": null
+        }
+      },
+      "generated_at": "2026-12-31T21:41:33.933437+00:00",
+      "label": "i9-stage5-traces",
+      "schema": "i9.dashboard.acceptance.v1",
+      "screens": {
+        "execution": {
+          "checks": [
+            {
+              "detail": "api=['c6664c6c-96d3-5062-87f2-fd8f59c54b14'] ledger=['c6664c6c-96d3-5062-87f2-fd8f59c54b14']",
+              "name": "orders_match_ledger_order_created",
+              "passed": true
+            },
+            {
+              "detail": "4349cb92-9672-565d-a713-ece78136d67a: api qty=1 price=50000 order=c6664c6c-96d3-5062-87f2-fd8f59c54b14; ledger qty=1 price=50000 order=c6664c6c-96d3-5062-87f2-fd8f59c54b14 fee=5",
+              "name": "fills_match_ledger_fill_recorded",
+              "passed": true
+            },
+            {
+              "detail": "api chained orders=['c6664c6c-96d3-5062-87f2-fd8f59c54b14'] fills=['4349cb92-9672-565d-a713-ece78136d67a'] reconciled=True; ledger chain orders=['c6664c6c-96d3-5062-87f2-fd8f59c54b14'] fills=['4349cb92-9672-565d-a713-ece78136d67a']",
+              "name": "traceability_links_decision_to_fill_and_reconciliation",
+              "passed": true
+            },
+            {
+              "detail": "PaperFillView exposes fill_id/order_id/quantity/price only; ledger fee and venue ack are not projected by /api/v1/paper/fills or /api/v1/traceability",
+              "name": "fees_slippage_venue_ack_exposed",
+              "passed": false
+            }
+          ],
+          "gaps": [
+            "no fee/slippage/venue-ack fields on /api/v1/paper/fills; fees exist in the ledger fill artifact but are not projected"
+          ],
+          "verdict": "FAIL"
+        },
+        "markets_openbb": {
+          "checks": [
+            {
+              "detail": "no Markets & OpenBB endpoint exists; probes returned {\"/api/v1/markets\": 404, \"/api/v1/markets/search\": 404, \"/api/v1/openbb\": 404, \"/api/v1/openbb/quote\": 404, \"/api/v1/dashboard/markets\": 404, \"/api/v1/dashboard/openbb\": 404}",
+              "name": "markets_openbb_surface_exists",
+              "passed": false
+            }
+          ],
+          "verdict": "FAIL"
+        },
+        "news": {
+          "checks": [
+            {
+              "detail": "no news endpoint exists in the dashboard API; probes returned {\"/api/v1/news\": 404, \"/api/v1/news/headlines\": 404, \"/api/v1/dashboard/news\": 404}",
+              "name": "news_surface_exists",
+              "passed": false
+            }
+          ],
+          "verdict": "FAIL"
+        },
+        "operator_security": {
+          "checks": [
+            {
+              "detail": "{\"Content-Security-Policy\": \"default-src 'none'; frame-ancestors 'none'\", \"Permissions-Policy\": \"camera=(), microphone=(), geolocation=()\", \"Referrer-Policy\": \"no-referrer\", \"X-Content-Type-Options\": \"nosniff\", \"X-Frame-Options\": \"DENY\"}",
+              "name": "security_headers_present",
+              "passed": true
+            },
+            {
+              "detail": "{\"auth_required\": false, \"authenticated\": true, \"configured\": false, \"subject\": \"local-development\"}",
+              "name": "auth_status_endpoint_reports_mode",
+              "passed": true
+            },
+            {
+              "detail": "path=/tmp/i9-dashseq-final/dist present=True assets=2",
+              "name": "ui_dist_build_present",
+              "passed": true
+            },
+            {
+              "detail": "[{\"asset\": \"/assets/index-BT4BO2f0.js\", \"bytes\": 236876, \"present\": true}, {\"asset\": \"/assets/index-Caf86Fa-.css\", \"bytes\": 39650, \"present\": true}]",
+              "name": "ui_dist_assets_present",
+              "passed": true
+            },
+            {
+              "detail": "bundle_bytes=236784 contains_secret_env_names=False",
+              "name": "ui_bundle_no_secret_env_names",
+              "passed": true
+            }
+          ],
+          "gaps": [
+            "dev mode disables authentication; protected password+TOTP flow and browser keyboard/latency measurement were not exercised in this evidence run"
+          ],
+          "verdict": "PASS"
+        },
+        "portfolio_pnl": {
+          "checks": [
+            {
+              "detail": "api_state=ledger-backed synthetic=False",
+              "name": "overview_is_ledger_backed_not_synthetic",
+              "passed": true
+            },
+            {
+              "detail": "BTC: ledger qty=1 mark=50000 notional=50000.00000000; api side=LONG mark=50000.00000000 notional=50000.00000000 pnl=not calculated",
+              "name": "positions_and_marks_match_ledger_fill_applied",
+              "passed": true
+            },
+            {
+              "detail": "api_utilities=['95'] ledger_utilities=['95']",
+              "name": "performance_slices_match_ledger_scorecards",
+              "passed": true
+            },
+            {
+              "detail": "P&L metric='not calculated'; equity_curve_points=0; accepted checklist requires cash/marks/P&L/fees against ledger snapshot",
+              "name": "pnl_cash_fees_projected",
+              "passed": false
+            }
+          ],
+          "gaps": [
+            "overview P&L is 'not calculated'; no cash/positions valuation snapshot or fee line is projected by the ledger-backed overview",
+            "no benchmark comparison or transfer-adjusted return projection"
+          ],
+          "verdict": "FAIL"
+        },
+        "research_drilldown": {
+          "checks": [
+            {
+              "detail": "records=8 types=['experiment', 'factor', 'hypothesis', 'validation']",
+              "name": "research_registry_records_served",
+              "passed": true
+            },
+            {
+              "detail": "artifact=ffd9857c-9b69-5d67-802a-406564be394c status=200 records=4 ids=['ad4df597-931f-569b-a9d4-59c344b3f665', 'b51d4e60-8b95-500a-ba3a-23136d9cc779', 'cccdf722-e1c2-542c-adfc-19d13fe6a343', 'ffd9857c-9b69-5d67-802a-406564be394c']",
+              "name": "research_lineage_drilldown_served",
+              "passed": true
+            },
+            {
+              "detail": "records mentioning chronos/timesfm/checkpoint=0; no Chronos/TimesFM run artifacts are linked into this research registry",
+              "name": "model_run_checkpoint_uncertainty_evidence",
+              "passed": false
+            }
+          ],
+          "gaps": [
+            "no Chronos/TimesFM checkpoint run linked into this registry; no abstention record in this ledger/registry pair"
+          ],
+          "verdict": "FAIL"
+        },
+        "risk": {
+          "checks": [
+            {
+              "detail": "overview.risk_limits count=0 in ledger-backed mode (build_ledger_overview sets risk_limits=(); demo-only values are not used)",
+              "name": "hard_limit_utilization_projected",
+              "passed": false
+            },
+            {
+              "detail": "kill_switch=armed reconciliation=clean",
+              "name": "kill_switch_and_reconciliation_visible",
+              "passed": true
+            },
+            {
+              "detail": "/api/v1/dashboard/source-health rows=0 (requires ADVISORAI_PHASE3_HEALTH_SNAPSHOT; none present in this leg)",
+              "name": "stale_sources_or_disconnect_state_visible",
+              "passed": false
+            },
+            {
+              "detail": "total_events=75 chain_hash=e46672a35470b148\u2026",
+              "name": "audit_history_attested",
+              "passed": true
+            },
+            {
+              "detail": "overview.sessions count=1; incidents=0",
+              "name": "session_recovery_state_projected",
+              "passed": true
+            }
+          ],
+          "gaps": [
+            "ledger-backed overview risk_limits is empty; no hard-limit utilization or drawdown projection is served from real artifacts"
+          ],
+          "verdict": "FAIL"
+        },
+        "sec_facts_operator_view": {
+          "checks": [
+            {
+              "detail": "status=503 detail=SEC facts snapshot failed integrity verification",
+              "name": "sec_facts_snapshot_served",
+              "passed": false
+            }
+          ],
+          "verdict": "FAIL"
+        },
+        "session_traces": {
+          "checks": [
+            {
+              "detail": "api_traces=9 trace_store_rows=9",
+              "name": "session_traces_from_real_trace_store",
+              "passed": true
+            },
+            {
+              "detail": "trace_hashes=8 ledger_hashes=8",
+              "name": "trace_checkpoint_hashes_match_ledger_checkpoints",
+              "passed": true
+            },
+            {
+              "detail": "outcomes=['checkpoint', 'clean']",
+              "name": "trace_has_cutoffs_and_outcome",
+              "passed": true
+            }
+          ],
+          "verdict": "PASS"
+        }
+      },
+      "ui_dist": {
+        "assets": [
+          {
+            "asset": "/assets/index-BT4BO2f0.js",
+            "bytes": 236876,
+            "present": true
+          },
+          {
+            "asset": "/assets/index-Caf86Fa-.css",
+            "bytes": 39650,
+            "present": true
+          }
+        ],
+        "bundle_bytes": 236784,
+        "bundle_contains_secret_env_names": false,
+        "index_bytes": 1224,
+        "path": "/tmp/i9-dashseq-final/dist",
+        "present": true
+      }
+    },
+    {
+      "artifact_manifest_summary": {
+        "accepted_scenario_label": "SYNTHETIC_ACCEPTED_CANDIDATE_SCENARIO_NOT_MARKET_DATA",
+        "execution_fills": [],
+        "stage_labels": {
+          "btc_bars": "FIXTURE",
+          "council_model": "function_model_local_deterministic",
+          "dsl_series": "SEC_ASOF_SERIES",
+          "hermes": "native-skill-foundry-harness-not-upstream-hermes-agent",
+          "hermes_gate": "PHASE8_LOCAL_TEST_FIXTURE",
+          "sec": "SYNTHETIC_FIXTURE_THROUGH_SAME_LOADER"
+        }
+      },
+      "artifacts": {
+        "i9_manifest": {
+          "bytes": 8254,
+          "path": "/tmp/i9-dashseq-final/e2e/manifest.json",
+          "present": true,
+          "sha256": "8f96020a745ec50bd693beea0e24605e19ebad0c7b4e997beaf3732001af636a"
+        },
+        "ledger": {
+          "bytes": 102400,
+          "path": "/tmp/i9-dashseq-final/e2e/ledgers.sqlite3",
+          "present": true,
+          "sha256": "27c9d92b384746264a13fd67bf3bc4af8f195bcf63019404328a71d07effc3d8"
+        },
+        "research_registry": {
+          "bytes": 53248,
+          "path": "/tmp/i9-dashseq-final/e2e/research.sqlite3",
+          "present": true,
+          "sha256": "6db60f9051476e0b1003a8e958458e4caa9641a885960db83159e9cb0d8ae53a"
+        },
+        "sec_snapshot_manifest": {
+          "bytes": 427,
+          "path": "/tmp/i9-dashseq-final/e2e/sec_fixture/manifest.json",
+          "present": true,
+          "sha256": "0ab639e630a5fbe77b776555f4317c1ed55c1fae1f94f825948882c148cac963"
+        },
+        "trace_store": {
+          "path": null,
+          "present": false
+        }
+      },
+      "base_url": "http://127.0.0.1:8787",
+      "endpoints": {
+        "/api/v1/audit/chain": {
+          "bytes": 1053,
+          "detail": null,
+          "rows": null,
+          "status": 200,
+          "top_keys": [
+            "chain_hash",
+            "chains",
+            "tone",
+            "total_events"
+          ]
+        },
+        "/api/v1/auth/status": {
+          "bytes": 93,
+          "detail": null,
+          "rows": null,
+          "status": 200,
+          "top_keys": [
+            "auth_required",
+            "authenticated",
+            "configured",
+            "subject"
+          ]
+        },
+        "/api/v1/dashboard/audit": {
+          "bytes": 1031,
+          "detail": null,
+          "rows": 4,
+          "status": 200,
+          "top_keys": null
+        },
+        "/api/v1/dashboard/markets": {
+          "bytes": 22,
+          "detail": "Not Found",
+          "status": 404
+        },
+        "/api/v1/dashboard/news": {
+          "bytes": 22,
+          "detail": "Not Found",
+          "status": 404
+        },
+        "/api/v1/dashboard/openbb": {
+          "bytes": 22,
+          "detail": "Not Found",
+          "status": 404
+        },
+        "/api/v1/dashboard/overview": {
+          "bytes": 5017,
+          "detail": null,
+          "rows": null,
+          "status": 200,
+          "top_keys": [
+            "as_of",
+            "audit",
+            "data_quality",
+            "environment",
+            "equity_curve",
+            "exposures",
+            "incidents",
+            "live_readiness",
+            "metrics",
+            "missions",
+            "research",
+            "risk_limits",
+            "schema_version",
+            "services",
+            "sessions",
+            "source_health",
+            "status",
+            "synthetic"
+          ]
+        },
+        "/api/v1/dashboard/paper-cycles": {
+          "bytes": 2,
+          "detail": null,
+          "rows": 0,
+          "status": 200,
+          "top_keys": null
+        },
+        "/api/v1/dashboard/sec-facts": {
+          "bytes": 61,
+          "detail": "SEC facts snapshot failed integrity verification",
+          "rows": null,
+          "status": 503,
+          "top_keys": [
+            "detail"
+          ]
+        },
+        "/api/v1/dashboard/services": {
+          "bytes": 2297,
+          "detail": null,
+          "rows": 16,
+          "status": 200,
+          "top_keys": null
+        },
+        "/api/v1/dashboard/session-traces": {
+          "bytes": 2,
+          "detail": null,
+          "rows": 0,
+          "status": 200,
+          "top_keys": null
+        },
+        "/api/v1/dashboard/source-health": {
+          "bytes": 2,
+          "detail": null,
+          "rows": 0,
+          "status": 200,
+          "top_keys": null
+        },
+        "/api/v1/health": {
+          "bytes": 45,
+          "detail": null,
+          "rows": null,
+          "status": 200,
+          "top_keys": [
+            "environment",
+            "status"
+          ]
+        },
+        "/api/v1/markets": {
+          "bytes": 22,
+          "detail": "Not Found",
+          "status": 404
+        },
+        "/api/v1/markets/search": {
+          "bytes": 22,
+          "detail": "Not Found",
+          "status": 404
+        },
+        "/api/v1/news": {
+          "bytes": 22,
+          "detail": "Not Found",
+          "status": 404
+        },
+        "/api/v1/news/headlines": {
+          "bytes": 22,
+          "detail": "Not Found",
+          "status": 404
+        },
+        "/api/v1/openbb": {
+          "bytes": 22,
+          "detail": "Not Found",
+          "status": 404
+        },
+        "/api/v1/openbb/quote": {
+          "bytes": 22,
+          "detail": "Not Found",
+          "status": 404
+        },
+        "/api/v1/paper/fills": {
+          "bytes": 2,
+          "detail": null,
+          "rows": 0,
+          "status": 200,
+          "top_keys": null
+        },
+        "/api/v1/paper/orders": {
+          "bytes": 239,
+          "detail": null,
+          "rows": 1,
+          "status": 200,
+          "top_keys": null
+        },
+        "/api/v1/performance": {
+          "bytes": 2,
+          "detail": null,
+          "rows": 0,
+          "status": 200,
+          "top_keys": null
+        },
+        "/api/v1/research/records": {
+          "bytes": 12002,
+          "detail": null,
+          "rows": 8,
+          "status": 200,
+          "top_keys": null
+        },
+        "/api/v1/strategies/comparison": {
+          "bytes": 2,
+          "detail": null,
+          "rows": 0,
+          "status": 200,
+          "top_keys": null
+        },
+        "/api/v1/traceability": {
+          "bytes": 2,
+          "detail": null,
+          "rows": 0,
+          "status": 200,
+          "top_keys": null
+        }
+      },
+      "generated_at": "2026-12-31T21:41:59.638735+00:00",
+      "label": "i9-e2e-realdata-notrade-ledger",
+      "schema": "i9.dashboard.acceptance.v1",
+      "screens": {
+        "execution": {
+          "checks": [
+            {
+              "detail": "api=['85f2aa8b-9bc9-5b19-b737-5de6fba67df7'] ledger=['85f2aa8b-9bc9-5b19-b737-5de6fba67df7']",
+              "name": "orders_match_ledger_order_created",
+              "passed": true
+            },
+            {
+              "detail": "no fill_recorded events and no API fills",
+              "name": "fills_match_ledger_fill_recorded",
+              "passed": true
+            },
+            {
+              "detail": "api chained orders=[] fills=[] reconciled=None; ledger chain orders=[] fills=[]",
+              "name": "traceability_links_decision_to_fill_and_reconciliation",
+              "passed": false
+            },
+            {
+              "detail": "PaperFillView exposes fill_id/order_id/quantity/price only; ledger fee and venue ack are not projected by /api/v1/paper/fills or /api/v1/traceability",
+              "name": "fees_slippage_venue_ack_exposed",
+              "passed": false
+            }
+          ],
+          "gaps": [
+            "no fee/slippage/venue-ack fields on /api/v1/paper/fills; fees exist in the ledger fill artifact but are not projected"
+          ],
+          "verdict": "FAIL"
+        },
+        "markets_openbb": {
+          "checks": [
+            {
+              "detail": "no Markets & OpenBB endpoint exists; probes returned {\"/api/v1/markets\": 404, \"/api/v1/markets/search\": 404, \"/api/v1/openbb\": 404, \"/api/v1/openbb/quote\": 404, \"/api/v1/dashboard/markets\": 404, \"/api/v1/dashboard/openbb\": 404}",
+              "name": "markets_openbb_surface_exists",
+              "passed": false
+            }
+          ],
+          "verdict": "FAIL"
+        },
+        "news": {
+          "checks": [
+            {
+              "detail": "no news endpoint exists in the dashboard API; probes returned {\"/api/v1/news\": 404, \"/api/v1/news/headlines\": 404, \"/api/v1/dashboard/news\": 404}",
+              "name": "news_surface_exists",
+              "passed": false
+            }
+          ],
+          "verdict": "FAIL"
+        },
+        "operator_security": {
+          "checks": [
+            {
+              "detail": "{\"Content-Security-Policy\": \"default-src 'none'; frame-ancestors 'none'\", \"Permissions-Policy\": \"camera=(), microphone=(), geolocation=()\", \"Referrer-Policy\": \"no-referrer\", \"X-Content-Type-Options\": \"nosniff\", \"X-Frame-Options\": \"DENY\"}",
+              "name": "security_headers_present",
+              "passed": true
+            },
+            {
+              "detail": "{\"auth_required\": false, \"authenticated\": true, \"configured\": false, \"subject\": \"local-development\"}",
+              "name": "auth_status_endpoint_reports_mode",
+              "passed": true
+            }
+          ],
+          "gaps": [
+            "dev mode disables authentication; protected password+TOTP flow and browser keyboard/latency measurement were not exercised in this evidence run"
+          ],
+          "verdict": "PASS"
+        },
+        "portfolio_pnl": {
+          "checks": [
+            {
+              "detail": "api_state=ledger-backed synthetic=False",
+              "name": "overview_is_ledger_backed_not_synthetic",
+              "passed": true
+            },
+            {
+              "detail": "no fill_applied events or exposures to compare",
+              "name": "positions_and_marks_match_ledger_fill_applied",
+              "passed": true
+            },
+            {
+              "detail": "api_utilities=[] ledger_utilities=[]",
+              "name": "performance_slices_match_ledger_scorecards",
+              "passed": true
+            },
+            {
+              "detail": "P&L metric='not calculated'; equity_curve_points=0; accepted checklist requires cash/marks/P&L/fees against ledger snapshot",
+              "name": "pnl_cash_fees_projected",
+              "passed": false
+            }
+          ],
+          "gaps": [
+            "overview P&L is 'not calculated'; no cash/positions valuation snapshot or fee line is projected by the ledger-backed overview",
+            "no benchmark comparison or transfer-adjusted return projection"
+          ],
+          "verdict": "FAIL"
+        },
+        "research_drilldown": {
+          "checks": [
+            {
+              "detail": "records=8 types=['experiment', 'factor', 'hypothesis', 'validation']",
+              "name": "research_registry_records_served",
+              "passed": true
+            },
+            {
+              "detail": "artifact=ffd9857c-9b69-5d67-802a-406564be394c status=200 records=4 ids=['ad4df597-931f-569b-a9d4-59c344b3f665', 'b51d4e60-8b95-500a-ba3a-23136d9cc779', 'cccdf722-e1c2-542c-adfc-19d13fe6a343', 'ffd9857c-9b69-5d67-802a-406564be394c']",
+              "name": "research_lineage_drilldown_served",
+              "passed": true
+            },
+            {
+              "detail": "records mentioning chronos/timesfm/checkpoint=0; no Chronos/TimesFM run artifacts are linked into this research registry",
+              "name": "model_run_checkpoint_uncertainty_evidence",
+              "passed": false
+            }
+          ],
+          "gaps": [
+            "no Chronos/TimesFM checkpoint run linked into this registry; no abstention record in this ledger/registry pair"
+          ],
+          "verdict": "FAIL"
+        },
+        "risk": {
+          "checks": [
+            {
+              "detail": "overview.risk_limits count=0 in ledger-backed mode (build_ledger_overview sets risk_limits=(); demo-only values are not used)",
+              "name": "hard_limit_utilization_projected",
+              "passed": false
+            },
+            {
+              "detail": "kill_switch=armed reconciliation=clean",
+              "name": "kill_switch_and_reconciliation_visible",
+              "passed": true
+            },
+            {
+              "detail": "/api/v1/dashboard/source-health rows=0 (requires ADVISORAI_PHASE3_HEALTH_SNAPSHOT; none present in this leg)",
+              "name": "stale_sources_or_disconnect_state_visible",
+              "passed": false
+            },
+            {
+              "detail": "total_events=4 chain_hash=09bd2b9b0ee6649b\u2026",
+              "name": "audit_history_attested",
+              "passed": true
+            },
+            {
+              "detail": "overview.sessions count=0; incidents=0",
+              "name": "session_recovery_state_projected",
+              "passed": false
+            }
+          ],
+          "gaps": [
+            "ledger-backed overview risk_limits is empty; no hard-limit utilization or drawdown projection is served from real artifacts"
+          ],
+          "verdict": "FAIL"
+        },
+        "sec_facts_operator_view": {
+          "checks": [
+            {
+              "detail": "status=503 detail=SEC facts snapshot failed integrity verification",
+              "name": "sec_facts_snapshot_served",
+              "passed": false
+            }
+          ],
+          "verdict": "FAIL"
+        },
+        "session_traces": {
+          "checks": [
+            {
+              "detail": "api_traces=0 trace_store_rows=None",
+              "name": "session_traces_from_real_trace_store",
+              "passed": false
+            },
+            {
+              "detail": "trace_hashes=0 ledger_hashes=0",
+              "name": "trace_checkpoint_hashes_match_ledger_checkpoints",
+              "passed": false
+            },
+            {
+              "detail": "outcomes=[]",
+              "name": "trace_has_cutoffs_and_outcome",
+              "passed": false
+            }
+          ],
+          "verdict": "FAIL"
+        }
+      },
+      "ui_dist": null
+    },
+    {
+      "artifact_manifest_summary": {
+        "accepted_scenario_label": "SYNTHETIC_ACCEPTED_CANDIDATE_SCENARIO_NOT_MARKET_DATA",
+        "execution_fills": [],
+        "stage_labels": {
+          "btc_bars": "FIXTURE",
+          "council_model": "function_model_local_deterministic",
+          "dsl_series": "SEC_ASOF_SERIES",
+          "hermes": "native-skill-foundry-harness-not-upstream-hermes-agent",
+          "hermes_gate": "PHASE8_LOCAL_TEST_FIXTURE",
+          "sec": "SYNTHETIC_FIXTURE_THROUGH_SAME_LOADER"
+        }
+      },
+      "artifacts": {
+        "i9_manifest": {
+          "bytes": 8254,
+          "path": "/tmp/i9-dashseq-final/e2e/manifest.json",
+          "present": true,
+          "sha256": "8f96020a745ec50bd693beea0e24605e19ebad0c7b4e997beaf3732001af636a"
+        },
+        "ledger": {
+          "bytes": 114688,
+          "path": "/tmp/i9-dashseq-final/e2e/accepted-scenario/ledgers.sqlite3",
+          "present": true,
+          "sha256": "ffc63f4f72c1f25e0c64b97bd37c637ff5b27758988bb9e44b8d4db463caf846"
+        },
+        "research_registry": {
+          "bytes": 53248,
+          "path": "/tmp/i9-dashseq-final/e2e/research.sqlite3",
+          "present": true,
+          "sha256": "6db60f9051476e0b1003a8e958458e4caa9641a885960db83159e9cb0d8ae53a"
+        },
+        "sec_snapshot_manifest": {
+          "bytes": 427,
+          "path": "/tmp/i9-dashseq-final/e2e/sec_fixture/manifest.json",
+          "present": true,
+          "sha256": "0ab639e630a5fbe77b776555f4317c1ed55c1fae1f94f825948882c148cac963"
+        },
+        "trace_store": {
+          "path": null,
+          "present": false
+        }
+      },
+      "base_url": "http://127.0.0.1:8787",
+      "endpoints": {
+        "/api/v1/audit/chain": {
+          "bytes": 1055,
+          "detail": null,
+          "rows": null,
+          "status": 200,
+          "top_keys": [
+            "chain_hash",
+            "chains",
+            "tone",
+            "total_events"
+          ]
+        },
+        "/api/v1/auth/status": {
+          "bytes": 93,
+          "detail": null,
+          "rows": null,
+          "status": 200,
+          "top_keys": [
+            "auth_required",
+            "authenticated",
+            "configured",
+            "subject"
+          ]
+        },
+        "/api/v1/dashboard/audit": {
+          "bytes": 3076,
+          "detail": null,
+          "rows": 12,
+          "status": 200,
+          "top_keys": null
+        },
+        "/api/v1/dashboard/markets": {
+          "bytes": 22,
+          "detail": "Not Found",
+          "status": 404
+        },
+        "/api/v1/dashboard/news": {
+          "bytes": 22,
+          "detail": "Not Found",
+          "status": 404
+        },
+        "/api/v1/dashboard/openbb": {
+          "bytes": 22,
+          "detail": "Not Found",
+          "status": 404
+        },
+        "/api/v1/dashboard/overview": {
+          "bytes": 7264,
+          "detail": null,
+          "rows": null,
+          "status": 200,
+          "top_keys": [
+            "as_of",
+            "audit",
+            "data_quality",
+            "environment",
+            "equity_curve",
+            "exposures",
+            "incidents",
+            "live_readiness",
+            "metrics",
+            "missions",
+            "research",
+            "risk_limits",
+            "schema_version",
+            "services",
+            "sessions",
+            "source_health",
+            "status",
+            "synthetic"
+          ]
+        },
+        "/api/v1/dashboard/paper-cycles": {
+          "bytes": 2,
+          "detail": null,
+          "rows": 0,
+          "status": 200,
+          "top_keys": null
+        },
+        "/api/v1/dashboard/sec-facts": {
+          "bytes": 61,
+          "detail": "SEC facts snapshot failed integrity verification",
+          "rows": null,
+          "status": 503,
+          "top_keys": [
+            "detail"
+          ]
+        },
+        "/api/v1/dashboard/services": {
+          "bytes": 2297,
+          "detail": null,
+          "rows": 16,
+          "status": 200,
+          "top_keys": null
+        },
+        "/api/v1/dashboard/session-traces": {
+          "bytes": 2,
+          "detail": null,
+          "rows": 0,
+          "status": 200,
+          "top_keys": null
+        },
+        "/api/v1/dashboard/source-health": {
+          "bytes": 2,
+          "detail": null,
+          "rows": 0,
+          "status": 200,
+          "top_keys": null
+        },
+        "/api/v1/health": {
+          "bytes": 45,
+          "detail": null,
+          "rows": null,
+          "status": 200,
+          "top_keys": [
+            "environment",
+            "status"
+          ]
+        },
+        "/api/v1/markets": {
+          "bytes": 22,
+          "detail": "Not Found",
+          "status": 404
+        },
+        "/api/v1/markets/search": {
+          "bytes": 22,
+          "detail": "Not Found",
+          "status": 404
+        },
+        "/api/v1/news": {
+          "bytes": 22,
+          "detail": "Not Found",
+          "status": 404
+        },
+        "/api/v1/news/headlines": {
+          "bytes": 22,
+          "detail": "Not Found",
+          "status": 404
+        },
+        "/api/v1/openbb": {
+          "bytes": 22,
+          "detail": "Not Found",
+          "status": 404
+        },
+        "/api/v1/openbb/quote": {
+          "bytes": 22,
+          "detail": "Not Found",
+          "status": 404
+        },
+        "/api/v1/paper/fills": {
+          "bytes": 159,
+          "detail": null,
+          "rows": 1,
+          "status": 200,
+          "top_keys": null
+        },
+        "/api/v1/paper/orders": {
+          "bytes": 476,
+          "detail": null,
+          "rows": 2,
+          "status": 200,
+          "top_keys": null
+        },
+        "/api/v1/performance": {
+          "bytes": 2,
+          "detail": null,
+          "rows": 0,
+          "status": 200,
+          "top_keys": null
+        },
+        "/api/v1/research/records": {
+          "bytes": 12002,
+          "detail": null,
+          "rows": 8,
+          "status": 200,
+          "top_keys": null
+        },
+        "/api/v1/strategies/comparison": {
+          "bytes": 2,
+          "detail": null,
+          "rows": 0,
+          "status": 200,
+          "top_keys": null
+        },
+        "/api/v1/traceability": {
+          "bytes": 2,
+          "detail": null,
+          "rows": 0,
+          "status": 200,
+          "top_keys": null
+        }
+      },
+      "generated_at": "2026-12-31T21:42:32.803856+00:00",
+      "label": "i9-e2e-accepted-scenario-ledger",
+      "schema": "i9.dashboard.acceptance.v1",
+      "screens": {
+        "execution": {
+          "checks": [
+            {
+              "detail": "api=['225b5e12-c97e-580e-b2d5-5224a741195c', '2b570c86-d77e-56fb-9262-852b74b3d6fd'] ledger=['225b5e12-c97e-580e-b2d5-5224a741195c', '2b570c86-d77e-56fb-9262-852b74b3d6fd']",
+              "name": "orders_match_ledger_order_created",
+              "passed": true
+            },
+            {
+              "detail": "afaa83f6-3c02-4f46-bf00-9534545eddd9: api qty=817.36440000 price=111.00 order=225b5e12-c97e-580e-b2d5-5224a741195c; ledger qty=817.36440000 price=111.00 order=225b5e12-c97e-580e-b2d5-5224a741195c fee=90.7274484",
+              "name": "fills_match_ledger_fill_recorded",
+              "passed": true
+            },
+            {
+              "detail": "api chained orders=[] fills=[] reconciled=None; ledger chain orders=[] fills=[]",
+              "name": "traceability_links_decision_to_fill_and_reconciliation",
+              "passed": false
+            },
+            {
+              "detail": "PaperFillView exposes fill_id/order_id/quantity/price only; ledger fee and venue ack are not projected by /api/v1/paper/fills or /api/v1/traceability",
+              "name": "fees_slippage_venue_ack_exposed",
+              "passed": false
+            }
+          ],
+          "gaps": [
+            "no fee/slippage/venue-ack fields on /api/v1/paper/fills; fees exist in the ledger fill artifact but are not projected"
+          ],
+          "verdict": "FAIL"
+        },
+        "markets_openbb": {
+          "checks": [
+            {
+              "detail": "no Markets & OpenBB endpoint exists; probes returned {\"/api/v1/markets\": 404, \"/api/v1/markets/search\": 404, \"/api/v1/openbb\": 404, \"/api/v1/openbb/quote\": 404, \"/api/v1/dashboard/markets\": 404, \"/api/v1/dashboard/openbb\": 404}",
+              "name": "markets_openbb_surface_exists",
+              "passed": false
+            }
+          ],
+          "verdict": "FAIL"
+        },
+        "news": {
+          "checks": [
+            {
+              "detail": "no news endpoint exists in the dashboard API; probes returned {\"/api/v1/news\": 404, \"/api/v1/news/headlines\": 404, \"/api/v1/dashboard/news\": 404}",
+              "name": "news_surface_exists",
+              "passed": false
+            }
+          ],
+          "verdict": "FAIL"
+        },
+        "operator_security": {
+          "checks": [
+            {
+              "detail": "{\"Content-Security-Policy\": \"default-src 'none'; frame-ancestors 'none'\", \"Permissions-Policy\": \"camera=(), microphone=(), geolocation=()\", \"Referrer-Policy\": \"no-referrer\", \"X-Content-Type-Options\": \"nosniff\", \"X-Frame-Options\": \"DENY\"}",
+              "name": "security_headers_present",
+              "passed": true
+            },
+            {
+              "detail": "{\"auth_required\": false, \"authenticated\": true, \"configured\": false, \"subject\": \"local-development\"}",
+              "name": "auth_status_endpoint_reports_mode",
+              "passed": true
+            }
+          ],
+          "gaps": [
+            "dev mode disables authentication; protected password+TOTP flow and browser keyboard/latency measurement were not exercised in this evidence run"
+          ],
+          "verdict": "PASS"
+        },
+        "portfolio_pnl": {
+          "checks": [
+            {
+              "detail": "api_state=ledger-backed synthetic=False",
+              "name": "overview_is_ledger_backed_not_synthetic",
+              "passed": true
+            },
+            {
+              "detail": "crypto:BTC-USDT:approved-venue:spot: ledger qty=817.364 mark=111 notional=90727.44840000; api side=LONG mark=111.00000000 notional=90727.44840000 pnl=not calculated",
+              "name": "positions_and_marks_match_ledger_fill_applied",
+              "passed": true
+            },
+            {
+              "detail": "api_utilities=[] ledger_utilities=[]",
+              "name": "performance_slices_match_ledger_scorecards",
+              "passed": true
+            },
+            {
+              "detail": "P&L metric='not calculated'; equity_curve_points=0; accepted checklist requires cash/marks/P&L/fees against ledger snapshot",
+              "name": "pnl_cash_fees_projected",
+              "passed": false
+            }
+          ],
+          "gaps": [
+            "overview P&L is 'not calculated'; no cash/positions valuation snapshot or fee line is projected by the ledger-backed overview",
+            "no benchmark comparison or transfer-adjusted return projection"
+          ],
+          "verdict": "FAIL"
+        },
+        "research_drilldown": {
+          "checks": [
+            {
+              "detail": "records=8 types=['experiment', 'factor', 'hypothesis', 'validation']",
+              "name": "research_registry_records_served",
+              "passed": true
+            },
+            {
+              "detail": "artifact=ffd9857c-9b69-5d67-802a-406564be394c status=200 records=4 ids=['ad4df597-931f-569b-a9d4-59c344b3f665', 'b51d4e60-8b95-500a-ba3a-23136d9cc779', 'cccdf722-e1c2-542c-adfc-19d13fe6a343', 'ffd9857c-9b69-5d67-802a-406564be394c']",
+              "name": "research_lineage_drilldown_served",
+              "passed": true
+            },
+            {
+              "detail": "records mentioning chronos/timesfm/checkpoint=0; no Chronos/TimesFM run artifacts are linked into this research registry",
+              "name": "model_run_checkpoint_uncertainty_evidence",
+              "passed": false
+            }
+          ],
+          "gaps": [
+            "no Chronos/TimesFM checkpoint run linked into this registry; no abstention record in this ledger/registry pair"
+          ],
+          "verdict": "FAIL"
+        },
+        "risk": {
+          "checks": [
+            {
+              "detail": "overview.risk_limits count=0 in ledger-backed mode (build_ledger_overview sets risk_limits=(); demo-only values are not used)",
+              "name": "hard_limit_utilization_projected",
+              "passed": false
+            },
+            {
+              "detail": "kill_switch=armed reconciliation=clean",
+              "name": "kill_switch_and_reconciliation_visible",
+              "passed": true
+            },
+            {
+              "detail": "/api/v1/dashboard/source-health rows=0 (requires ADVISORAI_PHASE3_HEALTH_SNAPSHOT; none present in this leg)",
+              "name": "stale_sources_or_disconnect_state_visible",
+              "passed": false
+            },
+            {
+              "detail": "total_events=12 chain_hash=6ca3aade7166ebe6\u2026",
+              "name": "audit_history_attested",
+              "passed": true
+            },
+            {
+              "detail": "overview.sessions count=0; incidents=0",
+              "name": "session_recovery_state_projected",
+              "passed": false
+            }
+          ],
+          "gaps": [
+            "ledger-backed overview risk_limits is empty; no hard-limit utilization or drawdown projection is served from real artifacts"
+          ],
+          "verdict": "FAIL"
+        },
+        "sec_facts_operator_view": {
+          "checks": [
+            {
+              "detail": "status=503 detail=SEC facts snapshot failed integrity verification",
+              "name": "sec_facts_snapshot_served",
+              "passed": false
+            }
+          ],
+          "verdict": "FAIL"
+        },
+        "session_traces": {
+          "checks": [
+            {
+              "detail": "api_traces=0 trace_store_rows=None",
+              "name": "session_traces_from_real_trace_store",
+              "passed": false
+            },
+            {
+              "detail": "trace_hashes=0 ledger_hashes=0",
+              "name": "trace_checkpoint_hashes_match_ledger_checkpoints",
+              "passed": false
+            },
+            {
+              "detail": "outcomes=[]",
+              "name": "trace_has_cutoffs_and_outcome",
+              "passed": false
+            }
+          ],
+          "verdict": "FAIL"
+        }
+      },
+      "ui_dist": null
+    }
+  ],
+  "primary_leg": "i9-stage5-traces",
+  "roadmap_item": "I9-DASHSEQ",
+  "runner_safety": {
+    "guard_test": {
+      "detail": "refused before dashboard start",
+      "exit_code": 2,
+      "input": "/mnt/c/projects/advisorai-v3/artifacts/should-not-open.sqlite3",
+      "out_file_created": false
+    },
+    "note": "All three legs re-run on fresh /tmp/i9-dashseq-final copies; no live state opened or mutated. Research registry run tokens are projected as run_id (deterministic hex suffix) and never written raw.",
+    "sqlite_input_policy": "Runner refuses --ledger/--research-registry/--trace-store outside the system temp directory unless --allow-non-tmp is passed; dashboard startup opens SQLite in WAL mode and can create -shm/-wal sidecars.",
+    "verification_rerun": {
+      "exit_code": 0,
+      "root": "/tmp/i9-dashseq-final",
+      "sha256_identical": true,
+      "verdicts_identical": true
+    }
+  },
+  "schema": "i9.dashboard.acceptance.evidence.v1",
+  "screens": {
+    "execution": {
+      "gap": "PaperFillView does not expose ledger fee (5 / 90.7274484), slippage, venue ack or strategy version; no partial fill/mismatch scenario; run_i9_e2e ledgers have no MISSION paper_decision_chain so traceability is empty there.",
+      "summary": "Orders and fills match ledger events exactly (stage5: order c6664c6c..., fill 4349cb92... qty=1 price=50000; accepted scenario: fill afaa83f6... matches manifest contract_fill_ids, qty=817.36440000 price=111.00); traceability chain links mission->proposal->risk evaluated->order->fill->reconciled->outcome net_utility=95.",
+      "verdict": "FAIL"
+    },
+    "markets_openbb": {
+      "gap": "I5 OpenBB/qualified market feed not wired to dashboard; no option chain/chart/watchlist data.",
+      "summary": "No Markets & OpenBB workspace or endpoint exists (/api/v1/markets, /api/v1/markets/search, /api/v1/openbb, /api/v1/openbb/quote, /api/v1/dashboard/markets, /api/v1/dashboard/openbb all 404).",
+      "verdict": "FAIL"
+    },
+    "news": {
+      "gap": "news screen not implemented; no entitled headlines/calendar/correction data or fixture artifact wired.",
+      "summary": "No News & Events workspace or endpoint exists (UI nav has no news; probes /api/v1/news, /api/v1/news/headlines, /api/v1/dashboard/news all 404).",
+      "verdict": "FAIL"
+    },
+    "operator_security": {
+      "gap": "dev mode bypasses password+TOTP; keyboard-only flow, responsive halt persistence, reconnect/stale UI states and latency budget were not exercised in a browser.",
+      "summary": "Security headers present (CSP default-src 'none', X-Frame-Options DENY, nosniff, no-referrer, Permissions-Policy); auth status reports dev mode (auth_required=false, local-development); production build has no secret env names in bundle; static serve returns index+js+css 200 on loopback.",
+      "verdict": "PASS"
+    },
+    "portfolio_pnl": {
+      "gap": "build_ledger_overview projects exposures but no P&L/cash/fee/benchmark projection; checklist item 1 incomplete.",
+      "summary": "Ledger-backed overview serves real position/mark/notional from ACCOUNT fill_applied (BTC qty 1 mark 50000 notional 50000 in the primary leg; accepted-scenario leg: BTC-USDT qty 817.3644 mark 111 notional 90727.4484), matching the ledger; in the primary leg only, /api/v1/performance serves the ledger scorecard slice (total_utility=95, total_cost=5) matching the single paper_scorecard_recorded event, while legs 2/3 have no scorecard events and return []. P&L metric is 'not calculated', cash/fees absent, equity_curve empty.",
+      "verdict": "FAIL"
+    },
+    "research_drilldown": {
+      "gap": "no Chronos/TimesFM checkpoint run artifact or primary document linked; no abstention record in this registry; model checkpoint/uncertainty drill-down absent.",
+      "summary": "Research registry projection serves 8 real records (2x hypothesis/factor/experiment/validation); /api/v1/research/lineage/<id> returns 4 linked records with metrics (SEC/council/DSL ids).",
+      "verdict": "FAIL"
+    },
+    "risk": {
+      "gap": "overview.risk_limits is empty in ledger-backed mode (build_ledger_overview hardcodes risk_limits=()); source-health empty (no ADVISORAI_PHASE3_HEALTH_SNAPSHOT); no drawdown/stale-source projection; risk-limit UI only shows demo values.",
+      "summary": "Kill switch 'armed', reconciliation 'clean', audit chain attested (75 events in stage5 ledger), session recovery projected; emergency halt control exists in UI.",
+      "verdict": "FAIL"
+    },
+    "sec_facts_operator_view": {
+      "gap": "No real out-of-tree SEC company-facts snapshot present on this machine; run_i9_e2e fixture also fails the operator projection; the real #449 AAPL rendering is unverified in this run.",
+      "summary": "Data & models SEC facts panel calls /api/v1/dashboard/sec-facts; with the I9 e2e synthetic SEC fixture it returns 503 'SEC facts snapshot failed integrity verification'. Direct projection raises SnapshotIntegrityError: 'cik' (fixture manifest lacks full producer fields cik/source_url).",
+      "verdict": "FAIL"
+    },
+    "session_traces": {
+      "gap": "Trace session is the synthetic virtual-clock rehearsal, not a real-duration 5-8h owner session.",
+      "summary": "Real TraceStore (ADVISORAI_TRACE_PATH) serves 8 session_checkpoint traces + 1 session_ended clean trace; all 8 ledger checkpoint hashes match trace hashes; cycle cutoffs T+0h..T+7h present; absent trace store returns [] in legs 2/3.",
+      "verdict": "PASS"
+    },
+    "ui_build": {
+      "summary": "npm run build succeeded (tsc -b && vite build, 1579 modules, 20.94s); dist index 1224 B, JS 236876 B, CSS 39650 B; static loopback fetch 200 for all.",
+      "verdict": "PASS"
+    }
+  },
+  "source": "docs/plans/secure-operator-dashboard.md#delivery-and-acceptance; docs/plans/native-first-integration-roadmap.md#i9--joined-autonomous-paper-workstation (test 7)",
+  "worktree_commit": "78b088c38267b11bcf830c9b42c00d9120ae3ddc"
+}
