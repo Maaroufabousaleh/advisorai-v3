@@ -33,6 +33,9 @@ may begin before Phase 7; promotion remains gated.
    Alpaca historical SIP and SEC EDGAR first, then a secondary daily-bar
    candidate. Admit provider adapters and optional tools one at a time. Keep
    equity broker-paper qualification separate from frozen research replay.
+   Revisit the [London Strategic Edge pilot](equity-data-and-research-integrations.md#london-strategic-edge-evaluation)
+   for a specific options, backfill or macro gap. Admit only the dataset and use
+   justified by recorded evidence and rights, and keep it out of PAPER/I8 routing.
    Keep browser collectors and optional cloud workers behind their existing
    ports and qualification boundaries.
 7. Prototype official-text-first event evidence after Integrated Alpha. Defer
@@ -44,6 +47,10 @@ may begin before Phase 7; promotion remains gated.
    Council cases. Use Awesome Quant as a discovery list and
    route missing research implementations through the optional
    [Hermes paper-to-code trial](paper-to-code-prototype.md).
+9. Evaluate the [QuantMind paper-evidence prototype](quantmind-paper-evidence.md)
+   inside the existing Research Brain. Start with one admitted, versioned PDF,
+   verify the exact page and supporting passage for each finding, and note the
+   shared I6-FULLTEXT access blocker.
 
 ## Research Brain separation
 
