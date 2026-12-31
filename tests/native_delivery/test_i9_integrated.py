@@ -18,6 +18,7 @@ real is asserted per stage via the manifest ``stage_labels``.
 from __future__ import annotations
 
 import importlib.util
+import sys
 from decimal import Decimal
 from pathlib import Path
 from uuid import UUID
@@ -455,3 +456,32 @@ def test_i9_accepted_scenario_interrupt_resume_no_duplicates(demo, tmp_path) -> 
     assert [f["client_order_id"] for f in ex["fills"]] == [ex["planned_order_ids"][0]]
     assert ex["duplicate_fill_cash_unchanged"] is True
     assert result["reconciliation"]["reconciled"] is True
+
+
+def test_i9_realdata_cli_flag_off_default(monkeypatch) -> None:
+    """Default CLI path stays run_i9; I9-REALDATA mode only with both flags."""
+    demo = _load_module()
+    calls: list[str] = []
+    monkeypatch.setattr(
+        demo, "run_i9", lambda *a, **k: calls.append("run_i9") or {"ok": True})
+    monkeypatch.setattr(
+        demo, "run_realdata_join",
+        lambda *a, **k: calls.append("run_realdata_join") or {"ok": True},
+    )
+    monkeypatch.setattr(sys, "argv", ["run_i9_e2e.py", "--work-dir", "/tmp/i9-default"])
+    demo.main()
+    assert calls == ["run_i9"]
+
+    calls.clear()
+    monkeypatch.setattr(sys, "argv", ["run_i9_e2e.py", "--panel-snapshot", "/tmp/p"])
+    with pytest.raises(SystemExit):
+        demo.main()
+    assert calls == []
+
+    calls.clear()
+    monkeypatch.setattr(
+        sys, "argv",
+        ["run_i9_e2e.py", "--panel-snapshot", "/tmp/p", "--hermes-candidate", "/tmp/c"],
+    )
+    demo.main()
+    assert calls == ["run_realdata_join"]
