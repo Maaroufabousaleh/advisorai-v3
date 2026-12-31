@@ -49,6 +49,27 @@ The timeout is a bounded per-operation ceiling and applies equally to raw-layer
 listings and crypt upload/restore calls. It is not an unbounded retry or a
 qualification bypass.
 
+Recursive `rclone lsf --recursive` remains the default raw-layer listing mode.
+If a provider rejects recursive raw listing, the explicit fallback is:
+
+```bash
+PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 ./.venv/bin/python \
+  scripts/qualify_rclone_archive.py \
+  --real \
+  --raw-listing-mode shallow \
+  --shallow-max-directories 256 \
+  --shallow-max-depth 8 \
+  --secrets /mnt/c/projects/advisorai-v3/secrets.env \
+  --timeout-seconds 180 \
+  --evidence-dir artifacts/phase0/rclone-crypt-qualification
+```
+
+Shallow mode lists one directory at a time with `rclone lsf --max-depth 1`
+(per-directory bounded calls, each under the same per-op timeout) up to the
+two ceilings above. It applies the same opaque-object/no-plaintext assertions;
+any failed, timed-out, empty, truncated-by-budget, or depth-limited listing is
+classified as a failure and never converted into a pass.
+
 The runner generates a fresh harmless payload and exercises, independently for
 both providers:
 
@@ -91,3 +112,7 @@ manifest SHA-256 is
 `202e1564c1b56fcde7a50e2a0307cbd36a2e05771e6f308c1de51584d3ed9093`.
 The runner now applies the explicit bounded timeout to raw listings as well as
 crypt operations; it does not convert an incomplete raw listing into a pass.
+A bounded shallow raw-listing fallback (`--raw-listing-mode shallow`) is
+available for this failure; it is offline-verified only and carries no gate
+credit. COLD archival stays `NOT QUALIFIED` until a fresh explicit `--real`
+passing root exists.

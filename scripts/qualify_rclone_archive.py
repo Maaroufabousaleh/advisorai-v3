@@ -14,6 +14,8 @@ import json
 import os
 import secrets
 import subprocess
+from collections import deque
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from hashlib import sha256
 from pathlib import Path
@@ -29,6 +31,9 @@ from advisorai.expansion import ArchiveAutomation
 from advisorai.ports import ArchiveObject
 
 SCHEMA = "advisorai.phase0.rclone-crypt-two-provider-qualification.v1"
+RAW_LISTING_MODES = ("recursive", "shallow")
+DEFAULT_SHALLOW_MAX_DIRECTORIES = 256
+DEFAULT_SHALLOW_MAX_DEPTH = 8
 
 
 class CommandRecorder:
@@ -183,38 +188,181 @@ def _rclone_version() -> str | None:
     return None
 
 
+@dataclass(frozen=True, slots=True)
+class _RawListingOutcome:
+    """Sanitized raw-listing outcome; entries are absent unless complete."""
+
+    mode: str
+    entries: frozenset[str] | None
+    failure_class: str | None
+    command_count: int
+
+
+def _lsf_entries(
+    target: str,
+    environment: dict[str, str] | Any,
+    recorder: CommandRecorder,
+    *,
+    timeout_seconds: float,
+    recursive: bool,
+) -> tuple[set[str] | None, str | None]:
+    args = ["rclone", "lsf"]
+    if recursive:
+        args.extend(["--recursive", "--files-only"])
+    else:
+        args.extend(["--max-depth", "1"])
+    args.extend(["--format", "p", target])
+    try:
+        result = recorder(
+            args,
+            check=False,
+            capture_output=True,
+            env=dict(environment),
+            timeout=timeout_seconds,
+        )
+    except subprocess.TimeoutExpired:
+        return None, "timeout"
+    except FileNotFoundError:
+        return None, "rclone_not_installed"
+    except OSError:
+        return None, "process_error"
+    if getattr(result, "returncode", None) != 0:
+        return None, "provider_command_failed"
+    stdout = getattr(result, "stdout", b"")
+    text = stdout.decode("utf-8", errors="replace") if isinstance(stdout, bytes) else str(stdout)
+    return {
+        line.strip()
+        for line in text.splitlines()
+        if line.strip()
+    }, None
+
+
+def _remote_subpath(remote: str, relative: str) -> str:
+    if not relative:
+        return remote
+    if remote.endswith(":"):
+        return f"{remote}{relative}"
+    return f"{remote}/{relative}"
+
+
+def _shallow_raw_listing(
+    remote: str,
+    environment: dict[str, str] | Any,
+    recorder: CommandRecorder,
+    *,
+    timeout_seconds: float,
+    max_directories: int,
+    max_depth: int,
+) -> _RawListingOutcome:
+    if max_directories < 1 or max_depth < 0:
+        return _RawListingOutcome("shallow", None, "invalid_shallow_bounds", 0)
+    queue: deque[tuple[str, int]] = deque([("", 0)])
+    entries: set[str] = set()
+    commands = 0
+    while queue:
+        relative, depth = queue.popleft()
+        if commands >= max_directories:
+            return _RawListingOutcome("shallow", None, "listing_budget_exceeded", commands)
+        listing, failure = _lsf_entries(
+            _remote_subpath(remote, relative),
+            environment,
+            recorder,
+            timeout_seconds=timeout_seconds,
+            recursive=False,
+        )
+        commands += 1
+        if listing is None:
+            return _RawListingOutcome("shallow", None, failure, commands)
+        if not listing:
+            return _RawListingOutcome("shallow", None, "empty_listing", commands)
+        for line in sorted(listing):
+            if line.endswith("/"):
+                child = line.rstrip("/")
+                if not child or "/" in child:
+                    return _RawListingOutcome(
+                        "shallow", None, "invalid_listing_entry", commands
+                    )
+                if depth >= max_depth:
+                    return _RawListingOutcome(
+                        "shallow", None, "listing_depth_exceeded", commands
+                    )
+                child_relative = f"{relative}/{child}" if relative else child
+                queue.append((child_relative, depth + 1))
+            else:
+                entries.add(f"{relative}/{line}" if relative else line)
+    if not entries:
+        return _RawListingOutcome("shallow", None, "empty_listing", commands)
+    return _RawListingOutcome("shallow", frozenset(entries), None, commands)
+
+
+def _raw_listing_outcome(
+    remote: str,
+    environment: dict[str, str] | Any,
+    recorder: CommandRecorder,
+    *,
+    timeout_seconds: float,
+    mode: str = "recursive",
+    max_directories: int = DEFAULT_SHALLOW_MAX_DIRECTORIES,
+    max_depth: int = DEFAULT_SHALLOW_MAX_DEPTH,
+) -> _RawListingOutcome:
+    if mode == "recursive":
+        listing, failure = _lsf_entries(
+            remote,
+            environment,
+            recorder,
+            timeout_seconds=timeout_seconds,
+            recursive=True,
+        )
+        if listing is None:
+            return _RawListingOutcome(mode, None, failure, 1)
+        if not listing:
+            return _RawListingOutcome(mode, None, "empty_listing", 1)
+        return _RawListingOutcome(mode, frozenset(listing), None, 1)
+    if mode == "shallow":
+        return _shallow_raw_listing(
+            remote,
+            environment,
+            recorder,
+            timeout_seconds=timeout_seconds,
+            max_directories=max_directories,
+            max_depth=max_depth,
+        )
+    raise ValueError(f"unsupported raw listing mode: {mode}")
+
+
 def _raw_listing(
     remote: str,
     environment: dict[str, str] | Any,
     recorder: CommandRecorder,
     *,
     timeout_seconds: float,
+    mode: str = "recursive",
+    max_directories: int = DEFAULT_SHALLOW_MAX_DIRECTORIES,
+    max_depth: int = DEFAULT_SHALLOW_MAX_DEPTH,
 ) -> set[str] | None:
-    try:
-        result = recorder(
-            ["rclone", "lsf", "--recursive", "--files-only", "--format", "p", remote],
-            check=False,
-            capture_output=True,
-            env=dict(environment),
-            timeout=timeout_seconds,
-        )
-    except (FileNotFoundError, OSError, subprocess.TimeoutExpired):
+    outcome = _raw_listing_outcome(
+        remote,
+        environment,
+        recorder,
+        timeout_seconds=timeout_seconds,
+        mode=mode,
+        max_directories=max_directories,
+        max_depth=max_depth,
+    )
+    if outcome.entries is None:
         return None
-    if result.returncode != 0:
-        return None
-    return {
-        line.strip()
-        for line in result.stdout.decode("utf-8", errors="replace").splitlines()
-        if line.strip()
-    }
+    return set(outcome.entries)
 
 
 def _raw_result(
-    before: set[str] | None,
-    after: set[str] | None,
+    before: set[str] | frozenset[str] | None,
+    after: set[str] | frozenset[str] | None,
     *,
     source_filename: str,
     key: str,
+    mode: str = "recursive",
+    before_failure_class: str | None = None,
+    after_failure_class: str | None = None,
 ) -> dict[str, Any]:
     if before is None or after is None:
         return {
@@ -223,20 +371,29 @@ def _raw_result(
             "new_object_count": None,
             "plaintext_filename_exposed": None,
             "plaintext_key_exposed": None,
+            "mode": mode,
+            "failure_class": after_failure_class or before_failure_class or "listing_unavailable",
         }
     new_objects = after - before
     filename_exposed = source_filename in after
     key_exposed = any(key in path for path in after)
+    failure_class = None
+    if not before or not after:
+        failure_class = "empty_listing"
+    elif not new_objects:
+        failure_class = "no_new_object"
+    elif filename_exposed or key_exposed:
+        failure_class = "plaintext_exposed"
     return {
-        "status": "passed"
-        if new_objects and not filename_exposed and not key_exposed
-        else "failed",
+        "status": "passed" if failure_class is None else "failed",
         "listing_available": True,
         "before_object_count": len(before),
         "after_object_count": len(after),
         "new_object_count": len(new_objects),
         "plaintext_filename_exposed": filename_exposed,
         "plaintext_key_exposed": key_exposed,
+        "mode": mode,
+        "failure_class": failure_class,
     }
 
 
@@ -412,6 +569,9 @@ def _base_result(
     secrets_path: Path,
     source_hash: str,
     rclone_version: str | None,
+    raw_listing_mode: str,
+    shallow_max_directories: int,
+    shallow_max_depth: int,
 ) -> dict[str, Any]:
     return {
         "run_id": run_id,
@@ -422,6 +582,11 @@ def _base_result(
         "credential_references": ("RCLONE_CONFIG", "RCLONE_CONFIG_PASS"),
         "rclone_version": rclone_version,
         "source_sha256": source_hash,
+        "raw_listing_mode": raw_listing_mode,
+        "raw_listing_bounds": {
+            "shallow_max_directories": shallow_max_directories,
+            "shallow_max_depth": shallow_max_depth,
+        },
         "provider_aliases": {},
         "operations_attempted": [],
         "network_call_count": 0,
@@ -431,7 +596,7 @@ def _base_result(
     }
 
 
-def main() -> int:
+def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "--real",
@@ -454,7 +619,32 @@ def main() -> int:
         default=180.0,
         help="bounded timeout applied to every rclone operation, including raw listings",
     )
+    parser.add_argument(
+        "--raw-listing-mode",
+        choices=RAW_LISTING_MODES,
+        default="recursive",
+        help="raw-layer listing strategy: recursive (default) or bounded shallow fallback",
+    )
+    parser.add_argument(
+        "--shallow-max-directories",
+        type=int,
+        default=DEFAULT_SHALLOW_MAX_DIRECTORIES,
+        help="bounded directory-call ceiling for shallow raw listings",
+    )
+    parser.add_argument(
+        "--shallow-max-depth",
+        type=int,
+        default=DEFAULT_SHALLOW_MAX_DEPTH,
+        help="bounded depth ceiling for shallow raw listings",
+    )
+    return parser
+
+
+def main() -> int:
+    parser = _parser()
     args = parser.parse_args()
+    if args.shallow_max_directories < 1 or args.shallow_max_depth < 0:
+        parser.error("shallow listing bounds must be positive")
 
     args.evidence_dir.mkdir(parents=True, exist_ok=True)
     run_id = _run_id(args.evidence_dir)
@@ -469,6 +659,9 @@ def main() -> int:
         secrets_path=args.secrets,
         source_hash=source_hash,
         rclone_version=_rclone_version(),
+        raw_listing_mode=args.raw_listing_mode,
+        shallow_max_directories=args.shallow_max_directories,
+        shallow_max_depth=args.shallow_max_depth,
     )
 
     if not args.real:
@@ -525,11 +718,14 @@ def main() -> int:
     }
     observed = {name: _ObservedBackend(backend) for name, backend in backends.items()}
     raw_before = {
-        provider.name: _raw_listing(
+        provider.name: _raw_listing_outcome(
             provider.raw_remote,
             config.process_environment,
             recorder,
             timeout_seconds=args.timeout_seconds,
+            mode=args.raw_listing_mode,
+            max_directories=args.shallow_max_directories,
+            max_depth=args.shallow_max_depth,
         )
         for provider in config.providers
     }
@@ -537,11 +733,14 @@ def main() -> int:
     source_filename = key.rsplit("/", 1)[-1]
     verification = ArchiveAutomation(tuple(observed.values())).archive(key=key, payload=payload)
     raw_after = {
-        provider.name: _raw_listing(
+        provider.name: _raw_listing_outcome(
             provider.raw_remote,
             config.process_environment,
             recorder,
             timeout_seconds=args.timeout_seconds,
+            mode=args.raw_listing_mode,
+            max_directories=args.shallow_max_directories,
+            max_depth=args.shallow_max_depth,
         )
         for provider in config.providers
     }
@@ -550,10 +749,13 @@ def main() -> int:
             observed[provider.name],
             source_hash,
             _raw_result(
-                raw_before[provider.name],
-                raw_after[provider.name],
+                raw_before[provider.name].entries,
+                raw_after[provider.name].entries,
                 source_filename=source_filename,
                 key=key,
+                mode=args.raw_listing_mode,
+                before_failure_class=raw_before[provider.name].failure_class,
+                after_failure_class=raw_after[provider.name].failure_class,
             ),
         )
         for provider in config.providers
