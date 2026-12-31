@@ -1,0 +1,48 @@
+{
+ "costs_bps": {
+  "SPY": 4.0,
+  "TLT": 5.0
+ },
+ "elapsed_s": 128.84113836288452,
+ "label": "Ref($close,-1)/$close-1",
+ "metrics_test_top1": {
+  "buy_hold_bps": {
+   "SPY": 8767.22670475341,
+   "TLT": -256.3123398608291
+  },
+  "cost_bps_sum": 2272.000000000012,
+  "gross_bps_sum": 4335.627934071717,
+  "ic_hit_rate": 0.4666666666666667,
+  "net_bps_sum": 2063.627934071701,
+  "obs_days": 750,
+  "rank_ic_mean": 0.04,
+  "span": [
+   "2023-01-03",
+   "2025-12-30"
+  ],
+  "turnover_units_sum": 505.0
+ },
+ "snapshot_bars_sha256": "86183246194fb71274114b5ef98fe713963ffd98825ceb0592ac06a3af1231e3",
+ "splits": {
+  "test": [
+   "2023-01-01",
+   "2025-12-30"
+  ],
+  "train": [
+   "2015-01-01",
+   "2019-12-30"
+  ],
+  "valid": [
+   "2020-01-01",
+   "2022-12-29"
+  ]
+ },
+ "versions": {
+  "lightgbm": "4.7.0",
+  "mlflow": "3.18.1",
+  "numpy": "2.5.1",
+  "pandas": "3.0.5",
+  "python": "3.12.3",
+  "qlib": "0.9.7"
+ }
+}
