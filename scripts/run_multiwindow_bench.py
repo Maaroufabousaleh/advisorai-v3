@@ -48,6 +48,11 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
 
+if __package__:
+    from .gpu_bench_guard import require_gpu_benchmark
+else:
+    from gpu_bench_guard import require_gpu_benchmark
+
 REPO_ROOT = Path(__file__).resolve().parents[1]
 SCHEMA_VERSION = "advisorai.research.multiwindow-bench.v1"
 CONTEXT_BARS = 512
@@ -430,6 +435,8 @@ def _ttm_builder(cfg: Config, win: dict[str, Any]):
 
 
 def run_worker(cfg: Config, snapshot_root: Path, kronos_src: Path) -> dict[str, Any]:
+    if cfg.device == "cuda":
+        require_gpu_benchmark()
     import torch
 
     result: dict[str, Any] = {**asdict(cfg), "torch_version": torch.__version__, "status": "error"}
@@ -681,13 +688,16 @@ def main() -> int:
             print(payload, end="")
         return 0
 
+    prefix = [p for p in args.configs.split(",") if p]
+    selected = [c for c in CONFIGS if not prefix or any(c.name.startswith(p) for p in prefix)]
+    if any(c.device == "cuda" for c in selected):
+        require_gpu_benchmark()
+
     sys.path.insert(0, str(REPO_ROOT / "src"))
     from advisorai.research.synthetic import materialize
 
     materialize(args.snapshot_root)  # manifest/hash-verified snapshot
     windows = build_windows(args.snapshot_root)
-    prefix = [p for p in args.configs.split(",") if p]
-    selected = [c for c in CONFIGS if not prefix or any(c.name.startswith(p) for p in prefix)]
 
     env = dict(os.environ)
     env["PYTHONPATH"] = str(REPO_ROOT / "src")

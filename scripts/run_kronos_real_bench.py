@@ -92,6 +92,11 @@ import time
 from pathlib import Path
 from typing import Any
 
+if __package__:
+    from .gpu_bench_guard import require_gpu_benchmark
+else:
+    from gpu_bench_guard import require_gpu_benchmark
+
 REPO_ROOT = Path(__file__).resolve().parents[1]
 SCHEMA_VERSION = "advisorai.research.kronos-real-bench.v1"
 CONTEXT_BARS = 512
@@ -388,6 +393,7 @@ def _hf_snapshot_dir(repo: str, revision: str) -> Path:
 
 
 def run_kronos_worker(model_repo: str, revision: str, panels_path: Path, out_path: Path, kronos_src: Path) -> dict[str, Any]:
+    require_gpu_benchmark()
     # Inline copy of modelfabric._load_kronos_modules (file-path loading):
     # the GPU venv intentionally carries only the pinned bench deps, so the
     # advisorai package import chain (duckdb etc.) must not be triggered.
@@ -483,6 +489,7 @@ def run_kronos_worker(model_repo: str, revision: str, panels_path: Path, out_pat
 
 
 def run_chronos_worker(panels_path: Path, out_path: Path) -> dict[str, Any]:
+    require_gpu_benchmark()
     import random
     import resource
 
@@ -713,6 +720,8 @@ def main() -> int:
     ap.add_argument("--gpu-python", type=Path, default=Path("/tmp/gpu-bench-venv/bin/python"),
                     help="pinned GPU venv python for worker subprocesses (parent may run under project venv)")
     args = ap.parse_args()
+    if not args.skip_gpu:
+        require_gpu_benchmark()
 
     t_start = time.monotonic()
     loaded = load_panels(args.provider_root, args.manifest)

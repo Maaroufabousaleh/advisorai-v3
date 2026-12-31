@@ -42,6 +42,11 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
 
+if __package__:
+    from .gpu_bench_guard import require_gpu_benchmark
+else:
+    from gpu_bench_guard import require_gpu_benchmark
+
 REPO_ROOT = Path(__file__).resolve().parents[1]
 SCHEMA_VERSION = "advisorai.research.gpu-bench.v1"
 CONTEXT_BARS = 512
@@ -391,6 +396,8 @@ def _bge_infer(case: Case, snapshot_root: Path) -> tuple[Any, Any, float, dict]:
 
 def run_worker(case: Case, snapshot_root: Path, kronos_src: Path) -> dict[str, Any]:
     """One benchmark case in-process (parent invokes this via --worker)."""
+    if case.device == "cuda":
+        require_gpu_benchmark()
     import torch
 
     result: dict[str, Any] = {
@@ -569,6 +576,11 @@ def main() -> int:
             print(payload, end="")
         return 0
 
+    prefix = [p for p in args.cases.split(",") if p]
+    selected = [c for c in CASES if not prefix or any(c.name.startswith(p) for p in prefix)]
+    if any(c.device == "cuda" for c in selected):
+        require_gpu_benchmark()
+
     if args.download_missing:
         download_missing()
 
@@ -578,8 +590,6 @@ def main() -> int:
     materialize(args.snapshot_root)
     win = window(args.snapshot_root)
     naive = mae_bps([win["cutoff_close"]] * HORIZON, win["realized"], win["cutoff_close"])
-    prefix = [p for p in args.cases.split(",") if p]
-    selected = [c for c in CASES if not prefix or any(c.name.startswith(p) for p in prefix)]
 
     env = dict(os.environ)
     env["PYTHONPATH"] = str(REPO_ROOT / "src")
