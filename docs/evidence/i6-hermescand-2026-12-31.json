@@ -1,0 +1,464 @@
+{
+  "bounds": {
+    "api_max_retries": 0,
+    "budget_approved": false,
+    "cost_caps_usd": [
+      0.01,
+      0.01
+    ],
+    "endpoint": "127.0.0.1:4000 direct streaming (canonical local endpoint)",
+    "fallback_chain": [
+      "nvidia/nemotron-3.5-super-vl:free",
+      "liquid/lfm-3-1.7b:free"
+    ],
+    "hermes_wall_seconds_per_leg": 240,
+    "max_dispatches_counted_at_dispatch": 6,
+    "max_legs": 2,
+    "max_output_tokens": 8192,
+    "primary_model": "nvidia/nemotron-3.5-super-vl:free",
+    "spacing_seconds_min": 20.0
+  },
+  "candidate_ast_validation": "passed",
+  "cpu_only_env": {
+    "CUDA_VISIBLE_DEVICES": "",
+    "MKL_NUM_THREADS": "1",
+    "OMP_NUM_THREADS": "1",
+    "OPENBLAS_NUM_THREADS": "1"
+  },
+  "credential_source_name": "OPENROUTER_API_KEY",
+  "delegate_log": [
+    {
+      "actual_gateway": "openrouter",
+      "actual_model": "nvidia/nemotron-3.5-super-vl-20261015:free",
+      "actual_provider": "Nvidia",
+      "at": "2026-12-31T20:51:57.643135+00:00",
+      "billed_cost_usd": 0.0,
+      "cache_hit": false,
+      "dispatch_started_at": "2026-12-31T20:51:57.643220+00:00",
+      "elapsed_seconds": 21.441,
+      "estimated_cost_usd": 0.0,
+      "finish_reason": "tool_calls",
+      "input_tokens": 3504,
+      "invocation_mode": "tool_optional",
+      "messages": [
+        {
+          "chars": 5167,
+          "content_sha256": "e7e17baaee344885a1109b1f7d0912202a166dae50a0f3db0028a0bb00a340be",
+          "name": null,
+          "role": "system",
+          "tool_call_id": null,
+          "tool_calls": []
+        },
+        {
+          "chars": 2544,
+          "content_sha256": "fa7bb34e1a93f75f740442475bd22647652886f9a6b5372be43839760a2637b7",
+          "name": null,
+          "role": "user",
+          "tool_call_id": null,
+          "tool_calls": []
+        }
+      ],
+      "messages_sha256": "5ff3a6c695b413c1544042296f8b1600381bd4112718e081fae195ed323f84d9",
+      "output_tokens": 2538,
+      "phase": "hermes-leg1",
+      "requested_route_model": "meta/muse-ember-1.1:free",
+      "routing_metadata": {
+        "cache_hit": null,
+        "fallback_reason": null
+      },
+      "streamed": true,
+      "tool_calls": [
+        "write_file"
+      ],
+      "tools": [
+        "patch",
+        "read_file",
+        "search_files",
+        "write_file"
+      ],
+      "upstream_attempts": 1
+    },
+    {
+      "actual_gateway": "openrouter",
+      "actual_model": "nvidia/nemotron-3.5-super-vl-20261015:free",
+      "actual_provider": "Nvidia",
+      "at": "2026-12-31T20:52:19.276533+00:00",
+      "billed_cost_usd": 0.0,
+      "cache_hit": false,
+      "dispatch_started_at": "2026-12-31T20:52:39.084280+00:00",
+      "elapsed_seconds": 0.805,
+      "estimated_cost_usd": 0.0,
+      "finish_reason": "stop",
+      "input_tokens": 4150,
+      "invocation_mode": "tool_optional",
+      "messages": [
+        {
+          "chars": 5167,
+          "content_sha256": "e7e17baaee344885a1109b1f7d0912202a166dae50a0f3db0028a0bb00a340be",
+          "name": null,
+          "role": "system",
+          "tool_call_id": null,
+          "tool_calls": []
+        },
+        {
+          "chars": 2544,
+          "content_sha256": "fa7bb34e1a93f75f740442475bd22647652886f9a6b5372be43839760a2637b7",
+          "name": null,
+          "role": "user",
+          "tool_call_id": null,
+          "tool_calls": []
+        },
+        {
+          "chars": 0,
+          "content_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "name": null,
+          "role": "assistant",
+          "tool_call_id": null,
+          "tool_calls": [
+            {
+              "id": "call-efd110a2-6e41-4d85-85a6-98766f9794f7",
+              "name": "write_file"
+            }
+          ]
+        },
+        {
+          "chars": 190,
+          "content_sha256": "15b3273e6869991828a80f37a851746625be826af54456e38b6c633b5f84dbc8",
+          "name": "write_file",
+          "role": "tool",
+          "tool_call_id": "call-efd110a2-6e41-4d85-85a6-98766f9794f7",
+          "tool_calls": []
+        }
+      ],
+      "messages_sha256": "28655e45d1fee744ff19ebbdea9b7e9ecda1fdb5a88d837fcdf5b966f49bac71",
+      "output_tokens": 22,
+      "phase": "hermes-leg1",
+      "requested_route_model": "meta/muse-ember-1.1:free",
+      "routing_metadata": {
+        "cache_hit": null,
+        "fallback_reason": null
+      },
+      "streamed": true,
+      "tool_calls": [],
+      "tools": [
+        "patch",
+        "read_file",
+        "search_files",
+        "write_file"
+      ],
+      "upstream_attempts": 1
+    }
+  ],
+  "dispatches_counted_at_dispatch": 2,
+  "elapsed_seconds": 122.498,
+  "evaluation": {
+    "scores_sha256": "f662b2d009da7e0a4efe557a0c129769abed7503c3fa6d894c37d4eba49b842e",
+    "symbols": {
+      "SPY": {
+        "approved": false,
+        "baseline_correct": 976,
+        "baseline_hit_rate": "0.4917",
+        "baseline_predictions": 1985,
+        "correct": 915,
+        "hit_rate": "0.5229",
+        "predictions": 1750
+      },
+      "TLT": {
+        "approved": false,
+        "baseline_correct": 1012,
+        "baseline_hit_rate": "0.5093",
+        "baseline_predictions": 1987,
+        "correct": 853,
+        "hit_rate": "0.4874",
+        "predictions": 1750
+      }
+    }
+  },
+  "finished_at": "2026-12-31T20:52:46.170752+00:00",
+  "item": "I6-HERMESCAND",
+  "labels": {
+    "candidate_code": "REAL Hermes artifact, AST-validated host-side, executed only in no-network bwrap",
+    "model": "REAL upstream Hermes Agent via canonical local endpoint (free-first chain, direct streaming, isolated netns relay)",
+    "panel": "REAL hash-pinned I5-BARS SPY/TLT snapshot sealed <= 2022-12-31"
+  },
+  "legs": [
+    {
+      "auth": {
+        "all_paid_false": true,
+        "budget_approved": false,
+        "correct_token_status": 200,
+        "paid_probe_code": "model_not_found",
+        "paid_probe_status": 404,
+        "visible_aliases": [
+          "advisor-fast"
+        ],
+        "wrong_token_code": "unauthorized",
+        "wrong_token_status": 401
+      },
+      "endpoint_started": true,
+      "endpoint_stopped": true,
+      "hermes": {
+        "artifact_sha256": "0e6496885290ca6e0a85b8152402419c590aaf0acbf662c32c7361974506d2b4",
+        "bwrap_net_unshared": true,
+        "child_env_names": [
+          "HERMES_HOME",
+          "HERMES_MAX_ITERATIONS",
+          "HOME",
+          "LC_CTYPE",
+          "OPENAI_API_KEY",
+          "OPENAI_BASE_URL",
+          "PATH",
+          "PWD",
+          "TMPDIR"
+        ],
+        "elapsed_seconds": 48.004,
+        "exit_code": 0,
+        "hermes_config_model": "advisor-fast",
+        "isolation_probe": {
+          "dns_openrouter_ai": "gaierror",
+          "https_openrouter": "URLError",
+          "tcp_external": "OSError",
+          "tcp_inner_relay": "connected"
+        },
+        "prompt_sha256": "e11c351c4beb13652bcc5d08108146108f340f8b560d611a4111c133671c5ade",
+        "status": "completed",
+        "stderr_tail": "",
+        "stdout_tail": "loopback_relay_starting:mode=sandbox uds=/tmp/rly-nc_wdy9l/p.sock tcp_host=127.0.0.1 tcp_port=None tcp_listen=127.0.0.1:36771\nloopback_relay_listening:mode=sandbox uds=/tmp/rly-nc_wdy9l/p.sock\ndone\n",
+        "streaming": {
+          "hermes_wall_seconds_cap": 240,
+          "mode": "direct_endpoint_streaming",
+          "relay_target": "127.0.0.1:4000",
+          "shim_used": false
+        },
+        "usage": {
+          "api_calls": 2,
+          "completed": true,
+          "cost_status": "unknown",
+          "estimated_cost_usd": 0.0,
+          "failed": false,
+          "input_tokens": 7654,
+          "model": "advisor-fast",
+          "output_tokens": 2560,
+          "total_tokens": 10214
+        },
+        "validator": "passed_pending_ast"
+      },
+      "hermes_candidate_source_retained": true,
+      "hermes_dispatches_sofar": 2,
+      "leg": "hermes-leg1",
+      "port_4000_free_after_stop": true
+    }
+  ],
+  "outcome": "rejected",
+  "panel": {
+    "date_span": [
+      "2015-01-02",
+      "2022-12-30"
+    ],
+    "full_snapshot_sha256": "86183246194fb71274114b5ef98fe713963ffd98825ceb0592ac06a3af1231e3",
+    "gaps": [
+      "G1 AAPL bars absent (leg omitted, not fabricated)",
+      "G2-G7 inherited from I5-BARS #425"
+    ],
+    "rows_per_symbol": {
+      "SPY": 2014,
+      "TLT": 2014
+    },
+    "seal_end": "2022-12-31",
+    "sealed_snapshot_sha256": "61d9d7e80d4486cb0d86128284a41f7bd798840f01db295fc0ced3a5f1520539",
+    "symbols": [
+      "SPY",
+      "TLT"
+    ]
+  },
+  "persistence": {
+    "approved": false,
+    "ids": {
+      "experiment": "e2605c75-8c5d-5e4f-a3bf-5a37ee185d20",
+      "factor": "19c869d5-6b71-50ab-aaac-c076c1ea7d4b",
+      "hypothesis": "8feda977-cbfe-56c3-a228-b773f81e2e70",
+      "validation": "ca2a992a-df71-53d2-9860-faca0d3209dd"
+    },
+    "registry_counts": {
+      "experiment": 7,
+      "factor": 7,
+      "hypothesis": 1,
+      "validation": 7
+    },
+    "retrieval_proof": {
+      "experiment": true,
+      "factor": true,
+      "hypothesis": true,
+      "validation": true
+    }
+  },
+  "port_4000_free_at_end": true,
+  "preregistration": {
+    "candidate_spec_sha256": "b7eb1241d28329ba4c5ea334dcd3a50e97c3d1576abefa402833fb0e26f5680a",
+    "doc": "docs/evidence/i6-hermescand-prereg-2026-12-31.md",
+    "expected_outcome": "REJECTED",
+    "gate": "verbatim scripts/run_i6_qualreplay.py: rate > baseline_rate and rate >= 0.6 per symbol; ACCEPTED iff both SPY and TLT approved",
+    "no_sweep": true,
+    "packet": {
+      "panel": {
+        "bars_sha256": "86183246194fb71274114b5ef98fe713963ffd98825ceb0592ac06a3af1231e3",
+        "close_field": "adj_close mapped to close",
+        "gaps": [
+          "G1 AAPL bars absent (leg omitted, not fabricated)",
+          "G2-G7 inherited from I5-BARS #425"
+        ],
+        "name": "etf-daily-2015-2025-v1-sealed-2022-12-31",
+        "rows_per_symbol": 2014,
+        "seal_end": "2022-12-31",
+        "sealed_snapshot_sha256": "61d9d7e80d4486cb0d86128284a41f7bd798840f01db295fc0ced3a5f1520539",
+        "symbols": [
+          "SPY",
+          "TLT"
+        ]
+      },
+      "source_context_citation_only": {
+        "paper": "Moskowitz, Ouellette & Pedersen (2012), Time series momentum, Journal of Financial Economics, DOI 10.1016/j.jfineco.2011.11.003",
+        "use": "citation_only; no full text fetched or reproduced"
+      },
+      "specification": "Implement score(series, calendar, idx) -> float | None where series maps ISO date strings to close prices, calendar is the ordered list of ISO date strings, and idx is the signal-date index into calendar. EXACT definition: mom = series[calendar[idx-21]] / series[calendar[idx-252]] - 1, or None if either close is missing, non-finite, or <= 0. vol = sample standard deviation (ddof=1) of the 60 daily returns r_j = series[calendar[j]]/series[calendar[j-1]] - 1 for j = idx-59..idx (which needs closes at idx-60..idx); if any needed close is missing, non-finite, or <= 0, or vol <= 0 or non-finite, return None. Otherwise score = mom / vol. Constraints: import math only; pure function; no I/O, no network, no randomness, no time, no globals mutated; return None on insufficient data."
+    },
+    "prereg_commit": "3861f2ae60c791c1b93ac587b2b7a096a8baf9c6",
+    "prompt_sha256": "e11c351c4beb13652bcc5d08108146108f340f8b560d611a4111c133671c5ade",
+    "prompt_template": "verbatim build_hermes_prompt from scripts/run_paper_code_demonstrator.py",
+    "written_before_first_dispatch": true
+  },
+  "qualreplay_state": {
+    "bounded_cycle_experiments_rejected": {
+      "qualreplay:SPY:meanrev": "19b606fe-0758-562f-98a5-416a0814f394",
+      "qualreplay:SPY:momentum": "ce6278a7-7893-56a7-bba5-c419decfcb06",
+      "qualreplay:TLT:meanrev": "42ec898b-b8e4-5ded-bc6b-9030fe86ac36",
+      "qualreplay:TLT:momentum": "8fe33c86-e3cb-5a4a-b3f4-9fa980d7b680"
+    },
+    "note": "#447 bounded-cycle pair experiments are rejected; #447 replay exposure experiments are present as proposed (run_replay records replay research measurements as proposed, not accepted/rejected)",
+    "replay_exposures_present_proposed": {
+      "qualreplay-replay:SPY": "9efe2336-398f-5821-92b0-17a15dfb1e01",
+      "qualreplay-replay:TLT": "05cf7cdb-160b-5ec2-ab07-7c4faf8d04b6"
+    }
+  },
+  "restart_retrieval": {
+    "counts": {
+      "experiment": 7,
+      "factor": 7,
+      "hypothesis": 1,
+      "validation": 7
+    },
+    "pid": 101601,
+    "retrieved": {
+      "hermescand:experiment": {
+        "approved": null,
+        "artifact_id": "e2605c75-8c5d-5e4f-a3bf-5a37ee185d20",
+        "status": "rejected"
+      },
+      "hermescand:factor": {
+        "approved": null,
+        "artifact_id": "19c869d5-6b71-50ab-aaac-c076c1ea7d4b",
+        "status": "rejected"
+      },
+      "hermescand:hypothesis": {
+        "approved": null,
+        "artifact_id": "8feda977-cbfe-56c3-a228-b773f81e2e70",
+        "status": null
+      },
+      "hermescand:validation": {
+        "approved": false,
+        "artifact_id": "ca2a992a-df71-53d2-9860-faca0d3209dd",
+        "status": null
+      },
+      "qualreplay-replay:SPY": {
+        "approved": null,
+        "artifact_id": "9efe2336-398f-5821-92b0-17a15dfb1e01",
+        "status": "proposed"
+      },
+      "qualreplay-replay:TLT": {
+        "approved": null,
+        "artifact_id": "05cf7cdb-160b-5ec2-ab07-7c4faf8d04b6",
+        "status": "proposed"
+      },
+      "qualreplay:SPY:meanrev": {
+        "approved": null,
+        "artifact_id": "19b606fe-0758-562f-98a5-416a0814f394",
+        "status": "rejected"
+      },
+      "qualreplay:SPY:momentum": {
+        "approved": null,
+        "artifact_id": "ce6278a7-7893-56a7-bba5-c419decfcb06",
+        "status": "rejected"
+      },
+      "qualreplay:TLT:meanrev": {
+        "approved": null,
+        "artifact_id": "42ec898b-b8e4-5ded-bc6b-9030fe86ac36",
+        "status": "rejected"
+      },
+      "qualreplay:TLT:momentum": {
+        "approved": null,
+        "artifact_id": "8fe33c86-e3cb-5a4a-b3f4-9fa980d7b680",
+        "status": "rejected"
+      }
+    }
+  },
+  "restart_retrieval_note": "first in-run fresh-process retrieval attempt failed on a Path/str bug in the retrieval helper after persistence succeeded; helper fixed and fresh-process retrieval re-executed post-run (pid above)",
+  "route_summary": {
+    "actual_gateways": [
+      "openrouter"
+    ],
+    "actual_models": [
+      "nvidia/nemotron-3.5-super-vl-20261015:free"
+    ],
+    "requested_route_models": [
+      "meta/muse-ember-1.1:free"
+    ]
+  },
+  "sandbox_evaluation": {
+    "cap_drop_all": true,
+    "clearenv": true,
+    "exit_code": 0,
+    "pit_sliced": "calendar[: idx + 1] and closes restricted to <= decision date",
+    "sandbox_failures": 0,
+    "score_counts": {
+      "SPY": 1762,
+      "TLT": 1762
+    },
+    "scores_sha256": "f662b2d009da7e0a4efe557a0c129769abed7503c3fa6d894c37d4eba49b842e",
+    "share_net": false,
+    "status": "completed",
+    "stderr_tail": "",
+    "stdout_tail": "ok\n",
+    "unshare_flags": [
+      "--unshare-all"
+    ]
+  },
+  "schema": "advisorai.i6-hermescand/v1",
+  "secret_values_absent_from_evidence": true,
+  "spend_zero_verified": true,
+  "started_at": "2026-12-31T20:50:43.673034+00:00",
+  "status": "completed",
+  "upstream_attempts_pacing": 2,
+  "verdict": {
+    "accepted": false,
+    "symbols": {
+      "SPY": {
+        "approved": false,
+        "baseline_correct": 976,
+        "baseline_hit_rate": "0.4917",
+        "baseline_predictions": 1985,
+        "correct": 915,
+        "hit_rate": "0.5229",
+        "predictions": 1750
+      },
+      "TLT": {
+        "approved": false,
+        "baseline_correct": 1012,
+        "baseline_hit_rate": "0.5093",
+        "baseline_predictions": 1987,
+        "correct": 853,
+        "hit_rate": "0.4874",
+        "predictions": 1750
+      }
+    }
+  }
+}
