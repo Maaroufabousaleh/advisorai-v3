@@ -83,7 +83,7 @@ def test_unverifiable_hold_marker_fails_closed(
         monkeypatch.setenv("ADVISORAI_RUN_GPU_BENCH", opt_in)
 
     class _Unverifiable:
-        def __truediv__(self, _other: str) -> "_Unverifiable":
+        def __truediv__(self, _other: str) -> _Unverifiable:
             return self
 
         def lstat(self) -> None:
