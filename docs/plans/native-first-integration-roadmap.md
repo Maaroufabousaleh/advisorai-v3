@@ -1,6 +1,6 @@
 # AdvisorAI V3 — Native-first integration and capability delivery roadmap
 
-**Updated:** 2026-11-23. The board records outstanding native demonstrations.
+**Updated:** 2026-12-31. The board records outstanding native demonstrations.
 
 **Scope:** Deliver the full paper workstation through direct use of the selected upstream engines.
 
@@ -347,6 +347,49 @@ Record the publication and availability times, permitted display fields,
 source link, deduplication result and correction history. Report licensed
 coverage and use linked summaries or source links where full-text display
 rights are unavailable.
+
+### Storage lifecycle (HOT / WARM / COLD) — slices S0–S14
+
+The tiered storage lifecycle is implemented as local, tested infrastructure
+(design basis: [storage lifecycle inventory](../evidence/storage-lifecycle-inventory-2026-12-29.md),
+PR #430; Telegram-backed cold-backend evaluation, PR #431, kept two-provider
+`rclone crypt` as the only cold path):
+
+| Slice | Capability | Merge |
+| --- | --- | --- |
+| S0/S1 | State-root inventory (`scripts/inventory_storage.py`) and storage budgets/reserve/pressure (`src/advisorai/resources/storage_budget.py`, `configs/storage.yaml`; 100 GiB default, warn-only) | #433 |
+| S2 | Disk probe + governor admission/shedding order (`src/advisorai/resources/governor.py`) | #441 |
+| S3 | Rebuildable SQLite catalogue over manifests (`src/advisorai/lake/catalogue.py`, `scripts/storage_catalogue.py`) | #436 |
+| S4 | Immutable catalogue snapshots + rebuild drill (`scripts/storage_catalogue_snapshot_drill.py`) | #442 |
+| S5 | Spool content-addressed dedup (`src/advisorai/collectors/dedup.py`, `scripts/dedup_spool.py`) | #434 |
+| S6 | Sealed spool compaction (`src/advisorai/collectors/compaction.py`, `scripts/compact_spool.py`) | #435 |
+| S7 | HOT/WARM/COLD placement policy + dry-run plan (`src/advisorai/lake/placement.py`, `scripts/storage_placement.py`) | #437 |
+| S8 | Incremental archival planner (`src/advisorai/lake/archival.py`, `scripts/storage_archival.py`) | #438 |
+| S9 | Durable transfer queue + local backend (`src/advisorai/lake/transfer_queue.py`, `src/advisorai/archive/local.py`) | #439 |
+| S10 | Bounded pin-safe retrieval cache (`src/advisorai/lake/retrieval_cache.py`) | #440 |
+| S11 | Verify-only integrity drills (`src/advisorai/lake/integrity_drills.py`, `scripts/storage_integrity_drill.py`) | #443 |
+| S12 | Usage metrics, forecast, alerts (`src/advisorai/resources/storage_usage.py`, `scripts/storage_usage_metrics.py`) | #444 |
+| S13 | Bounded `--raw-listing-mode shallow` fallback in `scripts/qualify_rclone_archive.py` (offline part only) | #452 |
+| S14 | Dry-run retention deletion planner (`src/advisorai/lake/retention.py`, `scripts/storage_retention.py`) | #445 |
+
+**Operational now (local only):** inventory, budget/pressure reporting
+(warn-only by default), catalogue rebuild, placement planning (metadata apply
+via `--apply`), archival planning, spool dedup/compaction tools (dry-run
+default), and the local/synthetic-backend transfer queue, retrieval cache,
+integrity drills, usage events, and retention plan. Per-slice evidence is in
+`docs/evidence/storage-s01-…md` through `storage-s14-…md` and
+`storage-s13-shallow-listing-2026-12-31.md`; architecture is in
+[Architecture](../concepts/architecture.md#storage-lifecycle-hot--warm--cold).
+
+**Owner-gated (not operational claims):** a fresh explicit rclone-crypt
+qualification run with Provider B raw-listing resolution — COLD stays
+`NOT QUALIFIED` until that root passes ([rclone qualification runbook](../runbooks/rclone-archive-qualification.md));
+spool compaction `--apply` on the live spool; state-root/disk placement (`C:`
+~14 GiB free cannot host the 100 GiB budget; `/tmp` has ~726 GiB free); and
+any S14 retention executor (planner only; no unlink path exists). Real
+archival, retrieval, and retention execution remain gated. See the
+[owner decision packet](../runbooks/owner-decision-packet-2026-12-31.md)
+§§7–10.
 
 ## I6 — Hermes and Research Brain: actual research factory
 
