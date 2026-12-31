@@ -42,6 +42,38 @@ mean that a future wheel, container, model bundle, cached-data release, or
 commercial product must not be treated as automatically compliant merely
 because the repository has a proprietary `LICENSE`.
 
+## Current private-use development policy
+
+Owner scope clarification (2026-12-31): AdvisorAI is intended for the owner's
+private, local research and trading workstation. No third-party product,
+model bundle, container, or paid service is currently planned. The
+2026-08-21 audit above remains historical evidence for its dated scope; this
+policy changes development prioritisation, not the audit findings.
+
+- **Private-use first.** Redistribution readiness, proprietary-product
+  compatibility, and hypothetical future commercialisation are not admission
+  blockers for otherwise permitted private use. Copyleft, research-only, and
+  non-commercial labels alone are not reasons to reject a tool or checkpoint.
+  Evaluate technical merit, safety, performance, and resource cost within the
+  permitted scope.
+- **Proportionate review.** Record the exact upstream revision, applicable
+  licence/terms, intended use, and any real restrictions once for a routine
+  local experiment. Defer distribution-only obligations to a future
+  distribution decision.
+- **Actual restrictions still matter.** Private operation does not make every
+  use non-commercial. Profit-seeking trading, paid services, market-data
+  entitlements, model-specific restrictions, access controls, and provider
+  terms require use-specific clearance. If the intended use is prohibited or
+  materially unclear, narrow the trial to a permitted use or escalate to the
+  owner.
+- **No unauthorised redistribution.** Source visibility on GitHub is distinct
+  from private runtime operation. Keep restricted third-party source, weights,
+  datasets, provider payloads, and bundles out of the repository; preserve
+  notices and applicable network-use obligations. Reassess before any external
+  distribution or service.
+- **No gate bypass.** Security, resource budgets, scientific validation,
+  paper/live trading authority, and strategy-promotion gates remain unchanged.
+
 ## Audit method and boundaries
 
 The audit used, in order of preference:

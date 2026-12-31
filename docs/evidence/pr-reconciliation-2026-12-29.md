@@ -1,5 +1,17 @@
 # PR reconciliation — #226, #227, #228, #229, #274 vs `main` (2026-12-29)
 
+**Disposition update (2026-12-31).** The requirements below for #226, #227,
+#274, and #228 are carried by a re-anchored documentation slice on current
+`main`: the
+[London Strategic Edge evaluation](../plans/equity-data-and-research-integrations.md#london-strategic-edge-evaluation),
+the [QuantMind paper-evidence plan](../plans/quantmind-paper-evidence.md), the
+[private-use licensing policy](../compliance/license-audit.md#current-private-use-development-policy),
+and the [live-intelligence backlog](../plans/live-intelligence-backlog.md).
+That slice supersedes #226/#227/#274 and close-supersedes #228's remaining LI
+items; closures are not applied in the slice itself. #229 remains open as
+recommended. The reconciliation findings below are preserved as dated
+evidence.
+
 **Scope.** Read-only reconciliation of five stale documentation PRs against
 current `main` (pin `396dbf8d57e309517f1d9a0087dbf5b25bda92b0`, merge of
 #431, 2026-12-29). Evidence: PR bodies/files/commits via `gh`,

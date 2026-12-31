@@ -7,6 +7,25 @@
 - Ship a runnable operator path with each milestone. Record the exact command, upstream invocation, input and revision pins, expected and actual results, and remaining blockers. If a native route is missing or blocked, record the failing step and keep working on the runnable portion. Replacing a selected engine or changing scope requires a reviewed roadmap decision.
 - Keep strategy, venue, data and account approval separate from integration. Research and dashboard code have no direct venue write authority. Approved paper execution must route through the deterministic controls and preserve the evidence-to-fill trace. Require a real fake-funds venue fill, exact reconciliation and restart without duplicate orders before claiming paper qualification.
 
+## Private-use licensing policy
+
+AdvisorAI is an owner-operated private research and trading workstation, not a
+third-party product or commercial service. Do not block an integration or
+research experiment solely because an upstream license is copyleft,
+research-only, or non-commercial when the specific intended private use is
+permitted. Evaluate technical merit, safety, performance, and resource cost
+first; record the pinned terms and intended scope once, and defer
+distribution-only clearance until distribution is actually proposed.
+
+Private use does not waive actual use restrictions, access entitlements, or
+provider terms, and profit-seeking trading or paid services are not
+automatically "non-commercial." Check the real terms for the intended activity,
+preserve applicable notices, and escalate only genuine conflicts or material
+uncertainty. Keep restricted code, weights, data, and shared bundles out of
+GitHub, and do not weaken security, data, or trading admission gates.
+
+See the [private-use policy in the licensing audit](docs/compliance/license-audit.md#current-private-use-development-policy) and [roadmap scope](docs/plans/native-first-integration-roadmap.md#private-use-licensing-scope).
+
 ## Required security review before any push
 
 Before running `git push`, review the exact commits and files that will reach

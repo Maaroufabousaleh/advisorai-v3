@@ -24,6 +24,27 @@ This is a **delivery sequence**, not a reset of the historical Phase 0–10 gate
 
 Global coverage expands by qualified market and data entitlement. For U.S. equities, freeze a reference listing universe and report discovery and data coverage by exchange and security type, including dated inactive records where licensed. Each source in the [equity plan](equity-data-and-research-integrations.md), [provider docs](../providers/read-only-integrations.md) and [technology register](../reference/technology-decision-register.md) gets a documented outcome in the coverage inventory. Sources with equivalent upstream data retain their provenance and get a specific cross-check or fallback job.
 
+## Private-use licensing scope
+
+Apply the [private-use development policy](../compliance/license-audit.md#current-private-use-development-policy)
+and root agent instructions. AdvisorAI is an owner-operated private
+workstation; hypothetical distribution or commercial-product clearance must
+not block a permitted local integration or research trial. Non-commercial,
+research-only, and copyleft labels are not automatic rejection criteria. Check
+the actual terms for the intended activity, record the permitted scope, and
+keep restricted assets local. Preserve security, data entitlements, resource
+budgets, and all admission gates.
+
+Historically DEFERRED research candidates blocked only by distribution
+concerns may be reopened within their actual permitted scope; real use
+restrictions and compute/download budgets still need separate resolution. For
+example, the TimesFM non-commercial weights label alone is not a reason to
+skip a permitted private research benchmark: confirm the intended benchmark is
+permitted, resolve its resource budget separately, and report quality
+independently of licensing. This does not permit profit-seeking trading or
+redistribution of those weights, and existing research results remain
+research-only.
+
 ## Non-negotiable development rules
 
 1. **Real upstream first.** Call the installed, version-pinned upstream library/engine for its designated job. A wrapper, available import, injected test runner, mock, synthetic UI or home-built equivalent cannot close that integration milestone. Keep mocks for fault unit tests only; the gate additionally requires a real native execution trace.
@@ -265,6 +286,14 @@ All three tie on this fixture — it is deliberately easy synthetic text, so **n
 
 **Demo:** real BTC/ETH source capture plus qualified dated AAPL, SPY and TLT bars; one SEC 10-K/10-Q amendment chain; a split/dividend/inactive-symbol fixture; and one vintage-aware macro observation. Read each as it would have been known at a historical decision cutoff.
 
+Re-evaluate [London Strategic Edge](equity-data-and-research-integrations.md#london-strategic-edge-evaluation)
+as an optional read-only provider by dataset. Start with a bounded U.S. options
+chain and completed-session prints comparison against an entitled reference;
+review Parquet backfill and macro coverage separately, and keep LSE research
+data out of I8/PAPER routing and reconciliation. Re-verify provider
+terms/licence/quota at trial start; record a decision per dataset before
+exposing LSE in the dashboard or using its data for replay.
+
 **Tests:** store publisher/feed identity, exact endpoint and entitlement, instrument identifier, exchange/calendar, raw hash, event/effective/acceptance/first-available/ingestion timestamps, adjustments and revisions. Reject future filings/revised macro data at earlier cutoffs. Compare a secondary feed where required and do not count two wrappers of the same publisher as independent. Exercise source loss, gap detection, duplicate/revised bar handling and bounded rate-limit fallback. No unreviewed provider rights or secret in logs.
 
 **Evidence so far (2026-12-10, I5 remains OPEN):** `src/advisorai/collectors/sec_facts_pit.py` normalizes one bounded XBRL companyconcept series (public EDGAR, declared User-Agent only, no key read or sent) into `SecEdgarCollector` facts whose `first_available_at` is the filing accession's SEC acceptance timestamp, joined from the submissions document; accessions outside that join window fall back conservatively to the end of their `filed` date and are flagged/counted. `scripts/fetch_sec_facts_pit_snapshot.py` fetched AAPL (CIK 0000320193) `us-gaap/Assets` USD once: 16 most-recent facts (4× 10-K, 12× 10-Q; published 2025-01-31→2026-11-03; period ends 2024-09-28→2026-09-26; 2 restated periods from comparative columns; 0 acceptance fallbacks; max publication gap ≈95.1 days), concept raw 20,242 bytes (`raw_sha256=72602d24…9957`), submissions raw 163,708 bytes (`submissions_raw_sha256=ca5b426d…780a`, identical to PR #243's filings slice), `normalized_sha256=f54d2186…82b46`. Raw/normalized bytes stay outside git in the gitignored `artifacts/i5_sec_facts_aapl_assets/`; the committed manifest is `docs/evidence/i5-sec-facts-aapl-assets-manifest.json`. Stored-snapshot reuse reuses the PR #243 identity-verified pattern (`verify_stored_identity`: ticker/CIK/taxonomy/concept/unit must match exactly or fail closed). `tests/native_delivery/test_i5_data.py` proves facts with acceptance after a cutoff are invisible at that cutoff (including a synthetic-labeled restatement), the flagged fallback is never intraday-known, and reuse refuses identity mismatches; all offline. Still outstanding: real amendment chain, SPY/TLT bars, corporate-action fixture, BTC/ETH lineage, secondary-feed comparison, OpenBB V5, and FRED/ALFRED vintage snapshot (blocked on `ALFRED_API_KEY`).
@@ -330,6 +359,12 @@ Consult the [existing infrastructure review](../decisions/0012-agent-permission-
 **Demo:** fetch a permitted paper through real sources (OpenAlex/Crossref/arXiv/author code), extract a source-linked claim, create HypothesisCard, have the actual pinned Hermes runtime implement a narrow candidate/adapter in a sandbox, run independent tests/replay, submit ExperimentArtifact and ValidationReport, and retain both a deliberately rejected candidate and a passing technical candidate.
 
 **Tests:** genuine Hermes task transcript with fixed turn/tool/resource budget and artifact hashes; network/filesystem/credential denials demonstrated by adversarial probes; no write to trusted repository or trading services; repeat task without duplicate ledger artifacts; terminate mid-task and record interrupted truth; trace PaperCard → HypothesisCard → Candidate → Experiment → Validation → Decision. Paper2Code may supply a specific paper-without-code capability only if its code materially improves reproduction, with the exact upstream license and independent replay. Cognee/LLM Wiki/Qanat are retrieval or experiment adapters only if they add measured value without replacing canonical research truth.
+
+The [QuantMind paper-evidence prototype](quantmind-paper-evidence.md) is a
+focused Research Brain adaptation for extracting and retrieving page-cited
+findings from an admitted PDF. It reuses existing Scout, gateway, coordinator,
+registry, and retrieval boundaries, includes an exact-page citation regression
+set, and shares the I6-FULLTEXT full-text access blocker.
 
 **PASS:** actual upstream Hermes work safely exports one reproducible candidate; durable source-linked good and bad outcomes survive restart. A stand-in research script or a sandbox-only demo is insufficient.
 
@@ -518,6 +553,11 @@ data and strategy allowlist.
 | Crypto spot | Binance Spot Testnet first. Evaluate Kraken Spot for entitled market data and [its official CLI's spot paper workflow](https://github.com/krakenfx/kraken-cli/blob/main/README.md) as a rehearsal candidate. Qualify a Kraken venue route only after verifying a supported fake-funds spot endpoint and account. | Exercise BTC and ETH coverage, venue symbol and precision rules, fees, partial fills, outage, restart and reconciliation. Local CLI simulated fills are rehearsal evidence. Kraken's [documented derivatives demo](https://support.kraken.com/ca/articles/360024809011-api-testing-environment-derivatives) covers derivatives. |
 | U.S. stocks and ETFs | IBKR Paper through the pinned NautilusTrader adapter. Alpaca Paper is a separately qualified fallback candidate. | Exercise AAPL, SPY and TLT research. Prove routing, fill, fees, account/position reconciliation, corporate-action accounting and market-calendar handling. Verify [paper account and market-data entitlements](https://www.ibkrguides.com/clientportal/aboutpapertradingaccounts.htm). |
 | U.S. listed equity/ETF options | IBKR Paper first. Validate option discovery, underlying/contract identity, data permissions and support in the pinned adapter. | Start with a long, single-leg, defined-risk contract. Validate expiry, strike, right, multiplier, tick/lot size, quote/chain freshness, spread and mark, max premium loss, fee and position math. Test expiration/exercise/assignment records in replay and require a demonstrated close or operational management path before admitting a profile. Broader contract types and strategies require their own qualification. |
+
+A [London Strategic Edge](equity-data-and-research-integrations.md#london-strategic-edge-evaluation)
+research result may inform options discovery, but I8 requires entitled quote
+and venue evidence for the selected IBKR Paper route. LSE data is excluded
+from I8 venue qualification and PAPER routing/reconciliation.
 
 **PASS:** each profile records an eligible nonzero order, venue paper or testnet
 acknowledgement and fill, matching ledger cash/positions/fees, cancel or reject
