@@ -1,0 +1,410 @@
+{
+ "base_commit": "e2b1782835b6749d7ebc2a777b13399357bd2296",
+ "branch": "omp/i5-lineage",
+ "catalogue_schema": "advisorai.storage-catalogue.v1",
+ "cross_symbol": {
+  "independent_secondary_source": false,
+  "note": "BTCUSDT and ETHUSDT share one publisher/archive family; they are separate instruments, not independent feeds",
+  "same_publisher_feed": true,
+  "same_schema_and_coverage_span": true
+ },
+ "date": "2026-12-29",
+ "gaps_vs_i5_demo": [
+  {
+   "gap": "Raw archive bytes and the 110 per-file .zip.CHECKSUM values per symbol are not retained; only normalized bars_sha256 is pinned. Re-verifying the archive->bars link requires a network re-fetch that must reproduce bars_sha256.",
+   "id": "G1",
+   "remedy": "Optional future evidence run: re-fetch and record per-file zip sha256 + checksum files (outside git if terms require), pinning an archive-set digest.",
+   "severity": "provenance"
+  },
+  {
+   "gap": "BTCUSDT/ETHUSDT bars.json and manifest.json are out-of-tree and absent in this worktree, so their bytes were not re-hashed here; hash values come from committed evidence docs/JSON.",
+   "id": "G2",
+   "remedy": "On a host holding the out-of-tree snapshot: run `sha256sum bars.json` and `run_btc_input_qualification.py` against it; both must match the pinned hashes.",
+   "severity": "local_verification"
+  },
+  {
+   "gap": "No per-bar first_available/ingestion timestamp: bars carry UTC day and cutoff_rules only; BTC snapshot fetched_at is not recorded, ETH fetched_at is 2026-12-29T15:34:07Z.",
+   "id": "G3",
+   "remedy": "Successor snapshot schema stamping per-bar completion and ingestion timestamps (I5 Tests require event/effective/acceptance/first-available/ingestion).",
+   "severity": "qualification"
+  },
+  {
+   "gap": "Single publisher/archive family; no independent secondary-feed comparison for crypto bars.",
+   "id": "G4",
+   "remedy": "I5-SECONDARY: compare identical fields/cutoffs vs a second qualified feed.",
+   "severity": "qualification"
+  },
+  {
+   "gap": "Entitlement is public keyless access only; retention/redistribution terms were not reviewed.",
+   "id": "G5",
+   "remedy": "Review archive terms before any redistribution; keep hashes/aggregates only as now.",
+   "severity": "rights"
+  },
+  {
+   "gap": "Catalogue entries are schema-validated projections, not rows in a catalogue DB, because the snapshot files are absent.",
+   "id": "G6",
+   "remedy": "Register via `scripts/storage_catalogue.py register` when bars/manifest are on disk.",
+   "severity": "catalogue"
+  }
+ ],
+ "item": "I5-LINEAGE",
+ "local_availability_note": "Out-of-tree snapshot bytes are absent here; only the private SPY/TLT ETF snapshot exists under ~/private-advisorai-data. Links are recorded from committed evidence and labeled evidence_backed vs declared/not_retained.",
+ "network_used": false,
+ "not_claimed": [
+  "I5 PASS or closing the whole I5 demo",
+  "raw archive/checksum re-verification in this run",
+  "per-bar PIT first_available/ingestion timestamps",
+  "independent secondary-source comparison",
+  "redistribution rights",
+  "any network, credential, order, or venue action"
+ ],
+ "offline": true,
+ "schema": "advisorai.i5-crypto-lineage.v1",
+ "scope": "Hash-pinned BTCUSDT/ETHUSDT crypto source lineage manifest joining existing qualified snapshot/qualification evidence through the catalogue entry schema; offline (no network, no snapshot bytes read)",
+ "snapshot_bytes_on_disk_in_worktree": false,
+ "symbols": {
+  "BTCUSDT": {
+   "adjustments_and_revisions": "spot has no splits/dividends; adj_close equals venue close; monthly archive klines are checked per file and bars are gapless/unique; no revision or vintage chain exists in snapshot v1",
+   "catalogue_projection": {
+    "catalogue_schema": "advisorai.storage-catalogue.v1",
+    "entry": {
+     "artifact_type": "crypto-bars-snapshot",
+     "created_at": null,
+     "dataset_id": "i5-lineage-btcusdt-qualified-bars-v1",
+     "dataset_name": "binance-public-spot-archive-BTCUSDT-1d",
+     "date_end": "2026-09-30",
+     "date_start": "2017-08-17",
+     "experiment_ref": null,
+     "irreplaceable": true,
+     "last_accessed_at": null,
+     "processing_tier": null,
+     "provenance": "docs/plans/btc-input-qualification-evidence.md; docs/plans/btcusdt-paper-v1-candidate.md",
+     "provider": "binance-public-spot-archive",
+     "registered_at": null,
+     "sha256": "1ee07b5b24a5640da47e8be89964daf63a9bee86e18e8488fbf7136a10e53dce",
+     "size_bytes": 0,
+     "source": "binance-public-spot-archive",
+     "source_path": null,
+     "tickers": [
+      "BTCUSDT"
+     ],
+     "tier": "warm",
+     "version": "v1"
+    },
+    "join_key": {
+     "sha256": "1ee07b5b24a5640da47e8be89964daf63a9bee86e18e8488fbf7136a10e53dce",
+     "version": "v1"
+    },
+    "registration_note": "Catalogue rows are rebuilt by scanning real files; the out-of-tree snapshot bars/manifest are absent here, so the hash-pinned row is projected from committed evidence and validated by CatalogueEntry, not registered in a catalogue database",
+    "registration_status": "NOT_REGISTERED"
+   },
+   "entitlement": {
+    "access": "public_unauthenticated",
+    "credential_required": false,
+    "credentials_read": false,
+    "evidence": "fetch_month() uses stdlib urllib with no auth header; scripts/fetch_btcusdt_snapshot.py resolves no credentials",
+    "rights": "NOT_ASSESSED: public keyless archive access; no redistribution claim; bars bytes stay out of git and only hashes/aggregates commit"
+   },
+   "evidence_refs": [
+    "docs/plans/btc-input-qualification-evidence.md",
+    "docs/plans/btcusdt-paper-v1-candidate.md",
+    "docs/plans/native-first-integration-roadmap.md",
+    "scripts/run_i1_nautilus_backtest.py",
+    "tests/native_delivery/test_i1_nautilus.py"
+   ],
+   "field_provenance": {
+    "archive_url_expansion": "declared_from_template (110 months expanded deterministically)",
+    "bars_sha256": "evidence_backed",
+    "endpoint_templates": "code_backed (btc_spot._kline_urls / build_snapshot)",
+    "max_close_time_ms": "derived_from_end_date_utc",
+    "per_file_archive_checksums": "not_retained_verified_at_fetch_only",
+    "publisher": "evidence_backed (source id and archive base in src/advisorai/research/btc_spot.py)",
+    "qualification_verdict": "evidence_backed",
+    "qualified_as_of_ms": "inferred_from_qualifier_default",
+    "raw_archive_bytes_and_hash": "not_retained",
+    "rows_dates": "evidence_backed",
+    "snapshot_bars_bytes_on_disk_here": "absent",
+    "snapshot_fetched_at": "not_recorded_in_evidence",
+    "snapshot_manifest_file_bytes": "not_retained"
+   },
+   "hashes": {
+    "normalized_bars_sha256": "1ee07b5b24a5640da47e8be89964daf63a9bee86e18e8488fbf7136a10e53dce",
+    "per_file_checksums_status": "not_retained_verified_at_fetch_only",
+    "raw_archive_sha256": null,
+    "raw_archive_sha256_status": "not_retained: each monthly .zip sha256 was verified against its .zip.CHECKSUM in fetch_month() at fetch time; no per-file checksum values or archive bytes are stored in repo/evidence",
+    "snapshot_manifest_file_sha256": null,
+    "snapshot_manifest_file_sha256_status": "not_retained_bytes_out_of_tree"
+   },
+   "instrument": {
+    "asset_class": "crypto_spot",
+    "base_asset": "BTC",
+    "exchange_calendar": "24/7 UTC calendar days; no holidays",
+    "interval": "1d",
+    "quote_asset": "USDT",
+    "symbol": "BTCUSDT",
+    "venue": "Binance Spot"
+   },
+   "lineage_links": [
+    {
+     "detail": "fetch_month() downloads each monthly zip, checks its sha256 against the sibling .zip.CHECKSUM, then build_snapshot() writes gapless normalized bars; raw bytes and per-file checksum values are not retained in repo/evidence and bars.json is not on disk here",
+     "from": "binance-public-spot-archive:BTCUSDT (110 monthly zip files)",
+     "id": "archive_urls_to_bars",
+     "status": "declared_verified_at_fetch_not_reverified_here",
+     "to": "BTCUSDT bars.json"
+    },
+    {
+     "detail": "bars_sha256 is pinned in committed evidence/source and equals the qualifier report snapshot_hash; the bytes themselves are out of tree and were not re-hashed in this worktree",
+     "from": "BTCUSDT bars.json",
+     "id": "bars_to_manifest_hash",
+     "status": "evidence_backed",
+     "to": "snapshot manifest.json bars_sha256"
+    },
+    {
+     "detail": "Owner accepted the handoff 2026-11-17 (no second-machine re-fetch); `scripts/run_btc_input_qualification.py` \u2192 QUALIFIED; hash pinned in handoff, candidate, roadmap, harness and test.",
+     "from": "snapshot manifest.json",
+     "id": "manifest_to_qualification",
+     "status": "evidence_backed",
+     "to": "QualificationReport verdict QUALIFIED"
+    },
+    {
+     "detail": "scripts/run_i1_nautilus_backtest.py pins the hash per symbol and sets snapshot_is_qualified_pin from it; test and roadmap record the same pin",
+     "from": "QualificationReport",
+     "id": "qualification_to_consumer",
+     "status": "evidence_backed",
+     "to": "I1 consumer hash pin and evidence"
+    }
+   ],
+   "publisher": "Binance",
+   "qualification": {
+    "evidence": "Owner accepted the handoff 2026-11-17 (no second-machine re-fetch); `scripts/run_btc_input_qualification.py` \u2192 QUALIFIED; hash pinned in handoff, candidate, roadmap, harness and test.",
+    "qualified_as_of_basis": "default of scripts/run_btc_input_qualification.py (manifest max_close_time_ms + 1); the 2026-11-17 handoff records QUALIFIED without an explicit --as-of-ms value",
+    "qualified_as_of_ms": 1790812800000,
+    "qualified_as_of_status": "inferred_from_qualifier_default",
+    "qualifier": "advisorai.research.btc_spot.qualify_snapshot",
+    "report": {
+     "cutoff_rules": "bars are UTC days keyed by kline open_time; a bar is complete at decision time T iff close_time_ms < T; every UTC day in [start, end] appears exactly once (24/7 market, no holidays)",
+     "end_date": "2026-09-30",
+     "interval": "1d",
+     "max_close_time_ms": 1790812799999,
+     "qualified_as_of_ms": 1790812800000,
+     "rows": 3332,
+     "snapshot_hash": "1ee07b5b24a5640da47e8be89964daf63a9bee86e18e8488fbf7136a10e53dce",
+     "source": "binance-public-spot-archive",
+     "start_date": "2017-08-17",
+     "symbol": "BTCUSDT",
+     "timestamp_units": "ms-utc",
+     "verdict": "QUALIFIED"
+    },
+    "verdict": "QUALIFIED"
+   },
+   "source": {
+    "archive_base": "https://data.binance.vision/data/spot/monthly/klines",
+    "archive_range": {
+     "end_month": "2026-09",
+     "expanded_url_pairs_sha256": "184f2d12a218fd566d7d25cc5f85dab7a82fc1ad0870b63ecc7208b70786b3d8",
+     "first_pair": {
+      "checksum_url": "https://data.binance.vision/data/spot/monthly/klines/BTCUSDT/1d/BTCUSDT-1d-2017-08.zip.CHECKSUM",
+      "zip_url": "https://data.binance.vision/data/spot/monthly/klines/BTCUSDT/1d/BTCUSDT-1d-2017-08.zip"
+     },
+     "last_pair": {
+      "checksum_url": "https://data.binance.vision/data/spot/monthly/klines/BTCUSDT/1d/BTCUSDT-1d-2026-09.zip.CHECKSUM",
+      "zip_url": "https://data.binance.vision/data/spot/monthly/klines/BTCUSDT/1d/BTCUSDT-1d-2026-09.zip"
+     },
+     "month_count": 110,
+     "start_month": "2017-08"
+    },
+    "checksum_url_template": "https://data.binance.vision/data/spot/monthly/klines/BTCUSDT/1d/BTCUSDT-1d-{year}-{month:02d}.zip.CHECKSUM",
+    "feed_identity_note": "monthly archive only; the public klines API is the separate forward-segment feed and was not used for this frozen snapshot",
+    "publisher_host": "data.binance.vision",
+    "source_id": "binance-public-spot-archive",
+    "zip_url_template": "https://data.binance.vision/data/spot/monthly/klines/BTCUSDT/1d/BTCUSDT-1d-{year}-{month:02d}.zip"
+   },
+   "status": "EVIDENCE_BACKED_PIN_BYTES_OUT_OF_TREE",
+   "symbol": "BTCUSDT",
+   "timestamps": {
+    "bar_event_time_semantics": "UTC day open_time at 00:00:00.000; bar is complete at close_time = open_time + 24h - 1 ms",
+    "coverage_end": "2026-09-30",
+    "coverage_start": "2017-08-17",
+    "max_close_time_ms": 1790812799999,
+    "max_close_time_utc": "2026-09-30T23:59:59.999Z",
+    "owner_or_evidence_acceptance_date": "2026-11-17",
+    "per_bar_first_available_at": "not stored per bar; derived as close_time < decision cutoff (see cutoff_rules)",
+    "qualified_as_of_ms": 1790812800000,
+    "qualified_as_of_utc": "2026-10-01T00:00:00Z",
+    "snapshot_fetched_at": null,
+    "snapshot_fetched_at_status": "not_recorded_in_evidence"
+   }
+  },
+  "ETHUSDT": {
+   "adjustments_and_revisions": "spot has no splits/dividends; adj_close equals venue close; monthly archive klines are checked per file and bars are gapless/unique; no revision or vintage chain exists in snapshot v1",
+   "catalogue_projection": {
+    "catalogue_schema": "advisorai.storage-catalogue.v1",
+    "entry": {
+     "artifact_type": "crypto-bars-snapshot",
+     "created_at": null,
+     "dataset_id": "i5-lineage-ethusdt-qualified-bars-v1",
+     "dataset_name": "binance-public-spot-archive-ETHUSDT-1d",
+     "date_end": "2026-09-30",
+     "date_start": "2017-08-17",
+     "experiment_ref": null,
+     "irreplaceable": true,
+     "last_accessed_at": null,
+     "processing_tier": null,
+     "provenance": "docs/evidence/i1-ethusdt-2026-12-29.json; docs/evidence/i1-ethusdt-2026-12-29.md",
+     "provider": "binance-public-spot-archive",
+     "registered_at": null,
+     "sha256": "e05980989827b01b4c9a000216f4e543116b3f5146113d39ce75e2a73bc3ab67",
+     "size_bytes": 0,
+     "source": "binance-public-spot-archive",
+     "source_path": null,
+     "tickers": [
+      "ETHUSDT"
+     ],
+     "tier": "warm",
+     "version": "v1"
+    },
+    "join_key": {
+     "sha256": "e05980989827b01b4c9a000216f4e543116b3f5146113d39ce75e2a73bc3ab67",
+     "version": "v1"
+    },
+    "registration_note": "Catalogue rows are rebuilt by scanning real files; the out-of-tree snapshot bars/manifest are absent here, so the hash-pinned row is projected from committed evidence and validated by CatalogueEntry, not registered in a catalogue database",
+    "registration_status": "NOT_REGISTERED"
+   },
+   "entitlement": {
+    "access": "public_unauthenticated",
+    "credential_required": false,
+    "credentials_read": false,
+    "evidence": "fetch_month() uses stdlib urllib with no auth header; scripts/fetch_btcusdt_snapshot.py resolves no credentials",
+    "rights": "NOT_ASSESSED: public keyless archive access; no redistribution claim; bars bytes stay out of git and only hashes/aggregates commit"
+   },
+   "evidence_refs": [
+    "docs/evidence/i1-ethusdt-2026-12-29.json",
+    "docs/evidence/i1-ethusdt-2026-12-29.md",
+    "docs/plans/native-first-integration-roadmap.md",
+    "scripts/run_i1_nautilus_backtest.py"
+   ],
+   "field_provenance": {
+    "archive_url_expansion": "declared_from_template (110 months expanded deterministically)",
+    "bars_sha256": "evidence_backed",
+    "endpoint_templates": "code_backed (btc_spot._kline_urls / build_snapshot)",
+    "max_close_time_ms": "evidence_backed (i1-ethusdt JSON)",
+    "per_file_archive_checksums": "snapshot manifest records per_file_checksum_verified=true (individual checksums not retained)",
+    "publisher": "evidence_backed (source id and archive base in src/advisorai/research/btc_spot.py)",
+    "qualification_verdict": "evidence_backed",
+    "qualified_as_of_ms": "evidence_backed",
+    "raw_archive_bytes_and_hash": "not_retained",
+    "rows_dates": "evidence_backed",
+    "snapshot_bars_bytes_on_disk_here": "absent",
+    "snapshot_fetched_at": "evidence_backed",
+    "snapshot_manifest_file_bytes": "not_retained"
+   },
+   "hashes": {
+    "normalized_bars_sha256": "e05980989827b01b4c9a000216f4e543116b3f5146113d39ce75e2a73bc3ab67",
+    "per_file_checksums_status": "snapshot manifest records per_file_checksum_verified=true (individual checksums not retained)",
+    "raw_archive_sha256": null,
+    "raw_archive_sha256_status": "individual checksums not retained; snapshot manifest records per_file_checksum_verified=true (fetch_month checked each .zip against its .zip.CHECKSUM) and fetched_at",
+    "snapshot_manifest_file_sha256": null,
+    "snapshot_manifest_file_sha256_status": "not_retained_bytes_out_of_tree"
+   },
+   "instrument": {
+    "asset_class": "crypto_spot",
+    "base_asset": "ETH",
+    "exchange_calendar": "24/7 UTC calendar days; no holidays",
+    "interval": "1d",
+    "quote_asset": "USDT",
+    "symbol": "ETHUSDT",
+    "venue": "Binance Spot"
+   },
+   "lineage_links": [
+    {
+     "detail": "fetch_month() downloads each monthly zip, checks its sha256 against the sibling .zip.CHECKSUM, then build_snapshot() writes gapless normalized bars; raw bytes and per-file checksum values are not retained in repo/evidence and bars.json is not on disk here",
+     "from": "binance-public-spot-archive:ETHUSDT (110 monthly zip files)",
+     "id": "archive_urls_to_bars",
+     "status": "declared_verified_at_fetch_not_reverified_here",
+     "to": "ETHUSDT bars.json"
+    },
+    {
+     "detail": "bars_sha256 is pinned in committed evidence/source and equals the qualifier report snapshot_hash; the bytes themselves are out of tree and were not re-hashed in this worktree",
+     "from": "ETHUSDT bars.json",
+     "id": "bars_to_manifest_hash",
+     "status": "evidence_backed",
+     "to": "snapshot manifest.json bars_sha256"
+    },
+    {
+     "detail": "i1-ethusdt-2026-12-29.json snapshot_manifest.qualification: verdict QUALIFIED at 1790812800000; BTCUSDT-default qualifier rejects the ETH slice fail-closed",
+     "from": "snapshot manifest.json",
+     "id": "manifest_to_qualification",
+     "status": "evidence_backed",
+     "to": "QualificationReport verdict QUALIFIED"
+    },
+    {
+     "detail": "scripts/run_i1_nautilus_backtest.py pins the hash per symbol and sets snapshot_is_qualified_pin from it; test and roadmap record the same pin",
+     "from": "QualificationReport",
+     "id": "qualification_to_consumer",
+     "status": "evidence_backed",
+     "to": "I1 consumer hash pin and evidence"
+    }
+   ],
+   "publisher": "Binance",
+   "qualification": {
+    "evidence": "i1-ethusdt-2026-12-29.json snapshot_manifest.qualification: verdict QUALIFIED at 1790812800000; BTCUSDT-default qualifier rejects the ETH slice fail-closed",
+    "qualified_as_of_basis": "explicit qualify_snapshot(..., as_of_ms=1790812800000, symbol='ETHUSDT') recorded in i1-ethusdt evidence",
+    "qualified_as_of_ms": 1790812800000,
+    "qualified_as_of_status": "evidence_backed",
+    "qualifier": "advisorai.research.btc_spot.qualify_snapshot",
+    "report": {
+     "cutoff_rules": "bars are UTC days keyed by kline open_time; a bar is complete at decision time T iff close_time_ms < T; every UTC day in [start, end] appears exactly once (24/7 market, no holidays)",
+     "end_date": "2026-09-30",
+     "interval": "1d",
+     "max_close_time_ms": 1790812799999,
+     "qualified_as_of_ms": 1790812800000,
+     "rows": 3332,
+     "snapshot_hash": "e05980989827b01b4c9a000216f4e543116b3f5146113d39ce75e2a73bc3ab67",
+     "source": "binance-public-spot-archive",
+     "start_date": "2017-08-17",
+     "symbol": "ETHUSDT",
+     "timestamp_units": "ms-utc",
+     "verdict": "QUALIFIED"
+    },
+    "verdict": "QUALIFIED"
+   },
+   "source": {
+    "archive_base": "https://data.binance.vision/data/spot/monthly/klines",
+    "archive_range": {
+     "end_month": "2026-09",
+     "expanded_url_pairs_sha256": "3b1e05121fbc97225fb6cecdbf6d491ad8e83892d44a6587dc5f0d842d0ee6f1",
+     "first_pair": {
+      "checksum_url": "https://data.binance.vision/data/spot/monthly/klines/ETHUSDT/1d/ETHUSDT-1d-2017-08.zip.CHECKSUM",
+      "zip_url": "https://data.binance.vision/data/spot/monthly/klines/ETHUSDT/1d/ETHUSDT-1d-2017-08.zip"
+     },
+     "last_pair": {
+      "checksum_url": "https://data.binance.vision/data/spot/monthly/klines/ETHUSDT/1d/ETHUSDT-1d-2026-09.zip.CHECKSUM",
+      "zip_url": "https://data.binance.vision/data/spot/monthly/klines/ETHUSDT/1d/ETHUSDT-1d-2026-09.zip"
+     },
+     "month_count": 110,
+     "start_month": "2017-08"
+    },
+    "checksum_url_template": "https://data.binance.vision/data/spot/monthly/klines/ETHUSDT/1d/ETHUSDT-1d-{year}-{month:02d}.zip.CHECKSUM",
+    "feed_identity_note": "monthly archive only; the public klines API is the separate forward-segment feed and was not used for this frozen snapshot",
+    "publisher_host": "data.binance.vision",
+    "source_id": "binance-public-spot-archive",
+    "zip_url_template": "https://data.binance.vision/data/spot/monthly/klines/ETHUSDT/1d/ETHUSDT-1d-{year}-{month:02d}.zip"
+   },
+   "status": "EVIDENCE_BACKED_PIN_BYTES_OUT_OF_TREE",
+   "symbol": "ETHUSDT",
+   "timestamps": {
+    "bar_event_time_semantics": "UTC day open_time at 00:00:00.000; bar is complete at close_time = open_time + 24h - 1 ms",
+    "coverage_end": "2026-09-30",
+    "coverage_start": "2017-08-17",
+    "max_close_time_ms": 1790812799999,
+    "max_close_time_utc": "2026-09-30T23:59:59.999Z",
+    "owner_or_evidence_acceptance_date": "2026-12-29",
+    "per_bar_first_available_at": "not stored per bar; derived as close_time < decision cutoff (see cutoff_rules)",
+    "qualified_as_of_ms": 1790812800000,
+    "qualified_as_of_utc": "2026-10-01T00:00:00Z",
+    "snapshot_fetched_at": "2026-12-29T15:34:07Z",
+    "snapshot_fetched_at_status": "evidence_backed"
+   }
+  }
+ }
+}
