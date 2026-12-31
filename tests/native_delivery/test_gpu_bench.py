@@ -77,6 +77,10 @@ def test_case_table_covers_profiles() -> None:
 
 
 def _cuda_ttm_ready() -> bool:
+    from gpu_bench_guard import gpu_block_reason
+
+    if gpu_block_reason():
+        return False
     if importlib.util.find_spec("torch") is None:
         return False
     import torch
@@ -87,7 +91,7 @@ def _cuda_ttm_ready() -> bool:
 
 
 @pytest.mark.skipif(
-    not _cuda_ttm_ready(), reason="no CUDA torch or cached TTM-R2 weights (no download in tests)"
+    not _cuda_ttm_ready(), reason="GPU benchmark disabled or CUDA/weights unavailable"
 )
 def test_ttm_r2_cuda_forward_pass(frozen_snapshot: Path) -> None:
     case = next(c for c in gpu_bench.CASES if c.name == "ttm-r2/cuda/fp32")
