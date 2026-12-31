@@ -78,6 +78,7 @@ import hashlib
 import importlib.metadata
 import json
 import resource
+import subprocess
 import sys
 import time
 import uuid
@@ -142,6 +143,7 @@ from advisorai.gates import (  # noqa: E402
     PhaseGateRecord,
     PhaseGateRegistry,
 )
+from advisorai.ledger import LedgerNamespace  # noqa: E402
 from advisorai.ledger.sqlite import SqliteLedgers  # noqa: E402
 from advisorai.orchestration.native import compute_pit_features  # noqa: E402
 from advisorai.portfolio.optimizer import (  # noqa: E402
@@ -169,6 +171,15 @@ from advisorai.research.replay import load_snapshot_bars  # noqa: E402
 
 _NS = uuid5(uuid.NAMESPACE_URL, "advisorai-v3/i9-e2e/v1")
 QUALIFIED_BARS_SHA256 = "1ee07b5b24a5640da47e8be89964daf63a9bee86e18e8488fbf7136a10e53dce"
+# I9-REALDATA join: I6-HERMESCAND #453 artifact on the qualified panel.
+PANEL_FULL_SHA256 = "86183246194fb71274114b5ef98fe713963ffd98825ceb0592ac06a3af1231e3"
+PANEL_SEALED_SHA256 = "61d9d7e80d4486cb0d86128284a41f7bd798840f01db295fc0ced3a5f1520539"
+PANEL_SEAL_END = "2022-12-31"
+PANEL_SYMBOLS = ("SPY", "TLT")
+PANEL_BASELINE = {"SPY": "0.4917", "TLT": "0.5093"}  # #447 momentum DSL
+PANEL_MOMENTUM_DSL = '{"op": "ts_delta", "args": [{"field": "close"}, {"field": "open"}]}'
+HERMESCAND_CANDIDATE_SHA256 = "0e6496885290ca6e0a85b8152402419c590aaf0acbf662c32c7361974506d2b4"
+HERMESCAND_SCORES_SHA256 = "f662b2d009da7e0a4efe557a0c129769abed7503c3fa6d894c37d4eba49b842e"
 REAL_SEC_PIN = "f54d21861643814b9db52c571f64b3d2bbcab710e533162181189eed50b82b46"
 STARTING_CASH = Decimal("100000")
 MAX_ORDER_NOTIONAL = Decimal("100000")
@@ -1022,14 +1033,644 @@ def run_accepted_scenario(
         "registry": reg_ids,
     }
 
+# ---------------------------------------------- I9-REALDATA panel join
+# Joins the real Hermes-emitted candidate artifact from I6-HERMESCAND #453
+# into the I9 gate->Nautilus path on the hash-pinned qualified SPY/TLT
+# panel.  Preregistered in ``docs/evidence/i9-realdata-prereg-2026-12-31.md``
+# (committed before any evaluation).  Reuses the #453 sandbox evaluation and
+# gate rule verbatim, the production ``solve_if_replay_accepted`` gate, and
+# the existing ``_run_execution``/OMS/ledger/reconciliation harness.
+# No synthetic fixture is substituted on either the panel or engine leg.
+def _load_script_module(name: str, rel_path: str):
+    import importlib.util
+
+    path = Path(__file__).resolve().parents[1] / rel_path
+    spec = importlib.util.spec_from_file_location(name, path)
+    assert spec is not None and spec.loader is not None, f"script_module_missing:{rel_path}"
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def _sealed_qualified_panel(panel_dir: Path) -> dict:
+    """Verify the I5-BARS pin and seal SPY/TLT to <=2022-12-31 (fail closed)."""
+    bars_path = panel_dir / "bars.json"
+    raw_bytes = bars_path.read_bytes()
+    full_sha = _sha256(raw_bytes)
+    if full_sha != PANEL_FULL_SHA256:
+        raise ValueError(f"panel bars sha256 mismatch: {full_sha} != {PANEL_FULL_SHA256}")
+    raw = json.loads(raw_bytes.decode("utf-8"))
+    missing = [sym for sym in PANEL_SYMBOLS if sym not in raw]
+    if missing:
+        raise ValueError(f"panel missing symbols: {missing}")
+    sealed = {
+        sym: [row for row in raw[sym] if row["date"] <= PANEL_SEAL_END]
+        for sym in PANEL_SYMBOLS
+    }
+    sealed_payload = json.dumps(sealed, sort_keys=True).encode()
+    sealed_sha = _sha256(sealed_payload)
+    if sealed_sha != PANEL_SEALED_SHA256:
+        raise ValueError(f"panel sealed sha256 mismatch: {sealed_sha} != {PANEL_SEALED_SHA256}")
+    calendar = [row["date"] for row in sealed["SPY"]]
+    if calendar != [row["date"] for row in sealed["TLT"]]:
+        raise ValueError("panel SPY/TLT calendars differ")
+    closes_for_sandbox = {
+        sym: {row["date"]: row["adj_close"] for row in sealed[sym]} for sym in PANEL_SYMBOLS
+    }
+    series = {
+        sym: {
+            "close": tuple(row["adj_close"] for row in sealed[sym]),
+            "open": tuple(row["open"] for row in sealed[sym]),
+        }
+        for sym in PANEL_SYMBOLS
+    }
+    return {
+        "full_snapshot_sha256": full_sha,
+        "sealed_snapshot_sha256": sealed_sha,
+        "seal_end": PANEL_SEAL_END,
+        "symbols": list(PANEL_SYMBOLS),
+        "rows_per_symbol": {sym: len(sealed[sym]) for sym in PANEL_SYMBOLS},
+        "date_span": [calendar[0], calendar[-1]],
+        "calendar": calendar,
+        "closes_for_sandbox": closes_for_sandbox,
+        "series": series,
+        "sealed": sealed,
+    }
+
+
+def _panel_candidate_verdict(panel: dict, candidate_path: Path, *, work_dir: Path,
+                             hermes_venv: Path, hermes_clone: Path,
+                             expected_candidate_sha256: str = HERMESCAND_CANDIDATE_SHA256) -> dict:
+    """AST-validate host-side, execute only in no-network bwrap, score gate."""
+    candidate_bytes = candidate_path.read_bytes()
+    candidate_sha = _sha256(candidate_bytes)
+    if candidate_sha != expected_candidate_sha256:
+        raise ValueError(
+            f"candidate artifact sha256 mismatch: {candidate_sha} != {expected_candidate_sha256}")
+    candidate_source = candidate_bytes.decode("utf-8")
+    pcd = _load_script_module("i9_realdata_pcd", "scripts/run_paper_code_demonstrator.py")
+    i6 = _load_script_module("i9_realdata_i6", "scripts/run_i6_hermescand.py")
+    # Host-side AST validation only; candidate is never executed on the host.
+    pcd.validate_candidate_source(candidate_source)
+    from advisorai.research.autoresearch import require_valid_candidate
+
+    require_valid_candidate(candidate_source)
+    sandbox = i6.run_sandbox_evaluation(
+        candidate_source=candidate_source,
+        calendar=panel["calendar"],
+        closes=panel["closes_for_sandbox"],
+        hermes_venv=hermes_venv,
+        hermes_clone=hermes_clone,
+        work=work_dir / "panel-eval",
+        pcd=pcd,
+    )
+    scores = sandbox.pop("scores", {}) or {}
+    scores_sha = _sha256(json.dumps(scores, sort_keys=True).encode())
+    sandbox_record = {
+        **sandbox,
+        "scores_sha256": scores_sha,
+        "score_counts": {sym: len(scores.get(sym) or {}) for sym in PANEL_SYMBOLS},
+    }
+    if sandbox.get("status") != "completed":
+        raise RuntimeError(f"sandbox evaluation failed: {sandbox.get('failure')}")
+    if scores_sha != HERMESCAND_SCORES_SHA256:
+        raise RuntimeError(
+            f"re-evaluation scores sha mismatch: {scores_sha} != {HERMESCAND_SCORES_SHA256}")
+    per_symbol: dict[str, dict] = {}
+    for sym in PANEL_SYMBOLS:
+        base_rate, base_correct, base_total = i6._hit_rate_dsl(
+            PANEL_MOMENTUM_DSL, panel["series"][sym])
+        if base_rate != PANEL_BASELINE[sym]:
+            raise RuntimeError(f"baseline mismatch {sym}: {base_rate} != {PANEL_BASELINE[sym]}")
+        rate, correct, total = i6._hit_rate_candidate(
+            scores.get(sym) or {}, panel["series"][sym], panel["calendar"])
+        approved = float(rate) > float(base_rate) and float(rate) >= 0.6
+        per_symbol[sym] = {
+            "hit_rate": rate,
+            "correct": correct,
+            "predictions": total,
+            "baseline_hit_rate": base_rate,
+            "baseline_correct": base_correct,
+            "baseline_predictions": base_total,
+            "approved": approved,
+        }
+    accepted = all(per_symbol[sym]["approved"] for sym in PANEL_SYMBOLS)
+    return {
+        "candidate_sha256": candidate_sha,
+        "candidate_path": str(candidate_path),
+        "candidate_source": candidate_source,
+        "ast_validation": "passed",
+        "sandbox_evaluation": sandbox_record,
+        "symbols": per_symbol,
+        "accepted": accepted,
+    }
+
+
+def _panel_pit_features(panel: dict):
+    """Real Hamilton PIT features over sealed SPY bars (date+1d UTC close)."""
+    from advisorai.features.hamilton_graph import FrozenBar
+
+    rows = panel["sealed"]["SPY"]
+    bars = tuple(
+        FrozenBar(
+            close_time=datetime.fromisoformat(row["date"]).replace(tzinfo=UTC) + timedelta(days=1),
+            close=float(row["adj_close"]),
+            available_at=datetime.fromisoformat(row["date"]).replace(tzinfo=UTC) + timedelta(days=1),
+        )
+        for row in rows
+    )
+    last_date = datetime.fromisoformat(rows[-1]["date"]).replace(tzinfo=UTC)
+    cutoff = last_date + timedelta(days=2)
+    return compute_pit_features(bars, cutoff), cutoff
+
+
+def _execution_economics(exec_out: dict) -> dict:
+    result = exec_out["result"]
+    return {
+        "bars_processed": result.bars_processed,
+        "planned_order_ids": [str(p) for p in result.planned_order_ids],
+        "submitted_client_order_ids": list(result.submitted_client_order_ids),
+        "risk_rejected_order_ids": [str(p) for p in result.risk_rejected_order_ids],
+        "gate": {str(k): v for k, v in exec_out["gate"].items()},
+        "fills": [
+            {"venue_fill_id": f.venue_fill_id, "client_order_id": f.client_order_id,
+             "side": f.side, "quantity": str(f.quantity), "price": str(f.price),
+             "fee": str(f.fee)}
+            for f in result.fills
+        ],
+        "final_cash_usdt": str(result.final_cash_usdt),
+        "expected_cash_usdt": str(exec_out["expected_cash"]),
+        "ledger_cash_usdt": str(exec_out["local_snap"].cash),
+        "reconciled": exec_out["reconciliation"].reconciled,
+        "discrepancies": list(exec_out["reconciliation"].discrepancies),
+        "reconciliation_id": str(exec_out["reconciliation"].artifact_id),
+    }
+
+
+def _registry_restart_retrieval(registry_path: Path, ids: dict[str, str]) -> dict:
+    """Fresh Python process opens the existing registry and reads ids back."""
+    code = (
+        "import json, os, sys\n"
+        "from pathlib import Path\n"
+        "cfg = json.loads(sys.argv[1])\n"
+        "sys.path.insert(0, cfg['src'])\n"
+        "from uuid import UUID\n"
+        "from advisorai.research.registry import ResearchRegistry\n"
+        "reg = ResearchRegistry(Path(cfg['registry']))\n"
+        "out = {}\n"
+        "for k, i in cfg['ids'].items():\n"
+        "    rec = reg.get(UUID(i))\n"
+        "    out[k] = None if rec is None else {\n"
+        "        'artifact_id': str(rec.artifact_id),\n"
+        "        'status': getattr(getattr(rec, 'status', None), 'value', None),\n"
+        "        'approved': getattr(rec, 'approved', None),\n"
+        "    }\n"
+        "print(json.dumps({'pid': os.getpid(), 'retrieved': out,\n"
+        "    'counts': {t: reg.count(t) for t in ('hypothesis','factor','experiment','validation')}},\n"
+        "    sort_keys=True))\n"
+    )
+    cfg = json.dumps({
+        "src": str(Path(__file__).resolve().parents[1] / "src"),
+        "registry": str(registry_path),
+        "ids": ids,
+    })
+    done = subprocess.run([sys.executable, "-c", code, cfg], capture_output=True, text=True,
+                          timeout=120, check=True)
+    return json.loads(done.stdout.strip().splitlines()[-1])
+
+
+def _nautilus_version(exec_out: dict) -> str:
+    return str(exec_out["result"].nautilus_version)
+
+
+def run_realdata_join(work_dir: Path, *, panel_snapshot: Path, hermes_candidate: Path,
+                      hermes_venv: Path, hermes_clone: Path,
+                      btc_dir: Path | None = None) -> dict:
+    """I9-REALDATA: #453 Hermes artifact -> qualified-panel gate -> Nautilus.
+
+    Panel verdict drives the production replay gate; the engine leg is the
+    existing I9 harness on the qualified BTCUSDT window (asserted QUALIFIED,
+    no fixture fallback).  Records determinism, restart, cash identity and
+    reconciliation; persists accept or reject in the existing registry.
+    """
+    started = time.perf_counter()
+    work_dir.mkdir(parents=True, exist_ok=True)
+    panel = _sealed_qualified_panel(panel_snapshot)
+    verdict = _panel_candidate_verdict(
+        panel, hermes_candidate, work_dir=work_dir,
+        hermes_venv=hermes_venv, hermes_clone=hermes_clone)
+    candidate_sha = verdict["candidate_sha256"]
+    run_key = _sha256(
+        f"i9-realdata-v1:{panel['sealed_snapshot_sha256']}:{candidate_sha}".encode())
+    features, cutoff = _panel_pit_features(panel)
+
+    from advisorai.decision import DecisionProposal
+
+    proposal = DecisionProposal(
+        mission_id=_uid(run_key, "mission"),
+        snapshot_id=_uid(run_key, "snapshot"),
+        model_artifact_id=_uid(run_key, "model"),
+        stance=DecisionStance.LONG,
+        calibrated_confidence=Decimal("0.6"),
+        uncertainty=Decimal("0.3"),
+        horizon="daily-panel-replay",
+        evidence_ids=(_uid(run_key, "panel-evidence"),),
+        expires_at=datetime(2030, 1, 1, tzinfo=UTC),
+        abstained=False,
+    ).model_copy(update={"artifact_id": _uid(run_key, "proposal")})
+    opt_snapshot_id = (
+        f"i9:{panel['sealed_snapshot_sha256']}:{proposal.artifact_id}:{candidate_sha}")
+    problem = build_optimizer_problem(
+        ticker="SPY", features=features, snapshot_id=opt_snapshot_id, as_of=cutoff)
+    gated = solve_if_replay_accepted(
+        problem, enabled=True, replay_approved=verdict["accepted"], replay_hash=candidate_sha)
+    candidate = gated.candidate
+    recheck = recheck_candidate(candidate, problem) if candidate is not None else ()
+    assert not recheck, recheck
+    if gated.invoked:
+        assert candidate is not None
+
+    # Engine leg: existing I9 harness on qualified BTCUSDT window, no fixture.
+    window, bars_hash, bars_label = _btc_window(work_dir / "exec", btc_dir)
+    if bars_label != "QUALIFIED" or bars_hash != QUALIFIED_BARS_SHA256:
+        raise RuntimeError(
+            f"qualified BTCUSDT window required (no fixture fallback); "
+            f"got {bars_label} {bars_hash}")
+    instrument = InstrumentIdentity(canonical_id=INSTRUMENT_ID, asset_class=AssetClass.CRYPTO,
+                                   venue="approved-venue", venue_symbol="BTCUSDT",
+                                   base_asset="BTC", quote_asset="USDT")
+    main_oid = _uid(run_key, "order:main")
+    probe_oid = _uid(run_key, "order:risk-reject-probe")
+
+    def _prior_close(trigger: int) -> Decimal:
+        return Decimal(str(window[trigger - 1]["adj_close"])).quantize(Decimal("0.01"))
+
+    sized_quantity: Decimal | None = None
+    target_portfolio_id: UUID | None = None
+    if candidate is not None:
+        trigger_price = _prior_close(10)
+        builder = TargetPortfolioBuilder()
+        targets = sized_targets_from_weights(
+            weights={instrument: Decimal(str(candidate.weights[0]))},
+            equity=STARTING_CASH, marks={INSTRUMENT_ID: trigger_price},
+            cost_bps=(builder.fee_bps + builder.spread_bps + builder.impact_bps))
+        built = builder.build(
+            snapshot=Snapshot(as_of=cutoff, purpose="i9-realdata-panel-gate",
+                              observation_ids=(_uid(run_key, "panel-evidence"),)),
+            account=AccountState(cash=STARTING_CASH, as_of=window[9]["_close_dt"]),
+            targets=targets, marks={INSTRUMENT_ID: trigger_price},
+            constraints=PortfolioConstraints(
+                max_position_notional=MAX_ORDER_NOTIONAL,
+                max_gross_notional=MAX_ORDER_NOTIONAL),
+            construction_method="i9-realdata-optimizer-weights-v1",
+            risk_constraints_version="risk-v1")
+        target_portfolio_id = built.artifact_id
+        sized_quantity = built.positions[0].target_quantity
+    planned_main = planned_orders_for(
+        proposal=proposal, quantity=sized_quantity, main_order_id=main_oid)
+    if candidate is not None and not planned_main:
+        raise RuntimeError(
+            f"I9-REALDATA: gate accepted but planned_orders_for returned none "
+            f"(sized_quantity={sized_quantity})")
+    probe_price = _prior_close(20)
+    probe_qty = ((MAX_ORDER_NOTIONAL * 3) / probe_price).quantize(
+        Decimal("0.0001"), rounding=ROUND_DOWN)
+    planned_probe = PlannedNativeOrder(advisor_order_id=probe_oid, side="buy",
+                                       quantity=probe_qty, trigger_bar_index=20)
+    planned = (*planned_main, planned_probe)
+    orders = {
+        probe_oid: _make_order(oid=probe_oid, run_key=run_key, side="buy", qty=probe_qty,
+                               price=probe_price, ts=window[19]["_close_dt"], instrument=instrument),
+    }
+    if planned_main:
+        orders[main_oid] = _make_order(
+            oid=main_oid, run_key=run_key, side="buy", qty=planned_main[0].quantity,
+            price=_prior_close(10), ts=window[9]["_close_dt"], instrument=instrument)
+
+    exec_dir = work_dir / "exec"
+    exec_out = _run_execution(exec_dir, window=window, planned=planned,
+                              orders=orders, run_key=run_key)
+    economics = _execution_economics(exec_out)
+    assert Decimal(economics["final_cash_usdt"]) == Decimal(economics["expected_cash_usdt"])
+    assert Decimal(economics["ledger_cash_usdt"]) == Decimal(economics["expected_cash_usdt"])
+    assert economics["reconciled"] is True and economics["discrepancies"] == []
+    if candidate is None:
+        assert economics["submitted_client_order_ids"] == []
+        assert economics["fills"] == []
+        assert economics["risk_rejected_order_ids"] == [str(probe_oid)]
+        assert economics["gate"][str(probe_oid)] is False
+
+    # Determinism: second independent gate->Nautilus execution run.
+    exec_out2 = _run_execution(work_dir / "exec-determinism", window=window, planned=planned,
+                               orders=orders, run_key=run_key)
+    economics2 = _execution_economics(exec_out2)
+    determinism_fields = (
+        "bars_processed", "planned_order_ids", "submitted_client_order_ids",
+        "risk_rejected_order_ids", "gate", "fills", "final_cash_usdt",
+        "expected_cash_usdt", "ledger_cash_usdt", "reconciled", "discrepancies")
+    determinism_equal = all(economics[k] == economics2[k] for k in determinism_fields)
+    assert determinism_equal, "determinism second-run mismatch"
+
+    # Restart leg: rehydrate OMS/ledger from SQLite; replay plan refused.
+    ledgers2 = SqliteLedgers(exec_dir / "ledgers.sqlite3")
+    oms2 = OrderManager(ledgers2, PaperVenueAdapter())
+    account2 = AccountLedger(
+        ledgers2, AccountState(cash=STARTING_CASH, as_of=window[0]["_close_dt"]))
+    order_counts_before = (
+        len(ledgers2.events(LedgerNamespace.ORDER)),
+        len(ledgers2.events(LedgerNamespace.ACCOUNT)),
+    )
+    hydrated_orders = {str(oid): order.state.value for oid, order in oms2.orders.items()}
+    hydrated_fill_count = len(oms2.fills)
+    cash_before_replay = account2.account.cash
+    known = set(oms2.orders)
+    replay = run_nautilus_backtest(
+        window, planned_orders=planned,
+        risk_gate=lambda oid, p, t: oid not in known, starting_cash_usdt=STARTING_CASH)
+    order_counts_after = (
+        len(ledgers2.events(LedgerNamespace.ORDER)),
+        len(ledgers2.events(LedgerNamespace.ACCOUNT)),
+    )
+    restart = {
+        "hydrated_order_count": len(oms2.orders),
+        "hydrated_order_states": hydrated_orders,
+        "hydrated_fill_count": hydrated_fill_count,
+        "hydrated_cash_usdt": str(cash_before_replay),
+        "replay_planned_order_ids": [str(p.advisor_order_id) for p in planned],
+        "replay_submitted_client_order_ids": list(replay.submitted_client_order_ids),
+        "replay_risk_rejected_order_ids": [str(p) for p in replay.risk_rejected_order_ids],
+        "replay_fills": [f.venue_fill_id for f in replay.fills],
+        "replay_bars_processed": replay.bars_processed,
+        "cash_after_replay_usdt": str(account2.account.cash),
+        "cash_unchanged_by_replay": account2.account.cash == cash_before_replay,
+        "ledger_event_counts_before": list(order_counts_before),
+        "ledger_event_counts_after": list(order_counts_after),
+        "no_duplicate_ledger_events": order_counts_before == order_counts_after,
+    }
+    assert restart["replay_submitted_client_order_ids"] == []
+    assert restart["replay_fills"] == []
+    assert restart["cash_unchanged_by_replay"] is True
+    assert restart["no_duplicate_ledger_events"] is True
+
+    # Registry outcome (existing ResearchRegistry; deterministic ids).
+    registry = ResearchRegistry(work_dir / "research.sqlite3")
+    hyp_id = _uid(run_key, "hypothesis")
+    factor_id = _uid(run_key, "factor")
+    exp_id = _uid(run_key, "experiment")
+    val_id = _uid(run_key, "validation")
+    run_id = run_key[:12]
+    accepted = bool(verdict["accepted"])
+    panel_label = "QUALIFIED_I5_BARS_SPY_TLT_SEALED<=2022-12-31"
+    registry.store(HypothesisCard(
+        artifact_id=hyp_id, created_at=cutoff,
+        economic_rationale=(
+            f"run_id {run_id}: I6-HERMESCAND #453 real Hermes-emitted candidate "
+            f"score(series, calendar, idx) re-evaluated on the sealed qualified SPY/TLT panel; "
+            f"verdict feeds the I9 production replay gate."),
+        universe="SPY,TLT-sealed<=2022-12-31",
+        horizon="daily-panel; sign hit-rate vs next-bar (adj_close-open)",
+        point_in_time_inputs=("panel_sealed_bars", "sandbox_pit_sliced_scores"),
+        baseline="momentum DSL ts_delta(close,open) hit rate per symbol (#447)",
+        preregistered_plan=(
+            "docs/evidence/i9-realdata-prereg-2026-12-31.md; gate verbatim #453/#447: "
+            "rate > baseline and rate >= 0.6 per symbol; accepted iff both SPY and TLT"),
+        failure_modes=("rejected expectation on mom/vol sign", "AAPL gap G1; inherited G2-G7"),
+        owner="i9-realdata", expires_at=datetime(2027, 6, 1, tzinfo=UTC)),
+        record_type="hypothesis")
+    registry.store(CandidateFactorArtifact(
+        artifact_id=factor_id, created_at=cutoff,
+        dsl_ast_hash=candidate_sha, dsl_source=verdict["candidate_source"],
+        lineage=(
+            f"hermes-artifact:{candidate_sha}",
+            "i6-hermescand:experiment:e2605c75-8c5d-5e4f-a3bf-5a37ee185d20",
+            f"panel:etf-daily-2015-2025-v1:{panel['full_snapshot_sha256']}",
+            f"sealed:{panel['sealed_snapshot_sha256']}",
+            f"hypothesis:{hyp_id}",
+        ),
+        feature_versions=("hermes-candidate-python-v1", "adj_close-as-close-v1"),
+        lookbacks=(252, 60), universe="SPY,TLT-sealed<=2022-12-31",
+        hypothesis_card_id=hyp_id,
+        status=ArtifactStatus.VALIDATED if accepted else ArtifactStatus.REJECTED),
+        record_type="factor")
+    registry.link(hyp_id, factor_id, "hypothesis_proposes_factor")
+    stage_labels = {
+        "panel": panel_label,
+        "btc_bars": bars_label,
+        "candidate": "REAL_HERMES_EMITTED_ARTIFACT_I6_HERMESCAND_453",
+        "council": "not_run_no_llm_in_panel_join",
+        "synthetic_fixtures": False,
+    }
+    experiment = ExperimentArtifact(
+        artifact_id=exp_id, created_at=cutoff, candidate_id=factor_id,
+        code_hash=_sha256(Path(__file__).read_bytes()),
+        data_snapshot_hash=panel["sealed_snapshot_sha256"],
+        environment_hash=_sha256(f"i9-realdata:{_nautilus_version(exec_out)}".encode()),
+        windows=("sealed<=2022-12-31", "btc-60bar-qualified-window"),
+        trial_count=1,
+        status=ArtifactStatus.VALIDATED if accepted else ArtifactStatus.REJECTED,
+        metrics={
+            "run_id": run_id,
+            "candidate_sha256": candidate_sha,
+            "scores_sha256": verdict["sandbox_evaluation"]["scores_sha256"],
+            "panel_full_snapshot_sha256": panel["full_snapshot_sha256"],
+            "panel_sealed_snapshot_sha256": panel["sealed_snapshot_sha256"],
+            "SPY_candidate_hit_rate": verdict["symbols"]["SPY"]["hit_rate"],
+            "SPY_baseline_hit_rate": verdict["symbols"]["SPY"]["baseline_hit_rate"],
+            "SPY_approved": str(verdict["symbols"]["SPY"]["approved"]),
+            "TLT_candidate_hit_rate": verdict["symbols"]["TLT"]["hit_rate"],
+            "TLT_baseline_hit_rate": verdict["symbols"]["TLT"]["baseline_hit_rate"],
+            "TLT_approved": str(verdict["symbols"]["TLT"]["approved"]),
+            "gate_accepted": str(accepted),
+            "optimizer_invoked": str(gated.invoked),
+            "optimizer_no_trade_reason": gated.no_trade_reason or "",
+            "optimizer_replay_hash": gated.replay_hash,
+            "optimizer_problem_hash": problem_hash(problem),
+            "optimizer_input_hash": candidate.input_hash if candidate else "none-replay-rejected",
+            "sized_target_portfolio_id": str(target_portfolio_id) if target_portfolio_id else "none",
+            "main_order_id": str(main_oid),
+            "risk_probe_order_id": str(probe_oid),
+            "submitted_client_order_ids": ",".join(economics["submitted_client_order_ids"]),
+            "venue_fill_ids": ",".join(f["venue_fill_id"] for f in economics["fills"]),
+            "reconciliation_id": economics["reconciliation_id"],
+            "reconciliation_reconciled": str(economics["reconciled"]),
+            "determinism_second_run_equal": str(determinism_equal),
+            "restart_cash_unchanged_by_replay": str(restart["cash_unchanged_by_replay"]),
+            "restart_no_duplicate_ledger_events": str(restart["no_duplicate_ledger_events"]),
+            "stage_labels": json.dumps(stage_labels, sort_keys=True),
+            "trading_authority": "none",
+        })
+    registry.store(experiment, record_type="experiment")
+    registry.link(factor_id, exp_id, "factor_tested_by_experiment")
+    approved = bool(accepted and economics["reconciled"])
+    registry.store(ValidationReport(
+        artifact_id=val_id, created_at=cutoff, experiment_id=exp_id,
+        leakage_check=(
+            "candidate AST-validated host-side and never executed on host; "
+            "executed only in no-network bwrap on PIT-sliced sealed panel; "
+            "2023+ bars never scored"),
+        temporal_validation=(
+            "sealed <=2022-12-31; sign vs next-bar only; pre-registered gate re-evaluation "
+            "reproduces #453 scores sha"),
+        multiple_testing="one preregistered artifact, one re-evaluation, no sweep/tuning",
+        independent_replay=(
+            f"scores sha={verdict['sandbox_evaluation']['scores_sha256']} equals #453; "
+            f"baselines re-derived and equal (#447); optimizer invoked={gated.invoked}; "
+            f"engine cash==expected==ledger; reconciliation={economics['reconciled']}; "
+            f"determinism={determinism_equal}; restart_unchanged={restart['cash_unchanged_by_replay']}"),
+        stability="deterministic ids from sealed panel + candidate sha; double-run equal",
+        portfolio_incrementality=(
+            "no trading authority; gate rejected candidate (typed no-trade)" if not accepted
+            else "production gate invoked solver and sizing; qualification/bounds unchanged"),
+        approved=approved,
+        rationale=(
+            f"run_id {run_id} accepted={accepted}; gate accepted={accepted}; "
+            f"optimizer invoked={gated.invoked}; reconciliation={economics['reconciled']}")),
+        record_type="validation")
+    registry.link(exp_id, val_id, "experiment_validated_by")
+    reg_ids = {"hypothesis_id": str(hyp_id), "factor_id": str(factor_id),
+               "experiment_id": str(exp_id), "validation_id": str(val_id)}
+    restart_registry = _registry_restart_retrieval(work_dir / "research.sqlite3", reg_ids)
+
+    inspected = {
+        "can_accepted_path_consume_real_artifact_as_is": False,
+        "accepted_path": "scripts/run_i9_e2e.py run_i9 stage 4-5 + run_accepted_scenario",
+        "reasons": [
+            "run_i9 stage 4 uses the native Hermes builder (run_hermes_builder) emitting a "
+            "Factor DSL expression; the #453 artifact is a Python score(series, calendar, idx) "
+            "function, so dsl.parse/_hit_rate cannot consume it.",
+            "run_accepted_scenario is a hard-coded labeled synthetic fixture "
+            "(expected_dsl negate_delta over _ACCEPTED_CLOSES) and accepts no external "
+            "candidate artifact.",
+            "solve_if_replay_accepted consumes only replay_approved bool + 64-hex hash; "
+            "this runner supplies the verdict+hash join, but the accepted path's optimizer "
+            "problem comes from build_optimizer_problem and weights from CVXPY, not from the "
+            "candidate's per-symbol scores (no score->weights join exists).",
+        ],
+        "candidate_accepted_on_qualified_panel": accepted,
+        "accepted_path_on_real_panel_blocked": not accepted,
+        "exact_gap": (
+            "No accepted Hermes-emitted candidate exists on the qualified SPY/TLT panel: "
+            "#453 candidate rejected (SPY 0.5229 < 0.6; TLT 0.4874 < baseline 0.5093) and "
+            "#447 bounded-cycle candidates all rejected; this re-evaluation reproduces the "
+            "rejection. The accepted path on real panel data is therefore unproven "
+            "(no fabrication/tuning). In addition, even on accept the accepted path consumes "
+            "only the gate verdict+hash, not the candidate's scores; a score->weights join "
+            "would be required to claim the accepted path consumes the artifact itself."
+            if not accepted else "accepted: gate invoked the production optimizer/sizing path"),
+    }
+    manifest = {
+        "item": "I9-REALDATA",
+        "label": "I9-REALDATA: #453 real Hermes-emitted artifact joined into I9 gate->Nautilus on qualified panel",
+        "run_key": run_key,
+        "stage_labels": stage_labels,
+        "panel": {
+            "full_snapshot_sha256": panel["full_snapshot_sha256"],
+            "sealed_snapshot_sha256": panel["sealed_snapshot_sha256"],
+            "seal_end": panel["seal_end"],
+            "symbols": panel["symbols"],
+            "rows_per_symbol": panel["rows_per_symbol"],
+            "date_span": panel["date_span"],
+        },
+        "candidate": {
+            "artifact_path": str(hermes_candidate),
+            "sha256": candidate_sha,
+            "ast_validation": verdict["ast_validation"],
+            "source_origin": "REAL Hermes-emitted artifact from I6-HERMESCAND #453",
+        },
+        "sandbox_evaluation": verdict["sandbox_evaluation"],
+        "gate": {
+            "rule": "per symbol: rate > baseline and rate >= 0.6; accepted iff BOTH SPY and TLT approved",
+            "verdict_symbols": verdict["symbols"],
+            "accepted": accepted,
+        },
+        "optimizer": {
+            "invoked": gated.invoked,
+            "replay_approved": gated.replay_approved,
+            "replay_hash": gated.replay_hash,
+            "no_trade_reason": gated.no_trade_reason,
+            "problem_hash": problem_hash(problem),
+            "snapshot_id": opt_snapshot_id,
+            "input_hash": candidate.input_hash if candidate else None,
+            "weights": list(candidate.weights) if candidate else None,
+            "solver": candidate.solver if candidate else None,
+            "solver_status": candidate.solver_status if candidate else None,
+            "recheck": list(recheck),
+            "sized_quantity": str(sized_quantity) if sized_quantity is not None else None,
+            "target_portfolio_id": str(target_portfolio_id) if target_portfolio_id else None,
+            "pit_features": {k: (float(v) if isinstance(v, (int, float)) else v)
+                             for k, v in features.items()},
+        },
+        "execution": {
+            "nautilus_version": exec_out["result"].nautilus_version,
+            "engine_class": exec_out["result"].engine_class,
+            "bars_hash": bars_hash,
+            "bars_label": bars_label,
+            "window": {"bars": len(window), "first_date": str(window[0]["date"]),
+                       "last_date": str(window[-1]["date"])},
+            **economics,
+        },
+        "determinism": {
+            "second_run_equal": determinism_equal,
+            "fields_compared": list(determinism_fields),
+        },
+        "restart": restart,
+        "registry": {
+            **reg_ids,
+            "run_id": run_id,
+            "validation_approved": approved,
+            "fresh_process_retrieval": restart_registry,
+        },
+        "accepted_path_inspection": inspected,
+        "accepted_scenario_not_run": (
+            "run_i9_e2e.run_accepted_scenario is a labeled synthetic fixture and was NOT "
+            "substituted for real-panel evidence"),
+        "resources": {"elapsed_s": round(time.perf_counter() - started, 3),
+                      "max_rss_kb": resource.getrusage(resource.RUSAGE_SELF).ru_maxrss},
+        "gaps": [
+            "accepted-path-on-real-panel unproven: no accepted Hermes candidate exists on the "
+            "qualified panel (rejected path only; no fabrication/tuning)",
+            "accepted path consumes gate verdict+hash only, not candidate per-symbol scores "
+            "(no score->weights join)",
+            "Nautilus execution leg is the existing qualified BTCUSDT spot window (pinned "
+            "USDT-pair engine translation); it is not an SPY/TLT ETF venue route",
+            "AAPL gap G1 omitted; I5 G2-G7 inherited; no venue/paper admission",
+            "council/live-LLM stage not run in this panel join; no trading authority",
+        ],
+    }
+    (work_dir / "manifest.json").write_text(json.dumps(manifest, sort_keys=True, indent=2))
+    return manifest
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--work-dir", type=Path, default=Path("/tmp/i9-e2e-evidence"))
     parser.add_argument("--sec-dir", type=Path, default=None)
     parser.add_argument("--btc-dir", type=Path, default=None)
+    parser.add_argument("--panel-snapshot", type=Path, default=None,
+                        help="Qualified etf-daily-2015-2025-v1 snapshot dir (I9-REALDATA mode)")
+    parser.add_argument("--hermes-candidate", type=Path, default=None,
+                        help="#453 Hermes candidate artifact path (I9-REALDATA mode)")
+    parser.add_argument("--hermes-venv", type=Path,
+                        default=Path("/home/maaro/omp-campaign3-data/hermes-smoke-venv"))
+    parser.add_argument("--hermes-clone", type=Path,
+                        default=Path.home() / "advisorai-external" / "hermes-agent")
+    parser.add_argument("--evidence-out", type=Path, default=None,
+                        help="Optional path to write the manifest JSON (e.g. docs/evidence/...json)")
     args = parser.parse_args()
-    print(json.dumps(run_i9(args.work_dir, sec_dir=args.sec_dir, btc_dir=args.btc_dir),
-                     sort_keys=True, indent=2))
+    if args.panel_snapshot is not None or args.hermes_candidate is not None:
+        if args.panel_snapshot is None or args.hermes_candidate is None:
+            parser.error("--panel-snapshot and --hermes-candidate must be given together")
+        manifest = run_realdata_join(
+            args.work_dir, panel_snapshot=args.panel_snapshot,
+            hermes_candidate=args.hermes_candidate,
+            hermes_venv=args.hermes_venv, hermes_clone=args.hermes_clone,
+            btc_dir=args.btc_dir)
+    else:
+        manifest = run_i9(args.work_dir, sec_dir=args.sec_dir, btc_dir=args.btc_dir)
+    if args.evidence_out is not None:
+        args.evidence_out.parent.mkdir(parents=True, exist_ok=True)
+        args.evidence_out.write_text(json.dumps(manifest, sort_keys=True, indent=2) + "\n")
+    print(json.dumps(manifest, sort_keys=True, indent=2))
 
 
 if __name__ == "__main__":

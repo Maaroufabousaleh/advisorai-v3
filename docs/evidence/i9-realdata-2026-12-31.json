@@ -1,0 +1,238 @@
+{
+  "accepted_path_inspection": {
+    "accepted_path": "scripts/run_i9_e2e.py run_i9 stage 4-5 + run_accepted_scenario",
+    "accepted_path_on_real_panel_blocked": true,
+    "can_accepted_path_consume_real_artifact_as_is": false,
+    "candidate_accepted_on_qualified_panel": false,
+    "exact_gap": "No accepted Hermes-emitted candidate exists on the qualified SPY/TLT panel: #453 candidate rejected (SPY 0.5229 < 0.6; TLT 0.4874 < baseline 0.5093) and #447 bounded-cycle candidates all rejected; this re-evaluation reproduces the rejection. The accepted path on real panel data is therefore unproven (no fabrication/tuning). In addition, even on accept the accepted path consumes only the gate verdict+hash, not the candidate's scores; a score->weights join would be required to claim the accepted path consumes the artifact itself.",
+    "reasons": [
+      "run_i9 stage 4 uses the native Hermes builder (run_hermes_builder) emitting a Factor DSL expression; the #453 artifact is a Python score(series, calendar, idx) function, so dsl.parse/_hit_rate cannot consume it.",
+      "run_accepted_scenario is a hard-coded labeled synthetic fixture (expected_dsl negate_delta over _ACCEPTED_CLOSES) and accepts no external candidate artifact.",
+      "solve_if_replay_accepted consumes only replay_approved bool + 64-hex hash; this runner supplies the verdict+hash join, but the accepted path's optimizer problem comes from build_optimizer_problem and weights from CVXPY, not from the candidate's per-symbol scores (no score->weights join exists)."
+    ]
+  },
+  "accepted_scenario_not_run": "run_i9_e2e.run_accepted_scenario is a labeled synthetic fixture and was NOT substituted for real-panel evidence",
+  "candidate": {
+    "artifact_path": "docs/evidence/i6-hermescand-candidate-2026-12-31.py",
+    "ast_validation": "passed",
+    "sha256": "0e6496885290ca6e0a85b8152402419c590aaf0acbf662c32c7361974506d2b4",
+    "source_origin": "REAL Hermes-emitted artifact from I6-HERMESCAND #453"
+  },
+  "determinism": {
+    "fields_compared": [
+      "bars_processed",
+      "planned_order_ids",
+      "submitted_client_order_ids",
+      "risk_rejected_order_ids",
+      "gate",
+      "fills",
+      "final_cash_usdt",
+      "expected_cash_usdt",
+      "ledger_cash_usdt",
+      "reconciled",
+      "discrepancies"
+    ],
+    "second_run_equal": true
+  },
+  "execution": {
+    "bars_hash": "1ee07b5b24a5640da47e8be89964daf63a9bee86e18e8488fbf7136a10e53dce",
+    "bars_label": "QUALIFIED",
+    "bars_processed": 60,
+    "discrepancies": [],
+    "engine_class": "nautilus_trader.backtest.engine.BacktestEngine",
+    "expected_cash_usdt": "100000",
+    "fills": [],
+    "final_cash_usdt": "100000.00000000",
+    "gate": {
+      "673ba0a4-db5f-5ab8-add8-1b796f1f96ef": false
+    },
+    "ledger_cash_usdt": "100000",
+    "nautilus_version": "1.231.0",
+    "planned_order_ids": [
+      "673ba0a4-db5f-5ab8-add8-1b796f1f96ef"
+    ],
+    "reconciled": true,
+    "reconciliation_id": "e936a3bc-1128-50b6-902b-428a88691183",
+    "risk_rejected_order_ids": [
+      "673ba0a4-db5f-5ab8-add8-1b796f1f96ef"
+    ],
+    "submitted_client_order_ids": [],
+    "window": {
+      "bars": 60,
+      "first_date": "2026-08-02",
+      "last_date": "2026-09-30"
+    }
+  },
+  "gaps": [
+    "accepted-path-on-real-panel unproven: no accepted Hermes candidate exists on the qualified panel (rejected path only; no fabrication/tuning)",
+    "accepted path consumes gate verdict+hash only, not candidate per-symbol scores (no score->weights join)",
+    "Nautilus execution leg is the existing qualified BTCUSDT spot window (pinned USDT-pair engine translation); it is not an SPY/TLT ETF venue route",
+    "AAPL gap G1 omitted; I5 G2-G7 inherited; no venue/paper admission",
+    "council/live-LLM stage not run in this panel join; no trading authority"
+  ],
+  "gate": {
+    "accepted": false,
+    "rule": "per symbol: rate > baseline and rate >= 0.6; accepted iff BOTH SPY and TLT approved",
+    "verdict_symbols": {
+      "SPY": {
+        "approved": false,
+        "baseline_correct": 976,
+        "baseline_hit_rate": "0.4917",
+        "baseline_predictions": 1985,
+        "correct": 915,
+        "hit_rate": "0.5229",
+        "predictions": 1750
+      },
+      "TLT": {
+        "approved": false,
+        "baseline_correct": 1012,
+        "baseline_hit_rate": "0.5093",
+        "baseline_predictions": 1987,
+        "correct": 853,
+        "hit_rate": "0.4874",
+        "predictions": 1750
+      }
+    }
+  },
+  "item": "I9-REALDATA",
+  "label": "I9-REALDATA: #453 real Hermes-emitted artifact joined into I9 gate->Nautilus on qualified panel",
+  "optimizer": {
+    "input_hash": null,
+    "invoked": false,
+    "no_trade_reason": "replay verdict rejected candidate 0e6496885290ca6e0a85b8152402419c590aaf0acbf662c32c7361974506d2b4; optimizer not invoked (typed no-trade)",
+    "pit_features": {
+      "bar_count": 2014.0,
+      "lagged_close": 365.731018,
+      "last_close": 364.767639,
+      "momentum_3": 0.0027006377255267555,
+      "return_1": -0.002634118936010066,
+      "rolling_mean_3": 363.254242,
+      "rolling_volatility_3": 0.012682467554637008
+    },
+    "problem_hash": "b0f6093ba23c6fcad8ab5964602fbe4db7a2ab40d9359d717abbe1367962f402",
+    "recheck": [],
+    "replay_approved": false,
+    "replay_hash": "0e6496885290ca6e0a85b8152402419c590aaf0acbf662c32c7361974506d2b4",
+    "sized_quantity": null,
+    "snapshot_id": "i9:61d9d7e80d4486cb0d86128284a41f7bd798840f01db295fc0ced3a5f1520539:559b3a76-a654-500d-a4bd-a4743aa991a8:0e6496885290ca6e0a85b8152402419c590aaf0acbf662c32c7361974506d2b4",
+    "solver": null,
+    "solver_status": null,
+    "target_portfolio_id": null,
+    "weights": null
+  },
+  "panel": {
+    "date_span": [
+      "2015-01-02",
+      "2022-12-30"
+    ],
+    "full_snapshot_sha256": "86183246194fb71274114b5ef98fe713963ffd98825ceb0592ac06a3af1231e3",
+    "rows_per_symbol": {
+      "SPY": 2014,
+      "TLT": 2014
+    },
+    "seal_end": "2022-12-31",
+    "sealed_snapshot_sha256": "61d9d7e80d4486cb0d86128284a41f7bd798840f01db295fc0ced3a5f1520539",
+    "symbols": [
+      "SPY",
+      "TLT"
+    ]
+  },
+  "registry": {
+    "experiment_id": "911716a1-aae8-5845-bb46-c15d04cd76b0",
+    "factor_id": "30cdb2fd-799b-5ab4-9122-467ccc25f18e",
+    "fresh_process_retrieval": {
+      "counts": {
+        "experiment": 1,
+        "factor": 1,
+        "hypothesis": 1,
+        "validation": 1
+      },
+      "pid": 155734,
+      "retrieved": {
+        "experiment_id": {
+          "approved": null,
+          "artifact_id": "911716a1-aae8-5845-bb46-c15d04cd76b0",
+          "status": "rejected"
+        },
+        "factor_id": {
+          "approved": null,
+          "artifact_id": "30cdb2fd-799b-5ab4-9122-467ccc25f18e",
+          "status": "rejected"
+        },
+        "hypothesis_id": {
+          "approved": null,
+          "artifact_id": "bba5a593-0d04-5b4a-a6fa-099d4b7380f0",
+          "status": null
+        },
+        "validation_id": {
+          "approved": false,
+          "artifact_id": "4d09eccb-1ca1-56d5-a601-b29ea77e1182",
+          "status": null
+        }
+      }
+    },
+    "hypothesis_id": "bba5a593-0d04-5b4a-a6fa-099d4b7380f0",
+    "run_id": "2157a0c39c02",
+    "validation_approved": false,
+    "validation_id": "4d09eccb-1ca1-56d5-a601-b29ea77e1182"
+  },
+  "resources": {
+    "elapsed_s": 30.389,
+    "max_rss_kb": 1140524
+  },
+  "restart": {
+    "cash_after_replay_usdt": "100000",
+    "cash_unchanged_by_replay": true,
+    "hydrated_cash_usdt": "100000",
+    "hydrated_fill_count": 0,
+    "hydrated_order_count": 1,
+    "hydrated_order_states": {
+      "673ba0a4-db5f-5ab8-add8-1b796f1f96ef": "reconciled"
+    },
+    "ledger_event_counts_after": [
+      4,
+      0
+    ],
+    "ledger_event_counts_before": [
+      4,
+      0
+    ],
+    "no_duplicate_ledger_events": true,
+    "replay_bars_processed": 60,
+    "replay_fills": [],
+    "replay_planned_order_ids": [
+      "673ba0a4-db5f-5ab8-add8-1b796f1f96ef"
+    ],
+    "replay_risk_rejected_order_ids": [
+      "673ba0a4-db5f-5ab8-add8-1b796f1f96ef"
+    ],
+    "replay_submitted_client_order_ids": []
+  },
+  "run_key": "2157a0c39c023e635adb6cc065c4e750410f0ffe2ea5fd95ade129e2387a0736",
+  "sandbox_evaluation": {
+    "cap_drop_all": true,
+    "clearenv": true,
+    "exit_code": 0,
+    "pit_sliced": "calendar[: idx + 1] and closes restricted to <= decision date",
+    "sandbox_failures": 0,
+    "score_counts": {
+      "SPY": 1762,
+      "TLT": 1762
+    },
+    "scores_sha256": "f662b2d009da7e0a4efe557a0c129769abed7503c3fa6d894c37d4eba49b842e",
+    "share_net": false,
+    "status": "completed",
+    "stderr_tail": "",
+    "stdout_tail": "ok\n",
+    "unshare_flags": [
+      "--unshare-all"
+    ]
+  },
+  "stage_labels": {
+    "btc_bars": "QUALIFIED",
+    "candidate": "REAL_HERMES_EMITTED_ARTIFACT_I6_HERMESCAND_453",
+    "council": "not_run_no_llm_in_panel_join",
+    "panel": "QUALIFIED_I5_BARS_SPY_TLT_SEALED<=2022-12-31",
+    "synthetic_fixtures": false
+  }
+}
