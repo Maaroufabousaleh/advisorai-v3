@@ -67,7 +67,8 @@ PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 ./.venv/bin/python \
 Shallow mode lists one directory at a time with `rclone lsf --max-depth 1`
 (per-directory bounded calls, each under the same per-op timeout) up to the
 two ceilings above. It applies the same opaque-object/no-plaintext assertions;
-any failed, timed-out, empty, truncated-by-budget, or depth-limited listing is
+an empty subdirectory is valid and contributes zero entries, while any failed
+or timed-out listing, an empty root listing, or a budget/depth overrun is
 classified as a failure and never converted into a pass.
 
 The runner generates a fresh harmless payload and exercises, independently for

@@ -15,7 +15,7 @@ is unmodified.
 |---|---|
 | Raw-listing modes | `scripts/qualify_rclone_archive.py`: recursive `rclone lsf --recursive` remains the default; new explicit `--raw-listing-mode shallow` fallback, with `--shallow-max-directories` (default 256) and `--shallow-max-depth` (default 8) ceilings. |
 | Shallow traversal | Lists one directory per bounded `rclone lsf --max-depth 1 --format p` call (BFS over directories), joining relative paths to match the recursive listing shape. Every call uses the same `--timeout-seconds` per-operation timeout and scoped process environment as the recursive path. |
-| Fail-closed completeness | A listing is usable only if every directory call succeeds, no call times out or returns nonzero, the directory/depth ceilings are not exceeded, and the result is nonempty. Failure classes are sanitized: `timeout`, `rclone_not_installed`, `process_error`, `provider_command_failed`, `empty_listing`, `listing_budget_exceeded`, `listing_depth_exceeded`, `invalid_listing_entry`, `invalid_shallow_bounds`; provider output is never emitted or persisted. |
+| Fail-closed completeness | A listing is usable only if every directory call succeeds, no call times out or returns nonzero, the directory/depth ceilings are not exceeded, and the root listing is nonempty. Empty subdirectories are valid and contribute zero entries (the walk continues); an empty root listing, failed/timed-out call, or budget/depth overrun fails closed. Failure classes are sanitized: `timeout`, `rclone_not_installed`, `process_error`, `provider_command_failed`, `empty_listing`, `listing_budget_exceeded`, `listing_depth_exceeded`, `invalid_listing_entry`, `invalid_shallow_bounds`; provider output is never emitted or persisted. |
 | Same assertions | `_raw_result` applies the same opaque-object check (new object count > 0) and plaintext checks (source filename/key must not appear in raw paths) to both modes; an incomplete/empty/unchanged listing never passes. Evidence records `raw_listing_mode`, `raw_listing_bounds`, and per-provider raw-layer `mode`/`failure_class`. |
 | Runbook | `docs/runbooks/rclone-archive-qualification.md` documents the explicit shallow fallback command and states it carries no gate credit until a fresh `--real` passing root exists. |
 | Tests | `tests/phase0/test_rclone_qualification.py` (offline fake runner over a synthetic raw tree; no network). |
@@ -31,8 +31,8 @@ CUDA_VISIBLE_DEVICES="" OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 nice -n 15 \
   tests/phase0/test_rclone_qualification.py -q
 ```
 
-Result: `10 passed in 14.22s`. `ruff check` on the changed script and test:
-`All checks passed!`.
+Result: `11 passed in 25.51s` (after the empty-subdirectory follow-up).
+`ruff check` on the changed script and test: `All checks passed!`.
 
 | Case | Expected | Result |
 |---|---|---|
@@ -42,7 +42,8 @@ Result: `10 passed in 14.22s`. `ruff check` on the changed script and test:
 | Shallow verifies opaque object without plaintext leak | `status=passed`, new object count 1, filename/key not exposed or serialized; leaks classified `plaintext_exposed` | passed |
 | Shallow timeout / nonzero / missing binary / OSError | `entries=None`, sanitized `failure_class`, no provider stdout in result, `_raw_result` failed | passed |
 | Incomplete shallow listing (depth ceiling, directory budget, mid-walk directory failure) | no partial set returned; `status=failed` | passed |
-| Empty or unchanged listing | `empty_listing`, `no_new_object`; never passed | passed |
+| Empty subdirectories alongside opaque objects | empty subdirs contribute zero entries, walk continues, tree still passes | passed |
+| Empty root or unchanged listing | `empty_listing`, `no_new_object`; never passed | passed |
 
 ## What remains operator-gated
 

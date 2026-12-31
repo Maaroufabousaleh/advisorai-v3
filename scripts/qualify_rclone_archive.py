@@ -274,7 +274,9 @@ def _shallow_raw_listing(
         if listing is None:
             return _RawListingOutcome("shallow", None, failure, commands)
         if not listing:
-            return _RawListingOutcome("shallow", None, "empty_listing", commands)
+            if depth == 0:
+                return _RawListingOutcome("shallow", None, "empty_listing", commands)
+            continue
         for line in sorted(listing):
             if line.endswith("/"):
                 child = line.rstrip("/")
@@ -290,8 +292,6 @@ def _shallow_raw_listing(
                 queue.append((child_relative, depth + 1))
             else:
                 entries.add(f"{relative}/{line}" if relative else line)
-    if not entries:
-        return _RawListingOutcome("shallow", None, "empty_listing", commands)
     return _RawListingOutcome("shallow", frozenset(entries), None, commands)
 
 

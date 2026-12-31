@@ -54,6 +54,7 @@ class RecordingRunner:
         files: set[str],
         *,
         remote: str = REMOTE,
+        directories: set[str] | None = None,
         failures: set[str] | None = None,
         timeouts: set[str] | None = None,
         outputs: dict[str, bytes] | None = None,
@@ -61,6 +62,7 @@ class RecordingRunner:
     ) -> None:
         self.files = set(files)
         self.remote = remote
+        self.directories = set(directories or ())
         self.failures = set(failures or ())
         self.timeouts = set(timeouts or ())
         self.outputs = dict(outputs or {})
@@ -102,6 +104,13 @@ class RecordingRunner:
                     direct.add(rest.split("/", 1)[0] + "/")
                 else:
                     direct.add(rest)
+            for directory in self.directories:
+                if prefix and not directory.startswith(prefix):
+                    continue
+                rest = directory[len(prefix) :]
+                if not rest:
+                    continue
+                direct.add(rest.split("/", 1)[0] + "/")
             listed = sorted(direct)
         payload = "".join(f"{line}\n" for line in listed).encode()
         return SimpleNamespace(returncode=0, stdout=payload)
@@ -423,3 +432,51 @@ def test_empty_or_unchanged_listing_never_passes():
     )
     assert unchanged_result["status"] == "failed"
     assert unchanged_result["failure_class"] == "no_new_object"
+
+
+def test_shallow_listing_allows_empty_subdirectories():
+    before_files = {"opaque/existing.bin", "opaque/nested/older.bin"}
+    after_files = before_files | {"opaque/new.bin"}
+    directories = {"empty", "opaque/empty", "opaque/nested/empty"}
+    before_runner = RecordingRunner(before_files, directories=directories)
+    after_runner = RecordingRunner(after_files, directories=directories)
+
+    before = _raw_listing_outcome(
+        REMOTE,
+        ENV,
+        before_runner,
+        timeout_seconds=180.0,
+        mode="shallow",
+    )
+    after = _raw_listing_outcome(
+        REMOTE,
+        ENV,
+        after_runner,
+        timeout_seconds=180.0,
+        mode="shallow",
+    )
+
+    assert before.failure_class is None
+    assert after.failure_class is None
+    assert before.entries == before_files
+    assert after.entries == after_files
+    listed_targets = {args[-1] for args, _ in before_runner.calls}
+    assert {"raw:empty", "raw:opaque/empty", "raw:opaque/nested/empty"} <= listed_targets
+
+    result = _raw_result(
+        before.entries,
+        after.entries,
+        source_filename=SOURCE_FILENAME,
+        key=KEY,
+        mode="shallow",
+    )
+    assert result["status"] == "passed"
+    assert result["new_object_count"] == 1
+
+    recursive_parity = _raw_listing_outcome(
+        REMOTE,
+        ENV,
+        RecordingRunner(after_files, directories=directories),
+        timeout_seconds=180.0,
+    )
+    assert recursive_parity.entries == after_files
