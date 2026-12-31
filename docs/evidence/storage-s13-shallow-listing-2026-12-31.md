@@ -7,7 +7,9 @@ qualification run was performed; no provider network I/O, no provider access,
 and no secrets were read.
 
 The owner decision packet (`docs/runbooks/owner-decision-packet-2026-12-31.md`)
-is unmodified.
+was corrected on this branch by `56ab6cd` (review fixes: P06 181-decision
+timeline, hold evidence references, shallow listing command, S6 measured
+dry-run numbers).
 
 ## What changed
 
